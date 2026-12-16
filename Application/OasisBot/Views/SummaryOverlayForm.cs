@@ -140,6 +140,12 @@ public sealed class SummaryOverlayForm : Form
         UpdateRoundedRegion();
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        AssertTopMost();
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -333,7 +339,7 @@ public sealed class SummaryOverlayForm : Form
             Log.Debug($"[Overlay] Attached to game window handle 0x{hwnd.ToInt64():X}.");
         }
 
-        if (NativeMethods.IsIconic(hwnd))
+        if (NativeMethods.IsIconic(hwnd) || !NativeMethods.IsWindowVisible(hwnd))
         {
             HideOverlay();
             return;
@@ -384,18 +390,24 @@ public sealed class SummaryOverlayForm : Form
             Log.Debug("[Overlay] Shown above game client.");
         }
 
-        if (forceTopMost && IsHandleCreated)
-        {
-            NativeMethods.SetWindowPos(
-                Handle,
-                NativeMethods.HwndTopMost,
-                0,
-                0,
-                0,
-                0,
-                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate
-            );
-        }
+        if (forceTopMost)
+            AssertTopMost();
+    }
+
+    private void AssertTopMost()
+    {
+        if (!IsHandleCreated)
+            return;
+
+        NativeMethods.SetWindowPos(
+            Handle,
+            NativeMethods.HwndTopMost,
+            0,
+            0,
+            0,
+            0,
+            NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate
+        );
     }
 
     private void HideOverlay()
@@ -994,6 +1006,9 @@ public sealed class SummaryOverlayForm : Form
 
         [DllImport("user32.dll")]
         public static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindowVisible(IntPtr hWnd);
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
