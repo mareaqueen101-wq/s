@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Windows.Forms;
 using RSBot.Core;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.General.Views;
@@ -14,6 +15,15 @@ public partial class SoundNotificationWindow : UIWindowBase
     {
         InitializeComponent();
         Text = "Notification Sounds";
+
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     /// <summary>
@@ -160,7 +170,6 @@ public partial class SoundNotificationWindow : UIWindowBase
         txtUruchi.Enabled = btnUruchi.Enabled = chkUruchi.Checked;
         txtIsyutaru.Enabled = btnIsyutaru.Enabled = chkIsyutaru.Checked;
         txtLordYarkan.Enabled = btnLordYarkan.Enabled = chkLordYarkan.Checked;
-        txtDemonChaitan.Enabled = btnLordYarkan.Enabled = chkLordYarkan.Checked;
         txtDemonChaitan.Enabled = btnDemonChaitan.Enabled = chkDemonChaitan.Checked;
     }
 

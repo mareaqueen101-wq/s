@@ -3,6 +3,7 @@ using System.Linq;
 using RSBot.Core;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Party.Views;
@@ -12,6 +13,14 @@ public partial class AutoFormParty : UIWindowBase
     public AutoFormParty()
     {
         InitializeComponent();
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     private void AutoFormParty_Load(object sender, EventArgs e)

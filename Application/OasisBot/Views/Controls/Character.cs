@@ -77,6 +77,7 @@ public partial class Character : DoubleBufferedControl
             if (Game.Player == null)
                 return;
 
+            using var scope = UiDiagnostics.MeasureScope("Character.UpdateStats");
             lblInt.Text = Game.Player.Intelligence.ToString();
             lblStr.Text = Game.Player.Strength.ToString();
 

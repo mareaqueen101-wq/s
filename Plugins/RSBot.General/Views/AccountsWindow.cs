@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core.Components;
+using RSBot.Core.UI;
 using RSBot.General.Components;
 using RSBot.General.Models;
 using SDUI.Controls;
@@ -19,6 +20,15 @@ public partial class AccountsWindow : UIWindowBase
         InitializeComponent();
         comboBoxChannel.SelectedIndex = 0;
         Text = "Accounts";
+
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     /// <summary>

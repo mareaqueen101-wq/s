@@ -37,6 +37,7 @@ public partial class Main : UIWindow
     private bool _isSwitchingBotbase;
     private bool _isShuttingDown;
     private SDUI.Controls.Button btnStartSetArea;
+    private readonly OasisMenuRenderer _menuRenderer = new();
 
     #endregion Members
 
@@ -47,7 +48,9 @@ public partial class Main : UIWindow
     /// </summary>
     public Main()
     {
+        using var scope = UiDiagnostics.MeasureScope("Main.Ctor");
         InitializeComponent();
+        menuStrip.Renderer = _menuRenderer;
         FullDrawHatch = false;
         var minWidth = this.ScaleLogical(UiDesignTokens.MinMainWindowWidth);
         var minHeight = this.ScaleLogical(UiDesignTokens.MinMainWindowHeight);
@@ -179,6 +182,7 @@ public partial class Main : UIWindow
             UiThemeManager.ApplyToControlTree(pSidebar, palette);
             UiThemeManager.ApplyToControlTree(topCharacter, palette);
             UiThemeManager.ApplyToControlTree(menuStrip, palette);
+            menuStrip.Invalidate(true);
             bottomPanel.BackColor = palette.NavigationBackground;
             bottomPanel.BorderColor = palette.Divider;
             pSidebar.BackColor = palette.NavigationBackground;
@@ -471,6 +475,7 @@ public partial class Main : UIWindow
 
         if (!_pluginWindows.TryGetValue(plugin.InternalName, out var pluginWindow) || pluginWindow.IsDisposed)
         {
+            using var scope = UiDiagnostics.MeasureScope($"Main.OpenPluginWindow({plugin.InternalName})");
             pluginWindow = new UIWindow
             {
                 Text = plugin.DisplayName,
@@ -560,6 +565,7 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void Main_Load(object sender, EventArgs e)
     {
+        using var scope = UiDiagnostics.MeasureScope("Main.Load");
         menuSidebar.Checked = GlobalConfig.Profile.ShowSidebar;
         pyPluginsToolStripMenuItem.Checked = GlobalConfig.Profile.ShowPythonPlugins;
 
@@ -854,6 +860,7 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void networkConfigToolStripMenuItem_Click(object sender, EventArgs e)
     {
+        using var scope = UiDiagnostics.MeasureScope("Main.OpenConfigDialog");
         using var configDialog = new ConfigDialog();
         configDialog.ShowDialog();
     }

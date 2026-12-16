@@ -505,6 +505,7 @@ public partial class Main : DoubleBufferedControl
 
     private void RefreshParty()
     {
+        using var scope = UiDiagnostics.MeasureScope("Party.Refresh");
         var party = Game.Party;
         var members = party?.Members;
         var player = Game.Player;

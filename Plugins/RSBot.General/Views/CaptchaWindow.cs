@@ -10,6 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using RSBot.Core.Extensions;
+using RSBot.Core.UI;
 using RSBot.General.Components;
 using SDUI;
 using SDUI.Controls;
@@ -48,8 +49,8 @@ internal sealed class CaptchaWindow : UIWindowBase
         ShowInTaskbar = false;
         MinimumSize = new Size(760, 560);
         ClientSize = new Size(900, 700);
-        BackColor = ColorScheme.BackColor;
-        ForeColor = ColorScheme.ForeColor;
+        BackColor = UiThemeManager.Current.AppBackground;
+        ForeColor = UiThemeManager.Current.TextPrimary;
         Padding = new Padding(12);
 
         var titleLabel = new UILabel
@@ -57,8 +58,8 @@ internal sealed class CaptchaWindow : UIWindowBase
             ApplyGradient = false,
             AutoSize = true,
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI Semibold", 11.25F, FontStyle.Bold, GraphicsUnit.Point),
-            ForeColor = ColorScheme.ForeColor,
+            Font = UiDesignTokens.GetFont(UiFontRole.SectionHeading),
+            ForeColor = UiThemeManager.Current.TextPrimary,
             Text = "Complete the 4game verification in the window below.",
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -68,7 +69,7 @@ internal sealed class CaptchaWindow : UIWindowBase
             ApplyGradient = false,
             AutoEllipsis = true,
             Dock = DockStyle.Fill,
-            ForeColor = ColorScheme.ForeColor,
+            ForeColor = UiThemeManager.Current.TextPrimary,
             Text = "Opening the verification page...",
             TextAlign = ContentAlignment.MiddleLeft,
         };

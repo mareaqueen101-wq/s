@@ -45,6 +45,7 @@ public partial class Entity : DoubleBufferedControl
 
         this.SafeUi(() =>
         {
+            using var scope = UiDiagnostics.MeasureScope("Entity.Select");
             lblType.Text = string.Empty;
             if (entity is SpawnedPlayer player)
                 lblEntityName.Text = player.Name;
