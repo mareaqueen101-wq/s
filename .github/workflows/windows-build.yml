@@ -82,7 +82,7 @@ jobs:
           $sdkVersion = (dotnet --version).Trim()
           "sdk_version=$sdkVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           dotnet --info
-          msbuild -version
+          $msbuildVer = (msbuild -version | Select-Object -Last 1).Trim()
 
           $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           if (-not (Test-Path $vsWhere)) {
@@ -98,6 +98,7 @@ jobs:
           }
           $sduiCommit = (git -C SDUI rev-parse HEAD).Trim()
           Write-Host "SDUI submodule commit: $sduiCommit"
+          Write-Host "::notice title=Toolchain::SDK=$sdkVersion | MSBuild=$msbuildVer | SDUI=$sduiCommit"
 
       # Stage 3 — Restore
       - name: Restore solution dependencies
@@ -113,28 +114,65 @@ jobs:
         id: format
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet tool restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet tool run csharpier check .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ErrorActionPreference = 'Continue'
+          $toolOut = (dotnet tool restore 2>&1 | Out-String)
+          $toolExit = $LASTEXITCODE
+          Write-Host $toolOut
+          if ($toolExit -ne 0) {
+            $esc = ($toolOut.Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=dotnet tool restore failed::$esc"
+            exit $toolExit
+          }
+          $fmtOut = (dotnet tool run csharpier check . 2>&1 | Out-String)
+          $fmtExit = $LASTEXITCODE
+          Write-Host $fmtOut
+          if ($fmtExit -ne 0) {
+            $esc = ($fmtOut.Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=CSharpier check failed::$esc"
+            exit $fmtExit
+          }
+          Write-Host "::notice title=CSharpier::Formatting check passed."
 
       # Stage 5 — Build (Debug & Release, x86 + native Win32)
       - name: Build Debug (x86 + native Win32)
         id: build_debug
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          & .\scripts\build.ps1 -Configuration Debug -DoNotStart
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ErrorActionPreference = 'Continue'
+          $out = (& .\scripts\build.ps1 -Configuration Debug -DoNotStart 2>&1 | Out-String)
+          $exit = $LASTEXITCODE
+          Write-Host $out
+          if ($exit -ne 0) {
+            $errs = ($out -split "`r?`n" | Where-Object { $_ -match ': (fatal )?error |Build failed|XigncodeHost build failed' } | Select-Object -First 25) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($errs)) { $errs = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n" }
+            $esc = ($errs -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=Debug Build failed::$esc"
+            exit $exit
+          }
+          $warns = @($out -split "`r?`n" | Where-Object { $_ -match ': warning ' }).Count
+          Write-Host "::notice title=Debug Build::Passed (warning lines: $warns)."
 
       - name: Build Release (x86 + native Win32)
         id: build_release
+        if: ${{ !cancelled() && steps.build_debug.outcome == 'success' }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          & .\scripts\build.ps1 -Configuration Release -Clean -DoNotStart
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ErrorActionPreference = 'Continue'
+          $out = (& .\scripts\build.ps1 -Configuration Release -Clean -DoNotStart 2>&1 | Out-String)
+          $exit = $LASTEXITCODE
+          Write-Host $out
+          if ($exit -ne 0) {
+            $errs = ($out -split "`r?`n" | Where-Object { $_ -match ': (fatal )?error |Build failed|XigncodeHost build failed' } | Select-Object -First 25) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($errs)) { $errs = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n" }
+            $esc = ($errs -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=Release Build failed::$esc"
+            exit $exit
+          }
 
           $requiredOutputs = @(
             'Build\OasisBot.exe',
@@ -145,7 +183,8 @@ jobs:
           )
           foreach ($item in $requiredOutputs) {
             if (-not (Test-Path $item)) {
-              throw "Expected Release output missing: $item"
+              Write-Host "::error title=Release Output Missing::$item"
+              exit 1
             }
           }
 
@@ -153,21 +192,35 @@ jobs:
           $pluginDlls = @(Get-ChildItem 'Build\Data\Plugins' -Filter '*.dll' -ErrorAction SilentlyContinue)
           Write-Host "Botbases built: $($botDlls.Count), Plugins built: $($pluginDlls.Count)"
           if ($botDlls.Count -eq 0 -or $pluginDlls.Count -eq 0) {
-            throw "Expected botbase and plugin DLLs under Build\Data."
+            Write-Host "::error title=Release Output Missing::Expected botbase and plugin DLLs under Build\Data."
+            exit 1
           }
+          $warns = @($out -split "`r?`n" | Where-Object { $_ -match ': warning ' }).Count
+          Write-Host "::notice title=Release Build::Passed (bots=$($botDlls.Count), plugins=$($pluginDlls.Count), warning lines=$warns)."
 
       # Stage 6 — Tests (Core headless tests, no WinForms window launched)
       - name: Run Core unit and regression tests
         id: tests
+        if: ${{ !cancelled() && steps.build_release.outcome == 'success' }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet test --project $env:TEST_PROJECT -c Release --no-build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ErrorActionPreference = 'Continue'
+          $out = (dotnet test --project $env:TEST_PROJECT -c Release --no-build 2>&1 | Out-String)
+          $exit = $LASTEXITCODE
+          Write-Host $out
+          $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 20) -join "`n"
+          $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+          if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+          if ($exit -ne 0) {
+            Write-Host "::error title=Core Tests failed::$esc"
+            exit $exit
+          }
+          Write-Host "::notice title=Core Tests::$esc"
 
       # Stage 7 — Security (dependency vulnerability audit)
       - name: Audit NuGet packages for known vulnerabilities
         id: security
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -203,19 +256,24 @@ jobs:
           "security_status=$summaryText" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
           if ($findings.Count -gt 0) {
-            Write-Host "Vulnerable package findings:"
-            $findings | Format-Table -AutoSize | Out-String | Write-Host
+            $tbl = ($findings | Format-Table -AutoSize | Out-String).Trim()
+            Write-Host "Vulnerable package findings:`n$tbl"
+            $detail = ($findings | Select-Object -First 10 | ForEach-Object { "$($_.Project): $($_.Package) $($_.Version) [$($_.Severity)]" }) -join '; '
           } else {
             Write-Host "No vulnerable NuGet packages reported."
+            $detail = "No vulnerable NuGet packages reported."
           }
 
           if ($highOrCritical.Count -gt 0) {
+            Write-Host "::error title=NuGet Audit failed::$summaryText | $detail"
             throw "Security gate failed: $($highOrCritical.Count) High/Critical NuGet advisory(ies) found."
           }
+          Write-Host "::notice title=NuGet Audit::$summaryText | $detail"
 
       # Stage 8 — Artifacts (distributable Release package only; exclude symbols/temp/user files)
       - name: Stage Release distributable files
         id: stage_artifact
+        if: ${{ success() }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -243,6 +301,7 @@ jobs:
 
       - name: Upload Release build artifact
         id: upload_artifact
+        if: ${{ success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage_artifact.outputs.artifact_name }}
