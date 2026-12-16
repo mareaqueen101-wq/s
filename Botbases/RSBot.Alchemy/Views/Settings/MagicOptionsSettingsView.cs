@@ -200,16 +200,14 @@ public partial class MagicOptionsSettingsView : DoubleBufferedControl
 
                     item.SubItems.Add(currentMagicOptionInfo == null ? "0" : currentMagicOptionInfo.Value.ToString());
                     item.SubItems.Add(refMagicOption.GetMaxValue().ToString());
-                    item.SubItems.Add(
-                        !matchingMagicStones.Any() ? "x0" : $"x{matchingMagicStones.Sum(i => i.Amount)}"
-                    );
+                    var stoneText = !matchingMagicStones.Any() ? "x0" : $"x{matchingMagicStones.Sum(i => i.Amount)}";
+                    item.SubItems.Add(stoneText);
 
-                    item.Checked =
+                    var firstStoneId = matchingMagicStones.FirstOrDefault()?.ItemId;
+                    var isConfigured =
                         Globals.Botbase.MagicBundleConfig != null
-                        && Globals.Botbase.MagicBundleConfig.MagicStones.Keys.FirstOrDefault(i =>
-                            i.Record.ID == matchingMagicStones.FirstOrDefault()?.ItemId
-                        ) != null
-                        && canBeIncreased;
+                        && Globals.Botbase.MagicBundleConfig.MagicStones.Keys.Any(i => i.Record.ID == firstStoneId);
+                    item.Checked = isConfigured && canBeIncreased;
 
                     lvMagicOptions.Items.Add(item);
                 }

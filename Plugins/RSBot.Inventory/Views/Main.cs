@@ -119,8 +119,8 @@ public partial class Main : DoubleBufferedControl
                 {
                     listViewMain.Items.Clear();
 
-                            switch (_selectedIndex)
-                            {
+                    switch (_selectedIndex)
+                    {
                         case 0:
                             var itemsPlayer = Game.Player.Inventory.GetNormalPartItems();
                             foreach (var item in itemsPlayer)

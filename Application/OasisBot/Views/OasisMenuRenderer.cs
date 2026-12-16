@@ -54,7 +54,7 @@ internal sealed class OasisMenuRenderer : ToolStripProfessionalRenderer
 
         if (e.Item.Selected || e.Item.Pressed)
         {
-            using var brush = new SolidBrush(palette.SurfaceHover);
+            using var brush = new SolidBrush(palette.Hover);
             e.Graphics.FillRectangle(brush, rect);
             return;
         }
@@ -66,14 +66,14 @@ internal sealed class OasisMenuRenderer : ToolStripProfessionalRenderer
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         var palette = UiThemeManager.Current;
-        e.TextColor = e.Item.Enabled ? palette.TextPrimary : palette.TextDisabled;
+        e.TextColor = e.Item.Enabled ? palette.TextPrimary : palette.Disabled;
         base.OnRenderItemText(e);
     }
 
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
     {
         var palette = UiThemeManager.Current;
-        e.ArrowColor = e.Item != null && e.Item.Enabled ? palette.TextSecondary : palette.TextDisabled;
+        e.ArrowColor = e.Item != null && e.Item.Enabled ? palette.TextSecondary : palette.Disabled;
         base.OnRenderArrow(e);
     }
 
@@ -81,14 +81,14 @@ internal sealed class OasisMenuRenderer : ToolStripProfessionalRenderer
     {
         var palette = UiThemeManager.Current;
         var rect = e.ImageRectangle;
-        using var fill = new SolidBrush(palette.AccentSoft);
-        using var border = new Pen(palette.Accent);
+        using var fill = new SolidBrush(palette.Selected);
+        using var border = new Pen(palette.PrimaryAccent);
         e.Graphics.FillRectangle(fill, rect);
         e.Graphics.DrawRectangle(border, rect);
 
         if (rect.Width >= 8 && rect.Height >= 8)
         {
-            using var checkPen = new Pen(palette.Accent, 2f);
+            using var checkPen = new Pen(palette.PrimaryAccent, 2f);
             var p1 = new Point(rect.Left + 3, rect.Top + rect.Height / 2);
             var p2 = new Point(rect.Left + rect.Width / 2 - 1, rect.Bottom - 4);
             var p3 = new Point(rect.Right - 3, rect.Top + 4);
@@ -100,11 +100,11 @@ internal sealed class OasisMenuRenderer : ToolStripProfessionalRenderer
     {
         public override Color MenuBorder => UiThemeManager.Current.Border;
         public override Color MenuItemBorder => UiThemeManager.Current.Border;
-        public override Color MenuItemSelected => UiThemeManager.Current.SurfaceHover;
-        public override Color MenuItemSelectedGradientBegin => UiThemeManager.Current.SurfaceHover;
-        public override Color MenuItemSelectedGradientEnd => UiThemeManager.Current.SurfaceHover;
-        public override Color MenuItemPressedGradientBegin => UiThemeManager.Current.SurfaceElevated;
-        public override Color MenuItemPressedGradientEnd => UiThemeManager.Current.SurfaceElevated;
+        public override Color MenuItemSelected => UiThemeManager.Current.Hover;
+        public override Color MenuItemSelectedGradientBegin => UiThemeManager.Current.Hover;
+        public override Color MenuItemSelectedGradientEnd => UiThemeManager.Current.Hover;
+        public override Color MenuItemPressedGradientBegin => UiThemeManager.Current.Pressed;
+        public override Color MenuItemPressedGradientEnd => UiThemeManager.Current.Pressed;
         public override Color ToolStripDropDownBackground => UiThemeManager.Current.Surface;
         public override Color ImageMarginGradientBegin => UiThemeManager.Current.Surface;
         public override Color ImageMarginGradientMiddle => UiThemeManager.Current.Surface;

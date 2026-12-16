@@ -76,32 +76,32 @@ internal partial class Main : DoubleBufferedControl
                 GlobalConfig.Profile.SilkroadExecutable
             );
             checkEnableStaticCaptcha.Checked = GlobalConfig.Profile.Bot.EnableStaticCaptcha;
-        checkEnableAutoLogin.Checked = GlobalConfig.Profile.Bot.EnableAutomatedLogin;
-        checkStartBot.Checked = GlobalConfig.Profile.Bot.StartBot;
-        checkUseReturnScroll.Checked = GlobalConfig.Profile.Bot.UseReturnScroll;
-        checkStayConnected.Checked = GlobalConfig.Profile.Bot.StayConnected;
-        checkBoxBotTrayMinimized.Checked = GlobalConfig.Profile.Bot.TrayWhenMinimize;
-        txtStaticCaptcha.Text = GlobalConfig.Profile.Bot.StaticCaptcha;
-        checkEnableLoginDelay.Checked = GlobalConfig.Profile.Bot.EnableLoginDelay;
-        numLoginDelay.Value = GlobalConfig.Profile.Bot.LoginDelay;
-        checkWaitAfterDC.Checked = GlobalConfig.Profile.Bot.EnableWaitAfterDC;
-        numWaitAfterDC.Value = GlobalConfig.Profile.Bot.WaitAfterDC;
-        checkHideClient.Checked = GlobalConfig.Profile.Bot.HideOnStartClient;
-        checkCharAutoSelect.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelect;
-        radioAutoSelectFirst.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelectFirst;
-        radioAutoSelectHigher.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelectHigher;
-        checkAutoHidePendingWindow.Checked = GlobalConfig.Profile.Bot.AutoHidePendingWindow;
-        checkEnableQueueLogs.Checked = GlobalConfig.Profile.Bot.PendingEnableQueueLogs;
-        checkEnableQueueNotification.Checked = GlobalConfig.Profile.Bot.EnableQueueNotification;
-        numQueueLeft.Value = GlobalConfig.Profile.Bot.QueueLeft;
+            checkEnableAutoLogin.Checked = GlobalConfig.Profile.Bot.EnableAutomatedLogin;
+            checkStartBot.Checked = GlobalConfig.Profile.Bot.StartBot;
+            checkUseReturnScroll.Checked = GlobalConfig.Profile.Bot.UseReturnScroll;
+            checkStayConnected.Checked = GlobalConfig.Profile.Bot.StayConnected;
+            checkBoxBotTrayMinimized.Checked = GlobalConfig.Profile.Bot.TrayWhenMinimize;
+            txtStaticCaptcha.Text = GlobalConfig.Profile.Bot.StaticCaptcha;
+            checkEnableLoginDelay.Checked = GlobalConfig.Profile.Bot.EnableLoginDelay;
+            numLoginDelay.Value = GlobalConfig.Profile.Bot.LoginDelay;
+            checkWaitAfterDC.Checked = GlobalConfig.Profile.Bot.EnableWaitAfterDC;
+            numWaitAfterDC.Value = GlobalConfig.Profile.Bot.WaitAfterDC;
+            checkHideClient.Checked = GlobalConfig.Profile.Bot.HideOnStartClient;
+            checkCharAutoSelect.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelect;
+            radioAutoSelectFirst.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelectFirst;
+            radioAutoSelectHigher.Checked = GlobalConfig.Profile.Bot.CharacterAutoSelectHigher;
+            checkAutoHidePendingWindow.Checked = GlobalConfig.Profile.Bot.AutoHidePendingWindow;
+            checkEnableQueueLogs.Checked = GlobalConfig.Profile.Bot.PendingEnableQueueLogs;
+            checkEnableQueueNotification.Checked = GlobalConfig.Profile.Bot.EnableQueueNotification;
+            numQueueLeft.Value = GlobalConfig.Profile.Bot.QueueLeft;
 
-        if (GlobalConfig.Profile.Bot.CharacterAutoSelect)
-        {
-            radioAutoSelectFirst.Enabled = true;
-            radioAutoSelectHigher.Enabled = true;
-        }
+            if (GlobalConfig.Profile.Bot.CharacterAutoSelect)
+            {
+                radioAutoSelectFirst.Enabled = true;
+                radioAutoSelectHigher.Enabled = true;
+            }
 
-        comboBoxClientType.SelectedIndex = (int)Game.ClientType;
+            comboBoxClientType.SelectedIndex = (int)Game.ClientType;
 
             if (!File.Exists(GlobalConfig.Profile.SilkroadDirectory + "\\media.pk2"))
                 txtSilkroadPath.BackColor = UiThemeManager.Current.Error;
