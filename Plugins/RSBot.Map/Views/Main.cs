@@ -105,12 +105,9 @@ public partial class Main : DoubleBufferedControl
 
         EventManager.SubscribeEvent("OnEnterGame", OnEnterGame);
 
+        mapCanvas.BackColor = Color.Black;
         bufferedGraphicsContext = BufferedGraphicsManager.Current;
-        bufferedGraphicsContext.MaximumBuffer = new Size(mapCanvas.Width + 1, mapCanvas.Height + 1);
-        using (var canvasGraphics = mapCanvas.CreateGraphics())
-        {
-            bufferedGraphics = bufferedGraphicsContext.Allocate(canvasGraphics, mapCanvas.ClientRectangle);
-        }
+        EnsureBufferedGraphics();
 
         Disposed += OnViewDisposed;
 
@@ -451,12 +448,14 @@ public partial class Main : DoubleBufferedControl
         return new Bitmap(SectorSize, SectorSize);
     }
 
-    /// <summary>
-    ///     Redraw the map image
-    /// </summary>
-    private void RedrawMap()
+    private bool EnsureBufferedGraphics()
     {
+        if (IsDisposed || mapCanvas == null || mapCanvas.IsDisposed || !mapCanvas.IsHandleCreated)
+            return false;
+
         var size = mapCanvas.ClientSize;
+        if (size.Width <= 0 || size.Height <= 0)
+            return false;
 
         if (
             bufferedGraphicsContext.MaximumBuffer.Width < size.Width
@@ -474,8 +473,20 @@ public partial class Main : DoubleBufferedControl
         {
             bufferedGraphics?.Dispose();
             using var canvasGraphics = mapCanvas.CreateGraphics();
-            bufferedGraphics = bufferedGraphicsContext.Allocate(canvasGraphics, mapCanvas.ClientRectangle);
+            bufferedGraphics = bufferedGraphicsContext.Allocate(canvasGraphics, new Rectangle(Point.Empty, size));
+            bufferedGraphics.Graphics.Clear(Color.Black);
         }
+
+        return bufferedGraphics != null;
+    }
+
+    /// <summary>
+    ///     Redraw the map image
+    /// </summary>
+    private void RedrawMap()
+    {
+        if (!EnsureBufferedGraphics() || Game.Player == null)
+            return;
 
         // Set layer path & sectors
         var p = Game.Player.Movement.Source;
@@ -629,6 +640,9 @@ public partial class Main : DoubleBufferedControl
                 _navMeshRenderer?.Update(playerTransform);
         }
 
+        if (!EnsureBufferedGraphics())
+            return;
+
         bufferedGraphics.Graphics.Clear(Color.Black);
         RedrawMap();
         DrawObjects(bufferedGraphics.Graphics);
@@ -693,13 +707,19 @@ public partial class Main : DoubleBufferedControl
 
     private void btnNvmResetToPlayer_Click(object sender, EventArgs e)
     {
-        if (Game.Player.Position.TryGetNavMeshTransform(out var playerTransform))
+        if (Game.Player != null && Game.Player.Position.TryGetNavMeshTransform(out var playerTransform))
             _navMeshRenderer?.Update(playerTransform);
     }
 
     private void tabMinimap_Paint(object sender, PaintEventArgs e)
     {
-        bufferedGraphics.Render();
+        if (bufferedGraphics == null)
+        {
+            e.Graphics.Clear(Color.Black);
+            return;
+        }
+
+        bufferedGraphics.Render(e.Graphics);
     }
 
     /// <summary>
