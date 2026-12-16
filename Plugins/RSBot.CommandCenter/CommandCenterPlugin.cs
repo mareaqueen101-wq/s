@@ -16,5 +16,8 @@ public class CommandCenterPlugin : IPlugin
         Log.Notify("[Command Center] Plugin initialized!");
     }
 
-    public void OnLoadCharacter() { }
+    public void OnLoadCharacter()
+    {
+        Views.View.RefreshIfCreated();
+    }
 }

@@ -2,7 +2,7 @@
 
 internal static class View
 {
-    private static Main _main = new();
+    private static Main _main;
 
     public static Main Main
     {
@@ -13,5 +13,11 @@ internal static class View
 
             return _main;
         }
+    }
+
+    public static void RefreshIfCreated()
+    {
+        if (_main != null && !_main.IsDisposed)
+            _main.RefreshFromConfig();
     }
 }

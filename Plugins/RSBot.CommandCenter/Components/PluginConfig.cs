@@ -3,45 +3,33 @@ using RSBot.Core;
 
 namespace RSBot.CommandCenter.Components;
 
-internal class PluginConfig
+internal static class PluginConfig
 {
-    public static bool Enabled
-    {
-        get
-        {
-            var enabled = PlayerConfig.Profile.EnableCommandCenter;
-            PlayerConfig.Save();
-            return enabled;
-        }
-    }
+    public static bool Enabled => PlayerConfig.Profile?.EnableCommandCenter ?? false;
+
+    public static bool IsConfigurableEmoticon(EmoticonType type) =>
+        type is EmoticonType.Yes or EmoticonType.No or EmoticonType.Rush or EmoticonType.Greeting or EmoticonType.Smile;
 
     public static Dictionary<string, string> GetEmoteToCommandMapping()
     {
         var result = new Dictionary<string, string>(16);
+        var commands = PlayerConfig.Profile?.Commands;
 
         foreach (var emoticon in Emoticons.Items)
         {
-            string actionName = string.Empty;
-            switch (emoticon.Type)
+            string actionName = emoticon.Type switch
             {
-                case EmoticonType.Yes:
-                    actionName = PlayerConfig.Profile.Commands.EmoticonYes;
-                    break;
-                case EmoticonType.No:
-                    actionName = PlayerConfig.Profile.Commands.EmoticonNo;
-                    break;
-                case EmoticonType.Rush:
-                    actionName = PlayerConfig.Profile.Commands.EmoticonRush;
-                    break;
-                case EmoticonType.Greeting:
-                    actionName = PlayerConfig.Profile.Commands.EmoticonGreeting;
-                    break;
-                case EmoticonType.Smile:
-                    actionName = PlayerConfig.Profile.Commands.EmoticonSmile;
-                    break;
-            }
+                EmoticonType.Yes => commands?.EmoticonYes,
+                EmoticonType.No => commands?.EmoticonNo,
+                EmoticonType.Rush => commands?.EmoticonRush,
+                EmoticonType.Greeting => commands?.EmoticonGreeting,
+                EmoticonType.Smile => commands?.EmoticonSmile,
+                _ => "none",
+            };
 
-            result.Add(emoticon.Name, actionName);
+            result[emoticon.Name] = string.IsNullOrWhiteSpace(actionName)
+                ? Emoticons.GetEmoticonDefaultCommand(emoticon.Name)
+                : actionName.Trim().ToLowerInvariant();
         }
 
         return result;
@@ -49,8 +37,12 @@ internal class PluginConfig
 
     public static string GetAssignedEmoteCommand(string emoteName)
     {
-        var mapping = GetEmoteToCommandMapping();
+        if (string.IsNullOrWhiteSpace(emoteName))
+            return "none";
 
-        return mapping.ContainsKey(emoteName) ? mapping[emoteName] : Emoticons.GetEmoticonDefaultCommand(emoteName);
+        var mapping = GetEmoteToCommandMapping();
+        return mapping.TryGetValue(emoteName, out var command)
+            ? command
+            : Emoticons.GetEmoticonDefaultCommand(emoteName);
     }
 }
