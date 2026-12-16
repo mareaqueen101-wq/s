@@ -78,7 +78,12 @@ public partial class Main : DoubleBufferedControl
 
         // Options group: 3 balanced columns x 2 rows directly beneath General.
         groupBoxOptions.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        groupBoxOptions.Bounds = new System.Drawing.Rectangle(outerPad, groupBoxGeneral.Bottom + groupGap, groupW, groupH);
+        groupBoxOptions.Bounds = new System.Drawing.Rectangle(
+            outerPad,
+            groupBoxGeneral.Bottom + groupGap,
+            groupW,
+            groupH
+        );
 
         var optionsInnerW = Math.Max(this.ScaleLogical(380), groupBoxOptions.ClientSize.Width - innerPad * 2);
         var optionsColGap = this.ScaleLogical(12);
