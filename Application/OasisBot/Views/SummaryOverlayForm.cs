@@ -835,7 +835,7 @@ public sealed class SummaryOverlayForm : Form
         var radius = this.ScaleLogical(LogicalCornerRadius);
         using var path = CreateRoundedRectangle(new Rectangle(0, 0, Width, Height), radius);
         var oldRegion = Region;
-        Region = new Region(path);
+        Region = new System.Drawing.Region(path);
         oldRegion?.Dispose();
         _lastRegionSize = Size;
     }
