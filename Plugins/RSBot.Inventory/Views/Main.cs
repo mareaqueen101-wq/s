@@ -133,143 +133,117 @@ public partial class Main : DoubleBufferedControl
                             break;
 
                         case 1:
-
                             var items = Game.Player.Inventory.GetEquippedPartItems();
                             foreach (var item in items)
-                        AddItem(item);
+                                AddItem(item);
 
-                            int maxSlots =
-                        (
-                            Game.ClientType == GameClientType.Global
-                            || Game.ClientType == GameClientType.Korean
-                            || Game.ClientType == GameClientType.VTC_Game
-                            || Game.ClientType == GameClientType.RuSro
-                            || Game.ClientType == GameClientType.Turkey
-                            || Game.ClientType == GameClientType.Taiwan
-                            || Game.ClientType == GameClientType.Japanese
-                        )
-                            ? 17
-                            : 13; //4 slots for relics
+                            var hasRelicSlots =
+                                Game.ClientType == GameClientType.Global
+                                || Game.ClientType == GameClientType.Korean
+                                || Game.ClientType == GameClientType.VTC_Game
+                                || Game.ClientType == GameClientType.RuSro
+                                || Game.ClientType == GameClientType.Turkey
+                                || Game.ClientType == GameClientType.Taiwan
+                                || Game.ClientType == GameClientType.Japanese;
+                            var maxSlots = hasRelicSlots ? 17 : 13;
 
                             lblFreeSlots.Text = (maxSlots - items.Count) + " / " + maxSlots;
-
-                            pbInventoryStatus.Value = (maxSlots - items.Count);
+                            pbInventoryStatus.Value = maxSlots - items.Count;
                             pbInventoryStatus.Maximum = maxSlots;
-
                             break;
 
                         case 2:
-
                             foreach (var item in Game.Player.Avatars)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text = Game.Player.Avatars.FreeSlots + " / " + Game.Player.Avatars.Capacity;
-
                             pbInventoryStatus.Value = Game.Player.Avatars.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.Avatars.Capacity;
-
                             break;
 
                         case 3:
-
                             if (!Game.Player.HasActiveAbilityPet)
-                            {
-                        listViewMain.EndUpdate();
-                        return;
-                            }
+                                return;
 
                             foreach (var item in Game.Player.AbilityPet.Inventory)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text =
-                        Game.Player.AbilityPet.Inventory.FreeSlots + "/" + Game.Player.AbilityPet.Inventory.Capacity;
-
+                                Game.Player.AbilityPet.Inventory.FreeSlots
+                                + "/"
+                                + Game.Player.AbilityPet.Inventory.Capacity;
                             pbInventoryStatus.Value = Game.Player.AbilityPet.Inventory.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.AbilityPet.Inventory.Capacity;
-
                             break;
 
                         case 4:
-
                             if (Game.Player.Storage == null)
-                        return;
+                                return;
 
                             foreach (var item in Game.Player.Storage)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text = Game.Player.Storage.FreeSlots + "/" + Game.Player.Storage.Capacity;
-
                             pbInventoryStatus.Value = Game.Player.Storage.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.Storage.Capacity;
-
                             break;
 
                         case 5:
-
                             if (Game.Player.GuildStorage == null)
-                        return;
+                                return;
 
                             foreach (var item in Game.Player.GuildStorage)
-                        AddItem(item);
+                                AddItem(item);
 
-                            lblFreeSlots.Text = Game.Player.GuildStorage.FreeSlots + "/" + Game.Player.GuildStorage.Capacity;
-
+                            lblFreeSlots.Text =
+                                Game.Player.GuildStorage.FreeSlots + "/" + Game.Player.GuildStorage.Capacity;
                             pbInventoryStatus.Value = Game.Player.GuildStorage.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.GuildStorage.Capacity;
-
                             break;
 
                         case 6:
-
                             if (Game.Player.JobTransport == null)
-                        return;
+                                return;
 
                             foreach (var item in Game.Player.JobTransport.Inventory)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text =
-                        Game.Player.JobTransport.Inventory.FreeSlots
-                        + "/"
-                        + Game.Player.JobTransport.Inventory.Capacity;
-
+                                Game.Player.JobTransport.Inventory.FreeSlots
+                                + "/"
+                                + Game.Player.JobTransport.Inventory.Capacity;
                             pbInventoryStatus.Value = Game.Player.JobTransport.Inventory.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.JobTransport.Inventory.Capacity;
-
                             break;
 
                         case 7:
-
                             if (Game.Player.Job2SpecialtyBag == null)
-                        return;
+                                return;
 
                             foreach (var item in Game.Player.Job2SpecialtyBag)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text =
-                        Game.Player.Job2SpecialtyBag.FreeSlots + "/" + Game.Player.Job2SpecialtyBag.Capacity;
-
+                                Game.Player.Job2SpecialtyBag.FreeSlots
+                                + "/"
+                                + Game.Player.Job2SpecialtyBag.Capacity;
                             pbInventoryStatus.Value = Game.Player.Job2SpecialtyBag.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.Job2SpecialtyBag.Capacity;
-
                             break;
 
                         case 8:
-
                             if (Game.Player.Job2 == null)
-                        return;
+                                return;
 
                             foreach (var item in Game.Player.Job2)
-                        AddItem(item);
+                                AddItem(item);
 
                             lblFreeSlots.Text = Game.Player.Job2.FreeSlots + "/" + Game.Player.Job2.Capacity;
-
                             pbInventoryStatus.Value = Game.Player.Job2.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.Job2.Capacity;
-
                             break;
 
                         case 9:
-
                             if (!Game.Player.HasActiveFellowPet)
                                 return;
 
@@ -278,12 +252,10 @@ public partial class Main : DoubleBufferedControl
 
                             lblFreeSlots.Text =
                                 Game.Player.Fellow.Inventory.FreeSlots + "/" + Game.Player.Fellow.Inventory.Capacity;
-
                             pbInventoryStatus.Value = Game.Player.Fellow.Inventory.FreeSlots;
                             pbInventoryStatus.Maximum = Game.Player.Fellow.Inventory.Capacity;
-
                             break;
-                            }
+                    }
                 }
                 finally
                 {

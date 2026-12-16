@@ -104,7 +104,8 @@ public partial class AttributesSettingsView : DoubleBufferedControl
                 if (availableItemAttributes == null)
                 {
                     Log.Error(
-                        $"[Alchemy] Could not identify the selected item's attribute information. [ItemId = {selectedItem.ItemId}]"
+                        "[Alchemy] Could not identify the selected item's attribute information. "
+                            + $"[ItemId = {selectedItem.ItemId}]"
                     );
 
                     return;

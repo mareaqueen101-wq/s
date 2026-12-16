@@ -168,4 +168,74 @@ public class UiDesignAndPerfTests
         control.SafeUi(() => invoked = true);
         Assert.False(invoked);
     }
+
+    [Fact]
+    public void SafeUi_HandlesDisposedControlSafely()
+    {
+        var control = new System.Windows.Forms.Panel();
+        control.Dispose();
+
+        var invoked = false;
+        control.SafeUi(() => invoked = true);
+        Assert.False(invoked);
+    }
+
+    [Fact]
+    public void ApplyToControlTree_RespectsPrivateTag()
+    {
+        var previous = UiThemeManager.Current;
+        using var root = new System.Windows.Forms.Panel();
+        using var normalChild = new System.Windows.Forms.Label();
+        using var privateChild = new System.Windows.Forms.Label
+        {
+            Tag = "private",
+            BackColor = Color.FromArgb(12, 34, 56),
+            ForeColor = Color.FromArgb(200, 100, 50),
+        };
+        root.Controls.Add(normalChild);
+        root.Controls.Add(privateChild);
+
+        try
+        {
+            var light = UiThemeManager.ApplyTheme(UiDesignTokens.DefaultLightBase, forceDark: false);
+            UiThemeManager.ApplyToControlTree(root, light);
+
+            Assert.Equal(light.TextPrimary, normalChild.ForeColor);
+            Assert.Equal(Color.FromArgb(12, 34, 56), privateChild.BackColor);
+            Assert.Equal(Color.FromArgb(200, 100, 50), privateChild.ForeColor);
+        }
+        finally
+        {
+            UiThemeManager.ApplyTheme(previous.AppBackground, previous.IsDark);
+        }
+    }
+
+    [Fact]
+    public void UiDiagnostics_MeasureScopeRecordsThreadIdAndElapsedTime()
+    {
+        var wasEnabled = UiDiagnostics.Enabled;
+        try
+        {
+            UiDiagnostics.Clear();
+            UiDiagnostics.Enabled = true;
+
+            using (UiDiagnostics.MeasureScope("Main.TestScope"))
+            {
+                System.Threading.Thread.SpinWait(100);
+            }
+
+            var snapshot = UiDiagnostics.GetSnapshot();
+            Assert.Single(snapshot);
+            var entry = snapshot[0];
+            Assert.Equal("Main.TestScope", entry.Operation);
+            Assert.Equal(Environment.CurrentManagedThreadId, entry.ThreadId);
+            Assert.True(entry.DurationMs >= 0);
+            Assert.True(entry.Succeeded);
+        }
+        finally
+        {
+            UiDiagnostics.Clear();
+            UiDiagnostics.Enabled = wasEnabled;
+        }
+    }
 }
