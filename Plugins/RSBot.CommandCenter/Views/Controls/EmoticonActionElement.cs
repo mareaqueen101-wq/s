@@ -20,9 +20,7 @@ internal partial class EmoticonActionElement : DoubleBufferedControl
         SelectedActionName = string.IsNullOrWhiteSpace(selectedActionName) ? "none" : selectedActionName;
         Emoticon = item;
         picIcon.Image = item.GetIconImage();
-        lblName.Text = PluginConfig.IsConfigurableEmoticon(item.Type)
-            ? item.Label
-            : $"{item.Label} (not configurable)";
+        lblName.Text = PluginConfig.IsConfigurableEmoticon(item.Type) ? item.Label : $"{item.Label} (read-only)";
 
         PopulateActions();
 

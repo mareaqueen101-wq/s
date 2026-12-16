@@ -27,7 +27,7 @@ public partial class Main : DoubleBufferedControl
     private bool _isRefreshing;
     private bool _isExecuting;
 
-    private TextBox _txtCommandInput;
+    private System.Windows.Forms.TextBox _txtCommandInput;
     private SDUI.Controls.Button _btnRunCommand;
     private SDUI.Controls.Button _btnClearOutput;
     private RichTextBox _rtbCommandOutput;
@@ -78,16 +78,8 @@ public partial class Main : DoubleBufferedControl
             _txtCommandInput.RightToLeft = RightToLeft.No;
             _rtbCommandOutput.RightToLeft = RightToLeft.No;
 
-            _btnRunCommand.Text = LanguageManager.GetLangBySpecificKey(
-                "RSBot.CommandCenter",
-                "RunButton",
-                "Run"
-            );
-            _btnClearOutput.Text = LanguageManager.GetLangBySpecificKey(
-                "RSBot.CommandCenter",
-                "ClearButton",
-                "Clear"
-            );
+            _btnRunCommand.Text = LanguageManager.GetLangBySpecificKey("RSBot.CommandCenter", "RunButton", "Run");
+            _btnClearOutput.Text = LanguageManager.GetLangBySpecificKey("RSBot.CommandCenter", "ClearButton", "Clear");
             _txtCommandInput.PlaceholderText = LanguageManager.GetLangBySpecificKey(
                 "RSBot.CommandCenter",
                 "CommandPlaceholder",
@@ -106,7 +98,7 @@ public partial class Main : DoubleBufferedControl
         lblChatCommandDescriptions.WordWrap = false;
         lblChatCommandDescriptions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-        _txtCommandInput = new TextBox
+        _txtCommandInput = new System.Windows.Forms.TextBox
         {
             Name = "txtCommandInput",
             Location = new Point(8, 132),

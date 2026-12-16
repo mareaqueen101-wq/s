@@ -55,17 +55,13 @@ internal class EmoticonRequest : IPacketHandler
                 var result = CommandManager.ExecuteCommand(assignedCommand);
                 if (!result.Succeeded)
                 {
-                    Log.Warn(
-                        $"[Command center] Command '{assignedCommand}' for '{emoticon.Name}' failed: {result.Message}"
-                    );
+                    Log.Warn($"[Command center] '{assignedCommand}' for '{emoticon.Name}' failed: {result.Message}");
                     Game.ShowNotification($"[RSBot] {result.Message}");
                 }
             }
             catch (Exception ex)
             {
-                Log.Warn(
-                    $"[Command center] Error for '{emoticon.Name}' command '{assignedCommand}': {ex.Message}"
-                );
+                Log.Warn($"[Command center] Error for '{emoticon.Name}' command '{assignedCommand}': {ex.Message}");
             }
         });
     }

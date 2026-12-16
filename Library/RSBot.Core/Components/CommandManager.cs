@@ -220,12 +220,7 @@ public static class CommandManager
         if (executor is ICommandExecutorWithArgs extended)
         {
             if (extended.RequiresGameReady && (!Game.Ready || Game.Player == null))
-            {
-                return CommandResult.Blocked(
-                    $"Command '{canonicalName}' requires an active in-game character.",
-                    canonicalName
-                );
-            }
+                return CommandResult.Blocked($"Command '{canonicalName}' requires an active character.", canonicalName);
 
             try
             {
@@ -346,9 +341,7 @@ public static class CommandManager
                 }
             }
 
-            return list
-                .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            return list.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
 

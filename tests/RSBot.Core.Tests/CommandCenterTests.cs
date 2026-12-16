@@ -83,15 +83,9 @@ public class CommandCenterTests : IDisposable
         Assert.True(CommandManager.Register(primary, out var err));
         Assert.Null(err);
 
-        Assert.False(
-            CommandManager.Register(new ArgsCommand("ALPHA", Array.Empty<string>(), "alpha", "dup"), out _)
-        );
-        Assert.False(
-            CommandManager.Register(new ArgsCommand("beta", new[] { "a1" }, "beta", "alias conflict"), out _)
-        );
-        Assert.False(
-            CommandManager.Register(new ArgsCommand("a2", Array.Empty<string>(), "a2", "name-alias conflict"), out _)
-        );
+        Assert.False(CommandManager.Register(new ArgsCommand("ALPHA", Array.Empty<string>(), "alpha", "dup"), out _));
+        Assert.False(CommandManager.Register(new ArgsCommand("beta", new[] { "a1" }, "beta", "conflict"), out _));
+        Assert.False(CommandManager.Register(new ArgsCommand("a2", Array.Empty<string>(), "a2", "conflict"), out _));
 
         Assert.Same(primary, CommandManager.GetExecutor("alpha"));
         Assert.Same(primary, CommandManager.GetExecutor(@" \A1 "));
@@ -138,10 +132,8 @@ public class CommandCenterTests : IDisposable
         Assert.True(CommandManager.Register(failLegacy, out _));
 
         Assert.Equal(CommandExecutionStatus.Success, CommandManager.ExecuteCommand("legacyok", silent: true).Status);
-        Assert.Equal(
-            CommandExecutionStatus.InvalidArguments,
-            CommandManager.ExecuteCommand("legacyok extra", silent: true).Status
-        );
+        var extraResult = CommandManager.ExecuteCommand("legacyok extra", silent: true);
+        Assert.Equal(CommandExecutionStatus.InvalidArguments, extraResult.Status);
         Assert.Equal(CommandExecutionStatus.Failed, CommandManager.ExecuteCommand("legacyfail", silent: true).Status);
     }
 
@@ -271,9 +263,7 @@ public class CommandCenterTests : IDisposable
     [Fact]
     public void GetRegisteredCommands_ReturnsMetadataSortedByName()
     {
-        Assert.True(
-            CommandManager.Register(new ArgsCommand("zeta", new[] { "z" }, "zeta [arg]", "Zeta"), out _)
-        );
+        Assert.True(CommandManager.Register(new ArgsCommand("zeta", new[] { "z" }, "zeta [arg]", "Zeta"), out _));
         Assert.True(CommandManager.Register(new LegacyCommand("alpha2", "Alpha2"), out _));
 
         var metadata = CommandManager.GetRegisteredCommands();

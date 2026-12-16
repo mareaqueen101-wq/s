@@ -49,10 +49,7 @@ internal class StartCommandExecutor : ICommandExecutorWithArgs
             && bot.Botbase.Area.Position.X == 0
         )
         {
-            return CommandResult.Blocked(
-                "No training area configured. Use 'area' or 'here' first.",
-                CommandName
-            );
+            return CommandResult.Blocked("No training area configured. Use 'area' or 'here' first.", CommandName);
         }
 
         var botDisplayName = bot.BotbaseView?.DisplayName ?? bot.Botbase.Name;
