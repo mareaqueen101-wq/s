@@ -274,7 +274,11 @@ internal sealed class DynamicNavigator
         return (now - _lastProgressUtc) >= TimeSpan.FromSeconds(StuckTimeoutSeconds);
     }
 
-    private NavigationStepResult ExecuteTeleportWaypoint(Position playerPos, NavigationWaypoint waypoint, double maxStep)
+    private NavigationStepResult ExecuteTeleportWaypoint(
+        Position playerPos,
+        NavigationWaypoint waypoint,
+        double maxStep
+    )
     {
         if (_waitingForTeleportResult)
         {
