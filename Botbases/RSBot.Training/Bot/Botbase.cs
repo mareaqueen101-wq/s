@@ -19,6 +19,11 @@ internal class Botbase
     }
 
     /// <summary>
+    ///     Gets the assistant bot state machine used when AssistantModeEnabled is active.
+    /// </summary>
+    public AssistantBot Assistant { get; } = new();
+
+    /// <summary>
     ///     Gets the area.
     /// </summary>
     /// <value>
@@ -75,6 +80,15 @@ internal class Botbase
                 p => p.Record.Desc1.Contains("_SPEED_")
             );
             item?.Use();
+        }
+
+        if (PlayerConfig.Profile.Training.AssistantModeEnabled)
+        {
+            Bundles.Protection.Invoke();
+            Bundles.Resurrect.Invoke();
+            Bundles.Loot.Invoke();
+            Assistant.Tick();
+            return;
         }
 
         var noAttack = PlayerConfig.Profile.Skills.DoNotAttack;

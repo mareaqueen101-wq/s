@@ -194,6 +194,22 @@ internal static class NavigationManager
     /// </summary>
     public static bool CalculatePathToTrainingArea()
     {
+        var currentArea = PlayerConfig.Profile.Training.Areas.Find(p => p.IsActive);
+        if (currentArea == null)
+        {
+            Log.Error("No active training area found!");
+            return false;
+        }
+
+        var targetPos = new Position(currentArea.Region, currentArea.X, currentArea.Y, currentArea.Z);
+        return CalculatePathToPosition(targetPos);
+    }
+
+    /// <summary>
+    /// Calculates a path to the specified world position (including cross-region teleports).
+    /// </summary>
+    public static bool CalculatePathToPosition(Position targetPos)
+    {
         if (!LoadLinkageData())
         {
             Log.Notify("Local navigation data missing. Attempting to fetch from remote...");
@@ -211,15 +227,6 @@ internal static class NavigationManager
             if (linkage == null)
                 return false;
         }
-
-        var currentArea = PlayerConfig.Profile.Training.Areas.Find(p => p.IsActive);
-        if (currentArea == null)
-        {
-            Log.Error("No active training area found!");
-            return false;
-        }
-
-        var targetPos = new Position(currentArea.Region, currentArea.X, currentArea.Y, currentArea.Z);
 
         var playerPos = Game.Player.Movement.Source;
 

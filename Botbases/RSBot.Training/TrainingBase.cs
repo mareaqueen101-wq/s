@@ -33,11 +33,14 @@ namespace RSBot.Training
             if (Game.Player.State.LifeState == LifeState.Dead)
                 return;
 
-            //Begin the loopback if needed
-            if (Container.Bot.Area.Position.DistanceToPlayer() > Container.Bot.Area.Radius + 50)
+            //Begin the loopback if needed (disabled in Assistant Mode so the bot follows the master)
+            if (
+                !PlayerConfig.Profile.Training.AssistantModeEnabled
+                && Container.Bot.Area.Position.DistanceToPlayer() > Container.Bot.Area.Radius + 50
+            )
                 Bundles.Loop.Start();
 
-            if (Bundles.Loop.Running)
+            if (!PlayerConfig.Profile.Training.AssistantModeEnabled && Bundles.Loop.Running)
                 return;
 
             //Nothing if in scroll state!
@@ -62,6 +65,9 @@ namespace RSBot.Training
         /// </summary>
         public void Start()
         {
+            if (PlayerConfig.Profile.Training.AssistantModeEnabled)
+                return;
+
             if (Kernel.Bot.Botbase.Area.Position.X == 0)
             {
                 Log.WarnLang("ConfigureTrainingAreaBeforeStartBot");
@@ -80,6 +86,7 @@ namespace RSBot.Training
         {
             lock (Container.Lock)
             {
+                Container.Bot?.Assistant?.Stop();
                 Bundles.Stop();
             }
         }

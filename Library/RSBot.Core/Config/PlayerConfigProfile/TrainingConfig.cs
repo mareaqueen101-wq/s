@@ -34,5 +34,10 @@ namespace RSBot.Core.PlayerConfigProfile
         public bool BerserkOnMonsterAmount { get; set; } = false;
         public byte MinBerserkMonsterAmount { get; set; } = 5;
         public bool BerserkAvoidance { get; set; } = false;
+
+        public bool AssistantModeEnabled { get; set; } = false;
+        public int FollowDistance { get; set; } = 7;
+        public int CombatRadius { get; set; } = 15;
+        public List<string> SelectedBuffs { get; set; } = [];
     }
 }

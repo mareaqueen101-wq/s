@@ -6,6 +6,8 @@ using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
+using RSBot.Training.Bot;
 using RSBot.Training.Views.Dialogs;
 using SDUI.Controls;
 using CheckBox = SDUI.Controls.CheckBox;
@@ -20,6 +22,13 @@ public partial class Main : DoubleBufferedControl
     #region Fields
 
     private bool _settingsLoaded;
+    private SDUI.Controls.GroupBox _groupBoxAssistant;
+    private CheckBox _chkAssistantMode;
+    private NumericUpDown _numFollowDistance;
+    private NumericUpDown _numCombatRadius;
+    private SDUI.Controls.TextBox _txtMasterName;
+    private SDUI.Controls.Label _lblBuffSummary;
+    private SDUI.Controls.Label _lblAssistantState;
 
     #endregion Fields
 
@@ -125,6 +134,18 @@ public partial class Main : DoubleBufferedControl
 
         radioCenter.Checked = PlayerConfig.Profile.Training.ReturnToCenter;
         radioWalkAround.Checked = PlayerConfig.Profile.Training.WalkAround;
+
+        var training = PlayerConfig.Profile.Training;
+        if (_chkAssistantMode != null)
+        {
+            _chkAssistantMode.Checked = training.AssistantModeEnabled;
+            _numFollowDistance.Value = Math.Clamp(training.FollowDistance, 1, 30);
+            _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
+            _txtMasterName.Text = PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty;
+            UpdateAssistantBuffSummary();
+            UpdateAssistantStateLabel(Container.Bot?.Assistant?.State ?? AssistantState.Following);
+        }
+
         LoadAvoidance();
     }
 
@@ -199,6 +220,15 @@ public partial class Main : DoubleBufferedControl
 
         PlayerConfig.Profile.Training.ReturnToCenter = radioCenter.Checked;
         PlayerConfig.Profile.Training.WalkAround = radioWalkAround.Checked;
+
+        if (_chkAssistantMode != null)
+        {
+            PlayerConfig.Profile.Training.AssistantModeEnabled = _chkAssistantMode.Checked;
+            PlayerConfig.Profile.Training.FollowDistance = (int)_numFollowDistance.Value;
+            PlayerConfig.Profile.Training.CombatRadius = (int)_numCombatRadius.Value;
+            if (PlayerConfig.Profile.Party != null)
+                PlayerConfig.Profile.Party.MasterCharacterName = _txtMasterName.Text.Trim();
+        }
 
         PlayerConfig.Save();
     }
@@ -582,5 +612,276 @@ public partial class Main : DoubleBufferedControl
         };
 
         groupBoxWalkback.Controls.Add(btnRefetchNavLink);
+        InitializeAssistantGroup();
+    }
+
+    private void InitializeAssistantGroup()
+    {
+        _groupBoxAssistant = new SDUI.Controls.GroupBox
+        {
+            Text = "Assistant Mode (Party Follow & Combat)",
+            Location = new System.Drawing.Point(328, 513),
+            Size = new System.Drawing.Size(598, 96),
+            Name = "groupBoxAssistant",
+        };
+
+        _chkAssistantMode = new CheckBox
+        {
+            Text = "Assistant Mode",
+            AutoSize = true,
+            Location = new System.Drawing.Point(14, 27),
+            Name = "chkAssistantMode",
+        };
+        _chkAssistantMode.CheckedChanged += settings_CheckedChanged;
+
+        var lblFollow = new SDUI.Controls.Label
+        {
+            Text = "Follow:",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(150, 30),
+        };
+
+        _numFollowDistance = new NumericUpDown
+        {
+            Minimum = 1,
+            Maximum = 30,
+            Value = 7,
+            Location = new System.Drawing.Point(198, 26),
+            Size = new System.Drawing.Size(52, 24),
+            Name = "numFollowDistance",
+        };
+        _numFollowDistance.ValueChanged += numSettings_ValueChanged;
+
+        var lblCombat = new SDUI.Controls.Label
+        {
+            Text = "Combat:",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(260, 30),
+        };
+
+        _numCombatRadius = new NumericUpDown
+        {
+            Minimum = 1,
+            Maximum = 50,
+            Value = 15,
+            Location = new System.Drawing.Point(314, 26),
+            Size = new System.Drawing.Size(52, 24),
+            Name = "numCombatRadius",
+        };
+        _numCombatRadius.ValueChanged += numSettings_ValueChanged;
+
+        var lblMaster = new SDUI.Controls.Label
+        {
+            Text = "Master:",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(378, 30),
+        };
+
+        _txtMasterName = new SDUI.Controls.TextBox
+        {
+            Location = new System.Drawing.Point(428, 26),
+            Size = new System.Drawing.Size(154, 24),
+            Name = "txtAssistantMaster",
+        };
+        _txtMasterName.Leave += (_, _) =>
+        {
+            if (_settingsLoaded)
+                ApplySettings();
+        };
+
+        var btnSelectBuffs = new SDUI.Controls.Button
+        {
+            Text = "Select Buffs...",
+            Location = new System.Drawing.Point(14, 58),
+            Size = new System.Drawing.Size(112, 26),
+            Radius = 6,
+            ShadowDepth = 4F,
+            Name = "btnSelectAssistantBuffs",
+        };
+        btnSelectBuffs.Click += (_, _) => OpenAssistantBuffSelector();
+
+        _lblBuffSummary = new SDUI.Controls.Label
+        {
+            Text = "0 buffs selected",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(136, 62),
+        };
+
+        _lblAssistantState = new SDUI.Controls.Label
+        {
+            Text = "State: Following",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(378, 62),
+        };
+
+        _groupBoxAssistant.Controls.AddRange(
+            new Control[]
+            {
+                _chkAssistantMode,
+                lblFollow,
+                _numFollowDistance,
+                lblCombat,
+                _numCombatRadius,
+                lblMaster,
+                _txtMasterName,
+                btnSelectBuffs,
+                _lblBuffSummary,
+                _lblAssistantState,
+            }
+        );
+
+        Controls.Add(_groupBoxAssistant);
+        UiThemeManager.ApplyToControlTree(_groupBoxAssistant);
+        UiThemeManager.ThemeChanged += OnAssistantThemeChanged;
+
+        if (Container.Bot?.Assistant != null)
+            Container.Bot.Assistant.StateChanged += OnAssistantStateChanged;
+
+        Disposed += (_, _) =>
+        {
+            UiThemeManager.ThemeChanged -= OnAssistantThemeChanged;
+            if (Container.Bot?.Assistant != null)
+                Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
+        };
+    }
+
+    private void OnAssistantThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() =>
+        {
+            if (_groupBoxAssistant != null && !_groupBoxAssistant.IsDisposed)
+                UiThemeManager.ApplyToControlTree(_groupBoxAssistant, palette);
+        });
+    }
+
+    private void OnAssistantStateChanged(AssistantState state)
+    {
+        this.SafeUi(() => UpdateAssistantStateLabel(state));
+    }
+
+    private void UpdateAssistantStateLabel(AssistantState state)
+    {
+        if (_lblAssistantState != null && !_lblAssistantState.IsDisposed)
+            _lblAssistantState.Text = $"State: {state}";
+    }
+
+    private void UpdateAssistantBuffSummary()
+    {
+        var count = PlayerConfig.Profile.Training.SelectedBuffs?.Count ?? 0;
+        var suffix = count == 1 ? "buff" : "buffs";
+        if (_lblBuffSummary != null && !_lblBuffSummary.IsDisposed)
+            _lblBuffSummary.Text = $"{count} {suffix} selected";
+    }
+
+    private void OpenAssistantBuffSelector()
+    {
+        var knownSkills = Game.Player?.Skills?.KnownSkills;
+        if (knownSkills == null || knownSkills.Count == 0)
+        {
+            MessageBox.Show(
+                this,
+                "Log in with a character first to load available buffs.",
+                "Assistant Buffs",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information
+            );
+            return;
+        }
+
+        var selected = PlayerConfig.Profile.Training.SelectedBuffs ?? new List<string>();
+        var candidateSkills = knownSkills
+            .Where(s =>
+                s != null
+                && s.Enabled
+                && !s.IsPassive
+                && s.Record != null
+                && !string.IsNullOrEmpty(s.Record.Basic_Code)
+            )
+            .OrderBy(s => s.Record.GetRealName())
+            .ToList();
+
+        using var dialog = new UIWindowBase
+        {
+            Text = "Assistant Bot Buffs",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ClientSize = new System.Drawing.Size(360, 400),
+        };
+
+        var list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true };
+
+        foreach (var skill in candidateSkills)
+        {
+            var isChecked = selected.Any(id => AssistantBot.MatchesBuffIdentifier(skill, id));
+            var code = skill.Record.Basic_Code;
+            var name = skill.Record.GetRealName();
+            var entry = new BuffSelectionEntry(code, name, skill.Record.Basic_Level);
+            list.Items.Add(entry, isChecked);
+        }
+
+        var buttonPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            FlowDirection = FlowDirection.RightToLeft,
+            Height = 42,
+            Padding = new Padding(8, 6, 8, 6),
+        };
+
+        var btnCancel = new SDUI.Controls.Button
+        {
+            Text = "Cancel",
+            DialogResult = DialogResult.Cancel,
+            Size = new System.Drawing.Size(90, 28),
+        };
+
+        var btnOk = new SDUI.Controls.Button
+        {
+            Text = "Save",
+            DialogResult = DialogResult.OK,
+            Size = new System.Drawing.Size(90, 28),
+        };
+
+        buttonPanel.Controls.Add(btnCancel);
+        buttonPanel.Controls.Add(btnOk);
+        dialog.Controls.Add(list);
+        dialog.Controls.Add(buttonPanel);
+        UiThemeManager.ApplyToControlTree(dialog);
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var chosen = new List<string>();
+        foreach (var item in list.CheckedItems)
+        {
+            if (item is BuffSelectionEntry entry && !chosen.Contains(entry.CodeName))
+                chosen.Add(entry.CodeName);
+        }
+
+        PlayerConfig.Profile.Training.SelectedBuffs = chosen;
+        PlayerConfig.Save();
+        UpdateAssistantBuffSummary();
+    }
+
+    private sealed class BuffSelectionEntry
+    {
+        public BuffSelectionEntry(string codeName, string displayName, byte level)
+        {
+            CodeName = codeName;
+            DisplayName = displayName;
+            Level = level;
+        }
+
+        public string CodeName { get; }
+        public string DisplayName { get; }
+        public byte Level { get; }
+
+        public override string ToString() => $"{DisplayName} (Lv.{Level})";
     }
 }
