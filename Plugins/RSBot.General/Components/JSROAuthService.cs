@@ -64,7 +64,10 @@ internal static class JSROAuthService
             using var loginResponse = await client.PostAsync("https://customer.gamecom.jp/Login/Login.aspx", content);
             loginResponse.EnsureSuccessStatusCode();
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, "http://silkroad.gamecom.jp/Launcher/Start.php");
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                "http://silkroad.gamecom.jp/Launcher/Start.php"
+            );
 
             using var response = await client.SendAsync(request);
             response.EnsureSuccessStatusCode();

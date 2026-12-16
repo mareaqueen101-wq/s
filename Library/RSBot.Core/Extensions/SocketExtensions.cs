@@ -92,10 +92,8 @@ public static class SocketExtensions
         var offset = 0;
         while (offset < buffer.Length)
         {
-            var received = await socket.ReceiveAsync(
-                new ArraySegment<byte>(buffer, offset, buffer.Length - offset),
-                SocketFlags.None
-            );
+            var segment = new ArraySegment<byte>(buffer, offset, buffer.Length - offset);
+            var received = await socket.ReceiveAsync(segment, SocketFlags.None);
             if (received <= 0)
                 throw new SocketProxyException("The proxy server closed the connection unexpectedly.");
 
@@ -135,15 +133,8 @@ public static class SocketExtensions
 
         if (config.Version == 5)
         {
-            await socket.SendAsync(
-                new byte[3]
-                {
-                    5,
-                    1,
-                    (byte)(string.IsNullOrEmpty(userName) && string.IsNullOrEmpty(password) ? 0 : 2),
-                },
-                SocketFlags.None
-            );
+            var authMethod = (byte)(string.IsNullOrEmpty(userName) && string.IsNullOrEmpty(password) ? 0 : 2);
+            await socket.SendAsync(new byte[3] { 5, 1, authMethod }, SocketFlags.None);
 
             var response = new byte[2];
             await ReceiveExactAsync(socket, response);
@@ -229,8 +220,8 @@ public static class SocketExtensions
 
         if (addressType == 3)
         {
-            var resolved = Dns.GetHostAddresses(config.Ip)
-                .FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork);
+            var addresses = Dns.GetHostAddresses(config.Ip);
+            var resolved = addresses.FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork);
             if (resolved == null)
             {
                 socket.Close();

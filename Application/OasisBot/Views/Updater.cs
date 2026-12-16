@@ -158,11 +158,7 @@ public partial class Updater : UIWindow
     {
         try
         {
-            downloadProgress.Value = Math.Clamp(
-                e.ProgressPercentage,
-                downloadProgress.Minimum,
-                downloadProgress.Maximum
-            );
+            downloadProgress.Value = Math.Clamp(e.ProgressPercentage, 0, 100);
             lblDownloadInfo.Text = string.Format(
                 "{0} MB / {1} MB",
                 (e.BytesReceived / 1024d / 1024d).ToString("0.00"),
@@ -203,10 +199,7 @@ public partial class Updater : UIWindow
             _webClient.DownloadProgressChanged += _Client_DownloadProgressChanged;
             _webClient.DownloadFileCompleted += _Client_DownloadFileCompleted;
 
-            _downloadTempPath = Path.Combine(
-                Kernel.BasePath,
-                $"RSBot-Setup-Latest.{Guid.NewGuid():N}.part"
-            );
+            _downloadTempPath = Path.Combine(Kernel.BasePath, $"RSBot-Setup-Latest.{Guid.NewGuid():N}.part");
             _webClient.DownloadFileAsync(new Uri(_downloadUrl), _downloadTempPath);
         }
         catch (Exception ex)
