@@ -146,24 +146,19 @@ public class CommandCenterTests : IDisposable
     public void ExecuteCommand_ArgsExecutor_ReceivesArgumentsAndCatchesExceptions()
     {
         IReadOnlyList<string> captured = null;
-        var echo = new ArgsCommand(
-            "echo",
-            new[] { "say" },
-            "echo <text>",
-            "Echo arguments",
-            (args, _) =>
-            {
-                captured = args;
-                return CommandResult.Ok($"Echoed {args.Count}", "echo");
-            }
-        );
-        var boom = new ArgsCommand(
-            "boom",
-            Array.Empty<string>(),
-            "boom",
-            "Throws exception",
-            (_, _) => throw new InvalidOperationException("boom detail")
-        );
+        CommandResult EchoHandler(IReadOnlyList<string> args, bool _)
+        {
+            captured = args;
+            return CommandResult.Ok($"Echoed {args.Count}", "echo");
+        }
+
+        CommandResult BoomHandler(IReadOnlyList<string> _, bool __)
+        {
+            throw new InvalidOperationException("boom detail");
+        }
+
+        var echo = new ArgsCommand("echo", new[] { "say" }, "echo <text>", "Echo arguments", EchoHandler);
+        var boom = new ArgsCommand("boom", Array.Empty<string>(), "boom", "Throws exception", BoomHandler);
 
         Assert.True(CommandManager.Register(echo, out _));
         Assert.True(CommandManager.Register(boom, out _));
@@ -181,18 +176,13 @@ public class CommandCenterTests : IDisposable
     public void ExecuteCommand_RequiresGameReady_BlocksWhenDisconnected()
     {
         var invoked = false;
-        var gated = new ArgsCommand(
-            "gated",
-            Array.Empty<string>(),
-            "gated",
-            "Requires game",
-            (_, _) =>
-            {
-                invoked = true;
-                return CommandResult.Ok("ok", "gated");
-            },
-            requiresGameReady: true
-        );
+        CommandResult GatedHandler(IReadOnlyList<string> _, bool __)
+        {
+            invoked = true;
+            return CommandResult.Ok("ok", "gated");
+        }
+
+        var gated = new ArgsCommand("gated", Array.Empty<string>(), "gated", "Requires game", GatedHandler, true);
 
         Assert.True(CommandManager.Register(gated, out _));
 
@@ -208,17 +198,13 @@ public class CommandCenterTests : IDisposable
         var callerThread = Environment.CurrentManagedThreadId;
         var execThread = callerThread;
 
-        var asyncCmd = new ArgsCommand(
-            "bg",
-            Array.Empty<string>(),
-            "bg",
-            "Runs async",
-            (_, _) =>
-            {
-                execThread = Environment.CurrentManagedThreadId;
-                return CommandResult.Ok("done", "bg");
-            }
-        );
+        CommandResult AsyncHandler(IReadOnlyList<string> _, bool __)
+        {
+            execThread = Environment.CurrentManagedThreadId;
+            return CommandResult.Ok("done", "bg");
+        }
+
+        var asyncCmd = new ArgsCommand("bg", Array.Empty<string>(), "bg", "Runs async", AsyncHandler);
         Assert.True(CommandManager.Register(asyncCmd, out _));
 
         var result = await CommandManager.ExecuteCommandAsync("bg", silent: true);
@@ -241,17 +227,13 @@ public class CommandCenterTests : IDisposable
 
         try
         {
-            var trigger = new ArgsCommand(
-                "evtcmd",
-                Array.Empty<string>(),
-                "evtcmd",
-                "Fires real EventManager event",
-                (_, _) =>
-                {
-                    EventManager.FireEvent(eventName);
-                    return CommandResult.Ok("event fired", "evtcmd");
-                }
-            );
+            CommandResult EventHandler(IReadOnlyList<string> _, bool __)
+            {
+                EventManager.FireEvent(eventName);
+                return CommandResult.Ok("event fired", "evtcmd");
+            }
+
+            var trigger = new ArgsCommand("evtcmd", Array.Empty<string>(), "evtcmd", "Fires event", EventHandler);
             Assert.True(CommandManager.Register(trigger, out _));
 
             var result = CommandManager.ExecuteCommand(@"\evtcmd", silent: true);
