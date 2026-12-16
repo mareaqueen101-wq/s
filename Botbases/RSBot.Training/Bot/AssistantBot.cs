@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects;
@@ -37,6 +37,8 @@ internal sealed class AssistantBot
     private bool _hasLastMoveDestination;
     private float _lastDodgeAngle;
     private bool _loggedMoveBlocked;
+
+    public bool IsNavigating => _navigator.IsActive;
 
     public AssistantState State { get; private set; } = AssistantState.Following;
 
@@ -157,124 +159,41 @@ internal sealed class AssistantBot
         if (PickupManager.RunningPlayerPickup)
             return;
 
-        switch (State)
-        {
-            case AssistantState.Returning:
-                HandleReturning(playerPos, masterPos, master.Name, distanceToMaster, followDistance);
-                break;
-
-            case AssistantState.Engaging:
-                HandleEngaging(
-                    master,
-                    masterPlayer,
-                    masterPos,
-                    playerPos,
-                    distanceToMaster,
-                    followDistance,
-                    combatRadius,
-                    leashDistance
-                );
-                break;
-
-            default:
-                HandleFollowing(
-                    master,
-                    masterPlayer,
-                    masterPos,
-                    playerPos,
-                    distanceToMaster,
-                    followDistance,
-                    combatRadius
-                );
-                break;
-        }
-    }
-
-    private void HandleReturning(
-        Position playerPos,
-        Position masterPos,
-        string masterName,
-        double distanceToMaster,
-        int followDistance
-    )
-    {
-        if (distanceToMaster <= followDistance)
-        {
-            _hasLastMoveDestination = false;
-            SetState(AssistantState.Following);
-            return;
-        }
-
-        MoveToward(playerPos, masterPos, masterName);
-    }
-
-    private void HandleFollowing(
-        PartyMember master,
-        SpawnedPlayer masterPlayer,
-        Position masterPos,
-        Position playerPos,
-        double distanceToMaster,
-        int followDistance,
-        int combatRadius
-    )
-    {
-        if (distanceToMaster > followDistance)
-        {
-            MoveToward(playerPos, masterPos, master.Name);
-            return;
-        }
-
-        _hasLastMoveDestination = false;
-
-        var target = SelectCombatTarget(masterPlayer, masterPos, combatRadius);
-        if (target != null && target.TrySelect())
-        {
-            SetState(AssistantState.Engaging);
-            Log.Status($"Assistant: engaging {target.Record?.GetRealName() ?? "target"}");
-        }
-        else
-        {
-            Log.Status($"Assistant: following {master.Name}");
-        }
-    }
-
-    private void HandleEngaging(
-        PartyMember master,
-        SpawnedPlayer masterPlayer,
-        Position masterPos,
-        Position playerPos,
-        double distanceToMaster,
-        int followDistance,
-        int combatRadius,
-        int leashDistance
-    )
-    {
-        if (distanceToMaster > leashDistance)
+        if (
+            Game.SelectedEntity is SpawnedMonster currentTarget
+            && (
+                currentTarget.State.LifeState != LifeState.Alive
+                || currentTarget.IsBehindObstacle
+                || currentTarget.Movement.Source.DistanceTo(masterPos) > combatRadius
+            )
+        )
         {
             ClearSelectedTarget();
+        }
+
+        var masterTargetId = masterPlayer?.TargetId ?? 0;
+        Bundles.Target.Invoke(masterPos, combatRadius, masterTargetId);
+        Bundles.Berzerk.Invoke();
+        Bundles.Attack.Invoke(masterPos, combatRadius);
+
+        if (Game.SelectedEntity is SpawnedMonster { State.LifeState: LifeState.Alive } activeTarget)
+        {
+            _hasLastMoveDestination = false;
+            SetState(AssistantState.Engaging);
+            Log.Status($"Assistant: engaging {activeTarget.Record?.GetRealName() ?? "target"}");
+            return;
+        }
+
+        if (distanceToMaster > followDistance)
+        {
             SetState(AssistantState.Returning);
             MoveToward(playerPos, masterPos, master.Name);
             return;
         }
 
-        if (
-            Game.SelectedEntity is not SpawnedMonster currentTarget
-            || currentTarget.State.LifeState != LifeState.Alive
-            || currentTarget.IsBehindObstacle
-            || currentTarget.Movement.Source.DistanceTo(masterPos) > combatRadius
-        )
-        {
-            ClearSelectedTarget();
-            var nextTarget = SelectCombatTarget(masterPlayer, masterPos, combatRadius);
-            if (nextTarget == null || !nextTarget.TrySelect())
-            {
-                SetState(distanceToMaster > followDistance ? AssistantState.Returning : AssistantState.Following);
-                return;
-            }
-        }
-
-        Bundles.Berzerk.Invoke();
-        Bundles.Attack.Invoke(masterPos, combatRadius);
+        _hasLastMoveDestination = false;
+        SetState(AssistantState.Following);
+        Log.Status($"Assistant: following {master.Name}");
     }
 
     private void MoveToward(Position playerPos, Position masterPos, string masterName)
@@ -349,6 +268,12 @@ internal sealed class AssistantBot
             return;
         }
 
+        if (Bundles.Loop.Config?.UseVehicle == true && !Game.Player.HasActiveVehicle && !Game.Player.IsInDungeon)
+        {
+            Game.Player.SummonVehicle();
+            Thread.Sleep(1000);
+        }
+
         _navigator.SetRoute(waypoints, masterPos);
         _navigator.Tick();
     }
@@ -372,44 +297,6 @@ internal sealed class AssistantBot
             return null;
 
         return candidate;
-    }
-
-    private SpawnedMonster SelectCombatTarget(SpawnedPlayer masterPlayer, Position masterPos, int combatRadius)
-    {
-        var warlockMode = PlayerConfig.Profile.Skills.WarlockMode;
-        var training = PlayerConfig.Profile.Training;
-        var ignorePillar = training.IgnoreDimensionPillar || training.AttackWeakerFirst;
-        var masterTargetId = masterPlayer?.TargetId ?? 0;
-
-        bool IsCandidate(SpawnedMonster m)
-        {
-            if (m.State.LifeState != LifeState.Alive || m.IsBehindObstacle)
-                return false;
-
-            if (warlockMode && m.State.HasTwoDots())
-                return false;
-
-            if (m.Record.IsPandora || m.Record.IsSummonFlower)
-                return false;
-
-            if (m.Record.IsDimensionPillar && ignorePillar)
-                return false;
-
-            if (m.Movement.Source.DistanceTo(masterPos) > combatRadius)
-                return false;
-
-            return m.UniqueId == masterTargetId || m.AttackingPlayer || !Bundles.Avoidance.AvoidMonster(m.Rarity);
-        }
-
-        if (!SpawnManager.TryGetEntities<SpawnedMonster>(IsCandidate, out var candidates))
-            return null;
-
-        return candidates
-            .OrderByDescending(m => masterTargetId != 0 && m.UniqueId == masterTargetId)
-            .ThenByDescending(m => m.AttackingPlayer)
-            .ThenByDescending(m => Bundles.Avoidance.PreferMonster(m.Rarity))
-            .ThenBy(m => m.Movement.Source.DistanceTo(masterPos))
-            .FirstOrDefault();
     }
 
     internal static bool ShouldReturnToMaster(

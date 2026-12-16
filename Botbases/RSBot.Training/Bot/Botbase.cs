@@ -65,7 +65,12 @@ internal class Botbase
         if (!Kernel.Bot.Running)
             return;
 
-        if (Game.Player.HasActiveVehicle)
+        var keepMount =
+            PlayerConfig.Profile.Training.AssistantModeEnabled
+            && Assistant.IsNavigating
+            && Bundles.Loop.Config?.UseVehicle == true;
+
+        if (Game.Player.HasActiveVehicle && !keepMount)
         {
             Game.Player.Vehicle.Dismount();
             Thread.Sleep(1000);

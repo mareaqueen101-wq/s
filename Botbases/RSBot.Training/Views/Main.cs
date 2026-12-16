@@ -158,6 +158,7 @@ public partial class Main : DoubleBufferedControl
             _numFollowDistance.Value = Math.Clamp(training.FollowDistance, 1, 30);
             _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
             _numCombatRadius.Enabled = training.AssistantCombatEnabled;
+            groupBoxArea.Enabled = !training.AssistantModeEnabled;
             RefreshMasterMembers(PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty);
             var assistant = Training.Container.Bot?.Assistant;
             UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
@@ -245,6 +246,7 @@ public partial class Main : DoubleBufferedControl
             PlayerConfig.Profile.Training.FollowDistance = (int)_numFollowDistance.Value;
             PlayerConfig.Profile.Training.CombatRadius = (int)_numCombatRadius.Value;
             _numCombatRadius.Enabled = _chkAssistantCombat.Checked;
+            groupBoxArea.Enabled = !_chkAssistantMode.Checked;
             if (PlayerConfig.Profile.Party != null)
             {
                 var selectedMaster = (_comboMasterName.SelectedItem as MasterPartyOption)?.Name ?? string.Empty;

@@ -59,6 +59,15 @@ internal class TargetBundle : IBundle
     /// </summary>
     public void Invoke()
     {
+        var area = Container.Bot.Area;
+        Invoke(area.Position, area.Radius);
+    }
+
+    /// <summary>
+    ///     Invokes target selection using all Training/Skills/Avoidance rules bounded to the given area.
+    /// </summary>
+    public void Invoke(Position areaCenter, int areaRadius, uint preferredTargetId = 0)
+    {
         _blacklist?.RemoveAll(
             (uniqueId, tick) =>
             {
@@ -71,7 +80,7 @@ internal class TargetBundle : IBundle
         );
 
         var attacker = GetFromCurrentAttackers();
-        if (attacker != null && Container.Bot.Area.IsInSight(attacker) && Game.SelectedEntity == null)
+        if (attacker != null && IsInArea(attacker, areaCenter, areaRadius) && Game.SelectedEntity == null)
         {
             Log.Debug("[TargetBundle] Emergency situation: Attacking the weaker mob first!");
 
@@ -83,7 +92,8 @@ internal class TargetBundle : IBundle
 
         if (
             attacker != null
-            && Container.Bot.Area.IsInSight(attacker)
+            && IsInArea(attacker, areaCenter, areaRadius)
+            && Game.SelectedEntity != null
             && SpawnManager.TryGetEntity<SpawnedMonster>(Game.SelectedEntity.UniqueId, out var selectedMonster)
             && (byte)attacker.Rarity < (byte)selectedMonster.Rarity
         )
@@ -106,15 +116,20 @@ internal class TargetBundle : IBundle
         if (Game.SelectedEntity?.State.LifeState == LifeState.Alive)
             return;
 
-        var monster = GetNearestEnemy();
+        var monster = GetNearestEnemy(areaCenter, areaRadius, preferredTargetId);
         if (monster == null)
             return;
 
-        if (!Container.Bot.Area.IsInSight(monster))
+        if (!IsInArea(monster, areaCenter, areaRadius))
             return;
 
         if (monster.TrySelect())
             Bundles.Movement.LastEntityWasBehindObstacle = false;
+    }
+
+    private static bool IsInArea(SpawnedEntity entity, Position center, int radius)
+    {
+        return center.Region.Id != 0 && center.DistanceTo(entity.Movement.Source) <= radius;
     }
 
     private SpawnedMonster GetFromCurrentAttackers()
@@ -152,10 +167,11 @@ internal class TargetBundle : IBundle
     ///     Gets the nearest enemy.
     /// </summary>
     /// <returns></returns>
-    private SpawnedMonster GetNearestEnemy()
+    private SpawnedMonster GetNearestEnemy(Position areaCenter, int areaRadius, uint preferredTargetId)
     {
         var warlockModeEnabled = PlayerConfig.Profile.Skills.WarlockMode;
-        var ignorePillar = PlayerConfig.Profile.Training.AttackWeakerFirst;
+        var training = PlayerConfig.Profile.Training;
+        var ignorePillar = training.IgnoreDimensionPillar || training.AttackWeakerFirst;
 
         if (
             !SpawnManager.TryGetEntities<SpawnedMonster>(
@@ -168,9 +184,13 @@ internal class TargetBundle : IBundle
                     && //Is not behind obstacle
                     (_blacklist == null || !_blacklist.ContainsKey(m.UniqueId))
                     && //Is not blacklisted
-                    (m.AttackingPlayer || !Bundles.Avoidance.AvoidMonster(m.Rarity))
-                    && //Is attacking player or shouldn't be avoided
-                    Container.Bot.Area.IsInSight(m)
+                    (
+                        (preferredTargetId != 0 && m.UniqueId == preferredTargetId)
+                        || m.AttackingPlayer
+                        || !Bundles.Avoidance.AvoidMonster(m.Rarity)
+                    )
+                    && //Master target, attacking player, or shouldn't be avoided
+                    IsInArea(m, areaCenter, areaRadius)
                     && //Is in training area
                     !m.Record.IsPandora
                     && //Isn't pandora box
@@ -183,7 +203,8 @@ internal class TargetBundle : IBundle
             return default;
 
         return entities
-            .OrderByDescending(m => m.AttackingPlayer)
+            .OrderByDescending(m => preferredTargetId != 0 && m.UniqueId == preferredTargetId)
+            .ThenByDescending(m => m.AttackingPlayer)
             .ThenByDescending(m => Bundles.Avoidance.PreferMonster(m.Rarity))
             .ThenBy(m => m.Movement.Source.DistanceToPlayer())
             .FirstOrDefault();
