@@ -20,8 +20,8 @@ public class RefObjItem : RefObjCommon
     public byte SpeedClass;
     public byte TwoHanded;
 
-    //public float Dur_L;
-    //public float Dur_U;
+    public float Dur_L;
+    public float Dur_U;
 
     //public float PD_L;
     //public float PD_U;
