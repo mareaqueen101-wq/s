@@ -10,7 +10,10 @@ using Xunit;
 namespace RSBot.Core.Tests;
 
 [CollectionDefinition("CommandManagerTests", DisableParallelization = true)]
-public class CommandManagerTestCollection { }
+public class CommandManagerTestCollection
+{
+    // Marker class for xUnit non-parallel collection.
+}
 
 [Collection("CommandManagerTests")]
 public class CommandCenterTests : IDisposable
@@ -146,6 +149,7 @@ public class CommandCenterTests : IDisposable
     public void ExecuteCommand_ArgsExecutor_ReceivesArgumentsAndCatchesExceptions()
     {
         IReadOnlyList<string> captured = null;
+
         CommandResult EchoHandler(IReadOnlyList<string> args, bool _)
         {
             captured = args;
@@ -176,6 +180,7 @@ public class CommandCenterTests : IDisposable
     public void ExecuteCommand_RequiresGameReady_BlocksWhenDisconnected()
     {
         var invoked = false;
+
         CommandResult GatedHandler(IReadOnlyList<string> _, bool __)
         {
             invoked = true;
@@ -270,12 +275,15 @@ public class CommandCenterTests : IDisposable
         {
             CommandName = name;
             CommandDescription = description;
-            _action = action ?? (() => true);
+            _action = action ?? DefaultAction;
         }
 
         public string CommandName { get; }
         public string CommandDescription { get; }
+
         public bool Execute(bool silent = false) => _action();
+
+        private static bool DefaultAction() => true;
     }
 
     private sealed class ArgsCommand : ICommandExecutorWithArgs
@@ -296,7 +304,7 @@ public class CommandCenterTests : IDisposable
             Usage = usage;
             CommandDescription = description;
             RequiresGameReady = requiresGameReady;
-            _action = action ?? ((_, _) => CommandResult.Ok("ok", name));
+            _action = action ?? DefaultAction;
         }
 
         public string CommandName { get; }
@@ -304,7 +312,11 @@ public class CommandCenterTests : IDisposable
         public IReadOnlyList<string> Aliases { get; }
         public string Usage { get; }
         public bool RequiresGameReady { get; }
+
         public bool Execute(bool silent = false) => Execute(Array.Empty<string>(), silent).Succeeded;
+
         public CommandResult Execute(IReadOnlyList<string> args, bool silent = false) => _action(args, silent);
+
+        private CommandResult DefaultAction(IReadOnlyList<string> _, bool __) => CommandResult.Ok("ok", CommandName);
     }
 }
