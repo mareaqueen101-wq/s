@@ -200,52 +200,59 @@ public partial class Main : DoubleBufferedControl
     private void InitializeRepairHammerGroup()
     {
         AutoScroll = true;
+        AutoScrollMargin = new System.Drawing.Size(this.ScaleLogical(8), this.ScaleLogical(12));
 
         _groupRepairHammer = new SDUI.Controls.GroupBox
         {
             Name = "groupRepairHammer",
             Text = "Weapon Repair Hammer",
-            Location = new System.Drawing.Point(7, 608),
-            Size = new System.Drawing.Size(922, 92),
+            Location = new System.Drawing.Point(groupHPMP.Left, groupPet.Bottom + this.ScaleLogical(12)),
+            Size = new System.Drawing.Size(
+                Math.Max(this.ScaleLogical(560), groupBackTown.Right - groupHPMP.Left),
+                this.ScaleLogical(88)
+            ),
         };
 
         _checkAutoRepairWeapon = new CheckBox
         {
             Name = "checkAutoRepairWeapon",
             Text = "Automatically use Repair Hammer when weapon durability is below 10%",
-            AutoSize = true,
+            AutoSize = false,
             BackColor = System.Drawing.Color.Transparent,
-            Location = new System.Drawing.Point(15, 27),
+            Location = new System.Drawing.Point(this.ScaleLogical(14), this.ScaleLogical(24)),
             Ripple = true,
             UseVisualStyleBackColor = false,
         };
         _checkAutoRepairWeapon.CheckedChanged += checkAutoRepairWeapon_CheckedChanged;
 
-        _lblWeaponDurability = new SDUI.Controls.Label
+        _lblWeaponDurability = new System.Windows.Forms.Label
         {
             Name = "lblWeaponDurability",
             Text = "Weapon Durability: N/A",
-            AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(15, 62),
+            AutoSize = false,
+            AutoEllipsis = true,
+            BackColor = System.Drawing.Color.Transparent,
+            TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
         };
 
-        _lblRepairHammerAvailability = new SDUI.Controls.Label
+        _lblRepairHammerAvailability = new System.Windows.Forms.Label
         {
             Name = "lblRepairHammerAvailability",
             Text = "Repair Hammers: Unavailable",
-            AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(310, 62),
+            AutoSize = false,
+            AutoEllipsis = true,
+            BackColor = System.Drawing.Color.Transparent,
+            TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
         };
 
-        _lblRepairHammerStatus = new SDUI.Controls.Label
+        _lblRepairHammerStatus = new System.Windows.Forms.Label
         {
             Name = "lblRepairHammerStatus",
             Text = "Status: Disabled",
-            AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(575, 62),
+            AutoSize = false,
+            AutoEllipsis = true,
+            BackColor = System.Drawing.Color.Transparent,
+            TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
             Tag = "private",
         };
 
@@ -255,8 +262,13 @@ public partial class Main : DoubleBufferedControl
         _groupRepairHammer.Controls.Add(_lblRepairHammerStatus);
         Controls.Add(_groupRepairHammer);
 
+        LayoutProtectionPanels();
         ApplyRepairHammerTheme(UiThemeManager.Current);
         RefreshRepairHammerLocalization();
+
+        Load += (_, _) => LayoutProtectionPanels();
+        Resize += (_, _) => LayoutProtectionPanels();
+        DpiChangedAfterParent += (_, _) => LayoutProtectionPanels();
 
         UiThemeManager.ThemeChanged += OnRepairHammerThemeChanged;
         RepairHammerHandler.SnapshotChanged += OnRepairHammerSnapshotChanged;
@@ -266,6 +278,88 @@ public partial class Main : DoubleBufferedControl
             UiThemeManager.ThemeChanged -= OnRepairHammerThemeChanged;
             RepairHammerHandler.SnapshotChanged -= OnRepairHammerSnapshotChanged;
         };
+    }
+
+    private void LayoutProtectionPanels()
+    {
+        if (IsDisposed || _groupRepairHammer == null || _groupRepairHammer.IsDisposed)
+            return;
+
+        // Prevent SDUI AutoSize clipping on short checkboxes without overlapping neighboring inputs.
+        var badStatusRight = comboSkillBadStatus.Left - this.ScaleLogical(8);
+        var cbH = this.ScaleLogical(24);
+        checkUseUniversalPills.AutoSize = false;
+        checkUseUniversalPills.Size = new System.Drawing.Size(
+            Math.Max(this.ScaleLogical(160), badStatusRight - checkUseUniversalPills.Left),
+            cbH
+        );
+        checkUseBadStatusSkill.AutoSize = false;
+        checkUseBadStatusSkill.Size = new System.Drawing.Size(
+            Math.Max(this.ScaleLogical(120), badStatusRight - checkUseBadStatusSkill.Left),
+            cbH
+        );
+
+        var statRight = numIncInt.Left - this.ScaleLogical(6);
+        checkIncInt.AutoSize = false;
+        checkIncInt.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(100), statRight - checkIncInt.Left), cbH);
+        checkIncStr.AutoSize = false;
+        checkIncStr.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(100), statRight - checkIncStr.Left), cbH);
+
+        // Anchor Repair Hammer directly beneath the scaled groups with zero blank gap.
+        var left = groupHPMP.Left;
+        var right = Math.Max(groupBackTown.Right, groupStatPoints.Right);
+        var top = Math.Max(groupPet.Bottom, Math.Max(label22.Bottom, groupStatPoints.Bottom)) + this.ScaleLogical(8);
+        var groupW = Math.Max(this.ScaleLogical(560), right - left);
+        var groupH = this.ScaleLogical(86);
+        _groupRepairHammer.Bounds = new System.Drawing.Rectangle(left, top, groupW, groupH);
+
+        LayoutRepairHammerContents();
+    }
+
+    private void LayoutRepairHammerContents()
+    {
+        if (_groupRepairHammer == null || _groupRepairHammer.IsDisposed)
+            return;
+
+        var isRtl =
+            RightToLeft == System.Windows.Forms.RightToLeft.Yes
+            || string.Equals(Kernel.Language, "ar_AR", StringComparison.OrdinalIgnoreCase);
+
+        var pad = this.ScaleLogical(14);
+        var innerW = Math.Max(this.ScaleLogical(300), _groupRepairHammer.ClientSize.Width - pad * 2);
+        var gap = this.ScaleLogical(10);
+        var row1Y = this.ScaleLogical(24);
+        var row2Y = this.ScaleLogical(54);
+        var rowH = this.ScaleLogical(22);
+
+        _checkAutoRepairWeapon.Bounds = new System.Drawing.Rectangle(pad, row1Y, innerW, this.ScaleLogical(24));
+
+        var col1W = (int)Math.Floor((innerW - gap * 2) * 0.37);
+        var col2W = (int)Math.Floor((innerW - gap * 2) * 0.29);
+        var col3W = Math.Max(this.ScaleLogical(80), innerW - gap * 2 - col1W - col2W);
+
+        if (isRtl)
+        {
+            _lblRepairHammerStatus.Bounds = new System.Drawing.Rectangle(pad, row2Y, col3W, rowH);
+            _lblRepairHammerAvailability.Bounds = new System.Drawing.Rectangle(pad + col3W + gap, row2Y, col2W, rowH);
+            _lblWeaponDurability.Bounds = new System.Drawing.Rectangle(
+                pad + col3W + gap + col2W + gap,
+                row2Y,
+                col1W,
+                rowH
+            );
+        }
+        else
+        {
+            _lblWeaponDurability.Bounds = new System.Drawing.Rectangle(pad, row2Y, col1W, rowH);
+            _lblRepairHammerAvailability.Bounds = new System.Drawing.Rectangle(pad + col1W + gap, row2Y, col2W, rowH);
+            _lblRepairHammerStatus.Bounds = new System.Drawing.Rectangle(
+                pad + col1W + gap + col2W + gap,
+                row2Y,
+                col3W,
+                rowH
+            );
+        }
     }
 
     private void checkAutoRepairWeapon_CheckedChanged(object sender, EventArgs e)
@@ -307,24 +401,7 @@ public partial class Main : DoubleBufferedControl
             );
             toolTip1.SetToolTip(_checkAutoRepairWeapon, tooltipText);
 
-            var groupWidth = _groupRepairHammer.ClientSize.Width;
-            if (isRtl)
-            {
-                _checkAutoRepairWeapon.Location = new System.Drawing.Point(
-                    Math.Max(15, groupWidth - _checkAutoRepairWeapon.PreferredSize.Width - 15),
-                    27
-                );
-                _lblWeaponDurability.Location = new System.Drawing.Point(610, 62);
-                _lblRepairHammerAvailability.Location = new System.Drawing.Point(320, 62);
-                _lblRepairHammerStatus.Location = new System.Drawing.Point(15, 62);
-            }
-            else
-            {
-                _checkAutoRepairWeapon.Location = new System.Drawing.Point(15, 27);
-                _lblWeaponDurability.Location = new System.Drawing.Point(15, 62);
-                _lblRepairHammerAvailability.Location = new System.Drawing.Point(310, 62);
-                _lblRepairHammerStatus.Location = new System.Drawing.Point(575, 62);
-            }
+            LayoutRepairHammerContents();
 
             ApplyRepairHammerSnapshot(RepairHammerHandler.CurrentSnapshot);
         });
@@ -668,9 +745,9 @@ public partial class Main : DoubleBufferedControl
     private bool _statIncreaseRunning;
     private SDUI.Controls.GroupBox _groupRepairHammer;
     private CheckBox _checkAutoRepairWeapon;
-    private SDUI.Controls.Label _lblWeaponDurability;
-    private SDUI.Controls.Label _lblRepairHammerAvailability;
-    private SDUI.Controls.Label _lblRepairHammerStatus;
+    private System.Windows.Forms.Label _lblWeaponDurability;
+    private System.Windows.Forms.Label _lblRepairHammerAvailability;
+    private System.Windows.Forms.Label _lblRepairHammerStatus;
 
     #endregion Fields
 }

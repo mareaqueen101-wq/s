@@ -38,12 +38,13 @@ public partial class ConfigDialog : UIWindowBase
 
     private void InitializeOverlaySettingsSection()
     {
-        var groupWidth = this.ScaleLogical(301);
-        var groupHeight = this.ScaleLogical(208);
-        var groupTop = this.ScaleLogical(306);
         var marginX = this.ScaleLogical(13);
+        var groupWidth = Math.Max(this.ScaleLogical(301), ClientSize.Width - marginX * 2);
+        var groupHeight = this.ScaleLogical(208);
+        var groupTop = comboBoxProxyVersion.Bottom + this.ScaleLogical(14);
+        var footerHeight = panel1.Height > 0 ? panel1.Height : this.ScaleLogical(49);
 
-        ClientSize = new Size(ClientSize.Width, ClientSize.Height + this.ScaleLogical(220));
+        ClientSize = new Size(ClientSize.Width, groupTop + groupHeight + this.ScaleLogical(14) + footerHeight);
 
         var group = new System.Windows.Forms.GroupBox
         {

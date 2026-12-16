@@ -22,13 +22,18 @@ public partial class Main : DoubleBufferedControl
     #region Fields
 
     private bool _settingsLoaded;
+    private SDUI.Controls.Button _btnRefetchNavLink;
     private SDUI.Controls.GroupBox _groupBoxAssistant;
     private CheckBox _chkAssistantMode;
+    private System.Windows.Forms.Label _lblFollow;
     private NumericUpDown _numFollowDistance;
+    private System.Windows.Forms.Label _lblCombat;
     private NumericUpDown _numCombatRadius;
+    private System.Windows.Forms.Label _lblMaster;
     private SDUI.Controls.TextBox _txtMasterName;
-    private SDUI.Controls.Label _lblBuffSummary;
-    private SDUI.Controls.Label _lblAssistantState;
+    private SDUI.Controls.Button _btnSelectBuffs;
+    private System.Windows.Forms.Label _lblBuffSummary;
+    private System.Windows.Forms.Label _lblAssistantState;
 
     #endregion Fields
 
@@ -576,6 +581,7 @@ public partial class Main : DoubleBufferedControl
         _settingsLoaded = false;
         LoadSettings();
         _settingsLoaded = true;
+        LayoutTrainingPanels();
     }
 
     private void btnRemove_Click(object sender, EventArgs e)
@@ -591,29 +597,36 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void InitializeCustomComponents()
     {
-        var btnRefetchNavLink = new SDUI.Controls.Button
+        AutoScroll = true;
+        AutoScrollMargin = new System.Drawing.Size(this.ScaleLogical(8), this.ScaleLogical(12));
+
+        _btnRefetchNavLink = new SDUI.Controls.Button
         {
             Text = "Update NavLink",
-            Size = new System.Drawing.Size(110, 23),
-            Location = new System.Drawing.Point(232, 27),
+            Size = new System.Drawing.Size(this.ScaleLogical(110), this.ScaleLogical(23)),
+            Location = new System.Drawing.Point(this.ScaleLogical(180), this.ScaleLogical(24)),
             Color = System.Drawing.Color.Transparent,
             Radius = 6,
             ShadowDepth = 4F,
         };
 
-        btnRefetchNavLink.Click += async (s, e) =>
+        _btnRefetchNavLink.Click += async (s, e) =>
         {
-            btnRefetchNavLink.Enabled = false;
-            btnRefetchNavLink.Text = "Updating...";
+            _btnRefetchNavLink.Enabled = false;
+            _btnRefetchNavLink.Text = "Updating...";
 
             await Bot.NavigationManager.FetchRemoteLinkageData();
 
-            btnRefetchNavLink.Text = "Update NavLink";
-            btnRefetchNavLink.Enabled = true;
+            _btnRefetchNavLink.Text = "Update NavLink";
+            _btnRefetchNavLink.Enabled = true;
         };
 
-        groupBoxWalkback.Controls.Add(btnRefetchNavLink);
+        groupBoxWalkback.Controls.Add(_btnRefetchNavLink);
         InitializeAssistantGroup();
+        LayoutTrainingPanels();
+
+        Resize += (_, _) => LayoutTrainingPanels();
+        DpiChangedAfterParent += (_, _) => LayoutTrainingPanels();
     }
 
     private void InitializeAssistantGroup()
@@ -621,26 +634,24 @@ public partial class Main : DoubleBufferedControl
         _groupBoxAssistant = new SDUI.Controls.GroupBox
         {
             Text = "Assistant Mode (Party Follow & Combat)",
-            Location = new System.Drawing.Point(328, 513),
-            Size = new System.Drawing.Size(598, 96),
+            Location = new System.Drawing.Point(groupBoxAdvanced.Left, groupBoxAdvanced.Bottom + this.ScaleLogical(8)),
+            Size = new System.Drawing.Size(groupBoxAdvanced.Width, this.ScaleLogical(96)),
             Name = "groupBoxAssistant",
         };
 
         _chkAssistantMode = new CheckBox
         {
             Text = "Assistant Mode",
-            AutoSize = true,
-            Location = new System.Drawing.Point(14, 27),
+            AutoSize = false,
             Name = "chkAssistantMode",
         };
         _chkAssistantMode.CheckedChanged += settings_CheckedChanged;
 
-        var lblFollow = new SDUI.Controls.Label
+        _lblFollow = new System.Windows.Forms.Label
         {
             Text = "Follow:",
             AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(150, 30),
+            BackColor = System.Drawing.Color.Transparent,
         };
 
         _numFollowDistance = new NumericUpDown
@@ -648,18 +659,15 @@ public partial class Main : DoubleBufferedControl
             Minimum = 1,
             Maximum = 30,
             Value = 7,
-            Location = new System.Drawing.Point(198, 26),
-            Size = new System.Drawing.Size(52, 24),
             Name = "numFollowDistance",
         };
         _numFollowDistance.ValueChanged += numSettings_ValueChanged;
 
-        var lblCombat = new SDUI.Controls.Label
+        _lblCombat = new System.Windows.Forms.Label
         {
             Text = "Combat:",
             AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(260, 30),
+            BackColor = System.Drawing.Color.Transparent,
         };
 
         _numCombatRadius = new NumericUpDown
@@ -667,24 +675,19 @@ public partial class Main : DoubleBufferedControl
             Minimum = 1,
             Maximum = 50,
             Value = 15,
-            Location = new System.Drawing.Point(314, 26),
-            Size = new System.Drawing.Size(52, 24),
             Name = "numCombatRadius",
         };
         _numCombatRadius.ValueChanged += numSettings_ValueChanged;
 
-        var lblMaster = new SDUI.Controls.Label
+        _lblMaster = new System.Windows.Forms.Label
         {
             Text = "Master:",
             AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(378, 30),
+            BackColor = System.Drawing.Color.Transparent,
         };
 
         _txtMasterName = new SDUI.Controls.TextBox
         {
-            Location = new System.Drawing.Point(428, 26),
-            Size = new System.Drawing.Size(154, 24),
             Name = "txtAssistantMaster",
         };
         _txtMasterName.Leave += (_, _) =>
@@ -693,44 +696,44 @@ public partial class Main : DoubleBufferedControl
                 ApplySettings();
         };
 
-        var btnSelectBuffs = new SDUI.Controls.Button
+        _btnSelectBuffs = new SDUI.Controls.Button
         {
             Text = "Select Buffs...",
-            Location = new System.Drawing.Point(14, 58),
-            Size = new System.Drawing.Size(112, 26),
             Radius = 6,
             ShadowDepth = 4F,
             Name = "btnSelectAssistantBuffs",
         };
-        btnSelectBuffs.Click += (_, _) => OpenAssistantBuffSelector();
+        _btnSelectBuffs.Click += (_, _) => OpenAssistantBuffSelector();
 
-        _lblBuffSummary = new SDUI.Controls.Label
+        _lblBuffSummary = new System.Windows.Forms.Label
         {
             Text = "0 buffs selected",
-            AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(136, 62),
+            AutoSize = false,
+            AutoEllipsis = true,
+            BackColor = System.Drawing.Color.Transparent,
+            TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
         };
 
-        _lblAssistantState = new SDUI.Controls.Label
+        _lblAssistantState = new System.Windows.Forms.Label
         {
             Text = "State: Following",
-            AutoSize = true,
-            ApplyGradient = false,
-            Location = new System.Drawing.Point(378, 62),
+            AutoSize = false,
+            AutoEllipsis = true,
+            BackColor = System.Drawing.Color.Transparent,
+            TextAlign = System.Drawing.ContentAlignment.MiddleRight,
         };
 
         _groupBoxAssistant.Controls.AddRange(
             new Control[]
             {
                 _chkAssistantMode,
-                lblFollow,
+                _lblFollow,
                 _numFollowDistance,
-                lblCombat,
+                _lblCombat,
                 _numCombatRadius,
-                lblMaster,
+                _lblMaster,
                 _txtMasterName,
-                btnSelectBuffs,
+                _btnSelectBuffs,
                 _lblBuffSummary,
                 _lblAssistantState,
             }
@@ -749,6 +752,103 @@ public partial class Main : DoubleBufferedControl
             if (Training.Container.Bot?.Assistant != null)
                 Training.Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
         };
+    }
+
+    private void LayoutTrainingPanels()
+    {
+        if (IsDisposed || groupBoxAdvanced == null || _groupBoxAssistant == null)
+            return;
+
+        // Place Update NavLink neatly between Walkscript label and [Record], above txtWalkscript.
+        if (_btnRefetchNavLink != null && !_btnRefetchNavLink.IsDisposed)
+        {
+            var navW = this.ScaleLogical(108);
+            var navH = this.ScaleLogical(22);
+            var rightLimit = linkRecord.Left - this.ScaleLogical(8);
+            var navX = Math.Max(label4.Right + this.ScaleLogical(8), rightLimit - navW);
+            var navY = Math.Max(this.ScaleLogical(18), txtWalkscript.Top - navH - this.ScaleLogical(4));
+            _btnRefetchNavLink.Bounds = new System.Drawing.Rectangle(navX, navY, navW, navH);
+        }
+
+        // Keep Advanced checkboxes single-line with generous vertical spacing so text never overlaps.
+        var advPadX = this.ScaleLogical(14);
+        var advPadTop = this.ScaleLogical(24);
+        var advRowH = this.ScaleLogical(24);
+        var advGapY = this.ScaleLogical(2);
+        var helpW = this.ScaleLogical(22);
+        var advInnerW = Math.Max(this.ScaleLogical(220), groupBoxAdvanced.ClientSize.Width - advPadX * 2);
+        var cbW = Math.Max(this.ScaleLogical(180), advInnerW - helpW - this.ScaleLogical(4));
+
+        checkBoxDimensionPillar.AutoSize = false;
+        checkBoxDimensionPillar.Bounds = new System.Drawing.Rectangle(advPadX, advPadTop, advInnerW, advRowH);
+
+        var row2Y = advPadTop + advRowH + advGapY;
+        checkAttackWeakerFirst.AutoSize = false;
+        checkAttackWeakerFirst.Bounds = new System.Drawing.Rectangle(advPadX, row2Y, cbW, advRowH);
+        linkAttackWeakerMobsHelp.Bounds = new System.Drawing.Rectangle(
+            advPadX + cbW + this.ScaleLogical(4),
+            row2Y + this.ScaleLogical(4),
+            helpW,
+            this.ScaleLogical(18)
+        );
+
+        var row3Y = row2Y + advRowH + advGapY;
+        checkBoxDontFollowMobs.AutoSize = false;
+        checkBoxDontFollowMobs.Bounds = new System.Drawing.Rectangle(advPadX, row3Y, advInnerW, advRowH);
+
+        var minAdvH = row3Y + advRowH + this.ScaleLogical(10);
+        if (groupBoxAdvanced.Height < minAdvH)
+            groupBoxAdvanced.Height = minAdvH;
+
+        // Dock Assistant Mode directly beneath Advanced matching its exact scaled X/Width.
+        var assistantTop = groupBoxAdvanced.Bottom + this.ScaleLogical(8);
+        var assistantH = this.ScaleLogical(92);
+        _groupBoxAssistant.Bounds = new System.Drawing.Rectangle(
+            groupBoxAdvanced.Left,
+            assistantTop,
+            groupBoxAdvanced.Width,
+            assistantH
+        );
+
+        var pad = this.ScaleLogical(12);
+        var innerW = Math.Max(this.ScaleLogical(300), _groupBoxAssistant.ClientSize.Width - pad * 2);
+        var y1 = this.ScaleLogical(24);
+        var y2 = this.ScaleLogical(56);
+        var ctrlH = this.ScaleLogical(24);
+        var gap = this.ScaleLogical(4);
+
+        var chkW = this.ScaleLogical(112);
+        _chkAssistantMode.Bounds = new System.Drawing.Rectangle(pad, y1, chkW, ctrlH);
+        var x = pad + chkW + gap;
+
+        _lblFollow.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
+        x += _lblFollow.PreferredWidth + this.ScaleLogical(3);
+        var numW = this.ScaleLogical(44);
+        _numFollowDistance.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
+        x += numW + gap;
+
+        _lblCombat.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
+        x += _lblCombat.PreferredWidth + this.ScaleLogical(3);
+        _numCombatRadius.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
+        x += numW + gap;
+
+        _lblMaster.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
+        x += _lblMaster.PreferredWidth + this.ScaleLogical(4);
+        var masterW = Math.Max(this.ScaleLogical(68), pad + innerW - x);
+        _txtMasterName.Bounds = new System.Drawing.Rectangle(x, y1, masterW, ctrlH);
+
+        var btnW = this.ScaleLogical(108);
+        _btnSelectBuffs.Bounds = new System.Drawing.Rectangle(pad, y2, btnW, this.ScaleLogical(26));
+        var stateW = this.ScaleLogical(146);
+        var summaryX = pad + btnW + this.ScaleLogical(10);
+        var summaryW = Math.Max(this.ScaleLogical(80), pad + innerW - stateW - summaryX - gap);
+        _lblBuffSummary.Bounds = new System.Drawing.Rectangle(summaryX, y2 + this.ScaleLogical(2), summaryW, ctrlH);
+        _lblAssistantState.Bounds = new System.Drawing.Rectangle(
+            pad + innerW - stateW,
+            y2 + this.ScaleLogical(2),
+            stateW,
+            ctrlH
+        );
     }
 
     private void OnAssistantThemeChanged(object sender, UiPalette palette)

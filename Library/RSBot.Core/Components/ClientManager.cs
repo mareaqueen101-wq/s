@@ -34,6 +34,28 @@ public class ClientManager
     public static bool IsRunning => _process != null && !_process.HasExited;
 
     /// <summary>
+    ///     Gets the process ID of the launched Silkroad client, or 0 if not running.
+    /// </summary>
+    public static int ProcessId
+    {
+        get
+        {
+            var process = _process;
+            if (process == null)
+                return 0;
+
+            try
+            {
+                return process.HasExited ? 0 : process.Id;
+            }
+            catch (InvalidOperationException)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>
     ///     Gets the main window handle of the launched Silkroad client, or <see cref="IntPtr.Zero" /> if unavailable.
     /// </summary>
     public static IntPtr MainWindowHandle

@@ -108,8 +108,13 @@ public sealed class SummaryOverlayForm : Form
             UpdateRoundedRegion();
         }
 
-        if (IsHandleCreated && _appliedClickThrough != cfg.OverlayClickThrough)
-            ApplyClickThroughStyle(cfg.OverlayClickThrough);
+        if (IsHandleCreated)
+        {
+            if (_appliedClickThrough != cfg.OverlayClickThrough)
+                ApplyClickThroughStyle(cfg.OverlayClickThrough);
+            else
+                ApplyLayeredAlpha(cfg.OverlayOpacity);
+        }
 
         if (!cfg.OverlayEnabled)
         {
@@ -324,7 +329,7 @@ public sealed class SummaryOverlayForm : Form
 
     private void UpdateWindowBindingAndPosition(OverlayConfig cfg, bool forceTopMost)
     {
-        var hwnd = ClientManager.MainWindowHandle;
+        var hwnd = ResolveClientWindowHandle();
         if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd))
         {
             DetachClient();
@@ -457,7 +462,66 @@ public sealed class SummaryOverlayForm : Form
                 | NativeMethods.SwpNoActivate
                 | NativeMethods.SwpFrameChanged
         );
+        ApplyLayeredAlpha(GlobalConfig.Profile?.Overlay?.OverlayOpacity ?? 0.85);
         _appliedClickThrough = clickThrough;
+    }
+
+    private void ApplyLayeredAlpha(double opacity)
+    {
+        if (!IsHandleCreated)
+            return;
+
+        var alpha = (byte)Math.Clamp((int)Math.Round(OverlayGeometry.ClampOpacity(opacity) * 255.0), 1, 255);
+        NativeMethods.SetLayeredWindowAttributes(Handle, 0, alpha, NativeMethods.LwaAlpha);
+    }
+
+    private static IntPtr ResolveClientWindowHandle()
+    {
+        var hwnd = ClientManager.MainWindowHandle;
+        if (hwnd != IntPtr.Zero && NativeMethods.IsWindow(hwnd) && NativeMethods.IsWindowVisible(hwnd))
+            return hwnd;
+
+        var targetPid = ClientManager.ProcessId;
+        if (targetPid <= 0)
+            return IntPtr.Zero;
+
+        var bestHwnd = IntPtr.Zero;
+        long bestArea = 0;
+
+        NativeMethods.EnumWindows(
+            (candidate, _) =>
+            {
+                NativeMethods.GetWindowThreadProcessId(candidate, out var pid);
+                if (pid != (uint)targetPid)
+                    return true;
+
+                if (!NativeMethods.IsWindowVisible(candidate))
+                    return true;
+
+                if (NativeMethods.GetWindow(candidate, NativeMethods.GwOwner) != IntPtr.Zero)
+                    return true;
+
+                if (!NativeMethods.GetWindowRect(candidate, out var rect))
+                    return true;
+
+                var w = rect.Right - rect.Left;
+                var h = rect.Bottom - rect.Top;
+                if (w < 100 || h < 100)
+                    return true;
+
+                var area = (long)w * h;
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    bestHwnd = candidate;
+                }
+
+                return true;
+            },
+            IntPtr.Zero
+        );
+
+        return bestHwnd;
     }
 
     private void RefreshSnapshot(OverlayConfig cfg)
@@ -974,6 +1038,10 @@ public sealed class SummaryOverlayForm : Form
         public const uint SwpNoMove = 0x0002;
         public const uint SwpNoActivate = 0x0010;
         public const uint SwpFrameChanged = 0x0020;
+        public const uint LwaAlpha = 0x00000002;
+        public const uint GwOwner = 4;
+
+        public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Rect
@@ -1015,5 +1083,17 @@ public sealed class SummaryOverlayForm : Form
 
         [DllImport("user32.dll")]
         public static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
     }
 }
