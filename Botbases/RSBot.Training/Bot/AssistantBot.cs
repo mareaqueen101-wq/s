@@ -74,9 +74,9 @@ internal sealed class AssistantBot
             return;
         }
 
-        var playerPos = Game.Player.Movement?.Source ?? Game.Player.Position;
+        var playerPos = Game.Player.Movement.Source;
         var masterPlayer = master.Player;
-        var masterPos = masterPlayer?.Movement?.Source ?? masterPlayer?.Position ?? master.Position;
+        var masterPos = masterPlayer != null ? masterPlayer.Movement.Source : master.Position;
 
         if (masterPos.X == 0 && masterPos.Y == 0)
         {
@@ -233,7 +233,8 @@ internal sealed class AssistantBot
         if (buff == null)
         {
             var nextTarget = SelectCombatTarget(masterPlayer, masterPos, combatRadius);
-            if (nextTarget != null && (Game.SelectedEntity?.UniqueId == nextTarget.UniqueId || nextTarget.TrySelect()))
+            var keepsCurrent = Game.SelectedEntity?.UniqueId == nextTarget?.UniqueId;
+            if (nextTarget != null && (keepsCurrent || nextTarget.TrySelect()))
             {
                 SetState(AssistantState.Engaging);
                 return;
@@ -403,31 +404,32 @@ internal sealed class AssistantBot
     private SpawnedMonster SelectCombatTarget(SpawnedPlayer masterPlayer, Position masterPos, int combatRadius)
     {
         var warlockMode = PlayerConfig.Profile.Skills.WarlockMode;
-        var ignorePillar =
-            PlayerConfig.Profile.Training.IgnoreDimensionPillar || PlayerConfig.Profile.Training.AttackWeakerFirst;
+        var training = PlayerConfig.Profile.Training;
+        var ignorePillar = training.IgnoreDimensionPillar || training.AttackWeakerFirst;
         var masterTargetId = masterPlayer?.TargetId ?? 0;
 
-        if (
-            !SpawnManager.TryGetEntities<SpawnedMonster>(
-                m =>
-                    m.State.LifeState == LifeState.Alive
-                    && !(warlockMode && m.State.HasTwoDots())
-                    && !m.IsBehindObstacle
-                    && !m.Record.IsPandora
-                    && !(m.Record.IsDimensionPillar && ignorePillar)
-                    && !m.Record.IsSummonFlower
-                    && m.Movement.Source.DistanceTo(masterPos) <= combatRadius
-                    && (
-                        m.UniqueId == masterTargetId
-                        || m.AttackingPlayer
-                        || !Bundles.Avoidance.AvoidMonster(m.Rarity)
-                    ),
-                out var candidates
-            )
-        )
+        bool IsCandidate(SpawnedMonster m)
         {
-            return null;
+            if (m.State.LifeState != LifeState.Alive || m.IsBehindObstacle)
+                return false;
+
+            if (warlockMode && m.State.HasTwoDots())
+                return false;
+
+            if (m.Record.IsPandora || m.Record.IsSummonFlower)
+                return false;
+
+            if (m.Record.IsDimensionPillar && ignorePillar)
+                return false;
+
+            if (m.Movement.Source.DistanceTo(masterPos) > combatRadius)
+                return false;
+
+            return m.UniqueId == masterTargetId || m.AttackingPlayer || !Bundles.Avoidance.AvoidMonster(m.Rarity);
         }
+
+        if (!SpawnManager.TryGetEntities<SpawnedMonster>(IsCandidate, out var candidates))
+            return null;
 
         return candidates
             .OrderByDescending(m => masterTargetId != 0 && m.UniqueId == masterTargetId)
@@ -470,14 +472,22 @@ internal sealed class AssistantBot
         if (selectedBuffs == null || selectedBuffs.Count == 0 || Game.Player?.Skills?.KnownSkills == null)
             return result;
 
+        var knownSkills = Game.Player.Skills.KnownSkills;
         foreach (var identifier in selectedBuffs)
         {
             if (string.IsNullOrWhiteSpace(identifier))
                 continue;
 
-            var match = Game.Player.Skills.KnownSkills.FirstOrDefault(s =>
-                s != null && s.Enabled && !s.IsPassive && MatchesBuffIdentifier(s, identifier)
-            );
+            SkillInfo match = null;
+            foreach (var skill in knownSkills)
+            {
+                if (skill != null && skill.Enabled && !skill.IsPassive && MatchesBuffIdentifier(skill, identifier))
+                {
+                    match = skill;
+                    break;
+                }
+            }
+
             if (match != null && result.All(existing => existing.Id != match.Id))
                 result.Add(match);
         }

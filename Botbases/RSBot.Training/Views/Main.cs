@@ -143,7 +143,8 @@ public partial class Main : DoubleBufferedControl
             _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
             _txtMasterName.Text = PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty;
             UpdateAssistantBuffSummary();
-            UpdateAssistantStateLabel(Container.Bot?.Assistant?.State ?? AssistantState.Following);
+            var assistant = Training.Container.Bot?.Assistant;
+            UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
         }
 
         LoadAvoidance();
@@ -739,14 +740,14 @@ public partial class Main : DoubleBufferedControl
         UiThemeManager.ApplyToControlTree(_groupBoxAssistant);
         UiThemeManager.ThemeChanged += OnAssistantThemeChanged;
 
-        if (Container.Bot?.Assistant != null)
-            Container.Bot.Assistant.StateChanged += OnAssistantStateChanged;
+        if (Training.Container.Bot?.Assistant != null)
+            Training.Container.Bot.Assistant.StateChanged += OnAssistantStateChanged;
 
         Disposed += (_, _) =>
         {
             UiThemeManager.ThemeChanged -= OnAssistantThemeChanged;
-            if (Container.Bot?.Assistant != null)
-                Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
+            if (Training.Container.Bot?.Assistant != null)
+                Training.Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
         };
     }
 
@@ -794,16 +795,8 @@ public partial class Main : DoubleBufferedControl
         }
 
         var selected = PlayerConfig.Profile.Training.SelectedBuffs ?? new List<string>();
-        var candidateSkills = knownSkills
-            .Where(s =>
-                s != null
-                && s.Enabled
-                && !s.IsPassive
-                && s.Record != null
-                && !string.IsNullOrEmpty(s.Record.Basic_Code)
-            )
-            .OrderBy(s => s.Record.GetRealName())
-            .ToList();
+        var eligibleSkills = knownSkills.Where(IsEligibleAssistantBuff);
+        var candidateSkills = eligibleSkills.OrderBy(s => s.Record.GetRealName()).ToList();
 
         using var dialog = new UIWindowBase
         {
@@ -826,7 +819,7 @@ public partial class Main : DoubleBufferedControl
             list.Items.Add(entry, isChecked);
         }
 
-        var buttonPanel = new FlowLayoutPanel
+        var buttonPanel = new System.Windows.Forms.FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
             FlowDirection = FlowDirection.RightToLeft,
@@ -867,6 +860,15 @@ public partial class Main : DoubleBufferedControl
         PlayerConfig.Profile.Training.SelectedBuffs = chosen;
         PlayerConfig.Save();
         UpdateAssistantBuffSummary();
+    }
+
+    private static bool IsEligibleAssistantBuff(RSBot.Core.Objects.Skill.SkillInfo skill)
+    {
+        return skill != null
+            && skill.Enabled
+            && !skill.IsPassive
+            && skill.Record != null
+            && !string.IsNullOrEmpty(skill.Record.Basic_Code);
     }
 
     private sealed class BuffSelectionEntry
