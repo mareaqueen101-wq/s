@@ -49,10 +49,9 @@ public partial class Main : UIWindow
     {
         InitializeComponent();
         FullDrawHatch = false;
-        MinimumSize = new Size(
-            this.ScaleLogical(UiDesignTokens.MinMainWindowWidth),
-            this.ScaleLogical(UiDesignTokens.MinMainWindowHeight)
-        );
+        var minWidth = this.ScaleLogical(UiDesignTokens.MinMainWindowWidth);
+        var minHeight = this.ScaleLogical(UiDesignTokens.MinMainWindowHeight);
+        MinimumSize = new Size(minWidth, minHeight);
         stripStatus.Height = this.ScaleLogical(UiDesignTokens.StatusBarHeight);
         SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         RegisterEvents();
@@ -306,11 +305,11 @@ public partial class Main : UIWindow
             windowPageControl.SuspendLayout();
             try
             {
-                if (
-                    !string.IsNullOrWhiteSpace(oldBotbaseName)
-                    && windowPageControl.Controls.ContainsKey(oldBotbaseName)
-                )
-                    windowPageControl.Controls.RemoveByKey(oldBotbaseName);
+                if (!string.IsNullOrWhiteSpace(oldBotbaseName))
+                {
+                    if (windowPageControl.Controls.ContainsKey(oldBotbaseName))
+                        windowPageControl.Controls.RemoveByKey(oldBotbaseName);
+                }
 
                 if (!windowPageControl.Controls.Contains(control))
                     windowPageControl.Controls.Add(control);
@@ -430,8 +429,10 @@ public partial class Main : UIWindow
 
             var gatewayIndex = GlobalConfig.Profile.GatewayIndex;
             if (comboServer.Items.Count > 0)
-                comboServer.SelectedIndex =
-                    gatewayIndex >= 0 && gatewayIndex < comboServer.Items.Count ? gatewayIndex : 0;
+            {
+                var maxIndex = comboServer.Items.Count - 1;
+                comboServer.SelectedIndex = gatewayIndex >= 0 && gatewayIndex <= maxIndex ? gatewayIndex : 0;
+            }
         }
         finally
         {
@@ -485,10 +486,9 @@ public partial class Main : UIWindow
 
             plugin.Translate();
 
-            pluginWindow.Size = new Size(
-                content.Size.Width + pluginWindow.ScaleLogical(16),
-                content.Size.Height + pluginWindow.ScaleLogical(36)
-            );
+            var width = content.Size.Width + pluginWindow.ScaleLogical(16);
+            var height = content.Size.Height + pluginWindow.ScaleLogical(36);
+            pluginWindow.Size = new Size(width, height);
             pluginWindow.Controls.Add(content);
             pluginWindow.BackColor = UiThemeManager.Current.AppBackground;
             UiThemeManager.ApplyToControlTree(pluginWindow, UiThemeManager.Current);
@@ -931,39 +931,39 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void menuSelectProfile_Click(object sender, EventArgs e)
     {
-        using var dialog = new ProfileSelectionDialog
-        {
-            StartPosition = FormStartPosition.CenterParent,
-            ShowInTaskbar = false,
-        };
+        using var dialog = new ProfileSelectionDialog();
+        dialog.StartPosition = FormStartPosition.CenterParent;
+        dialog.ShowInTaskbar = false;
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (
-            string.IsNullOrWhiteSpace(dialog.SelectedProfile)
-            || dialog.SelectedProfile == ProfileManager.SelectedProfile
-        )
+        if (string.IsNullOrWhiteSpace(dialog.SelectedProfile))
+            return;
+
+        if (dialog.SelectedProfile == ProfileManager.SelectedProfile)
             return;
 
         var oldSroPath = GlobalConfig.Profile.SilkroadDirectory;
 
         // Pass the profile name (not full path) so GlobalConfig can validate and read the target profile.
         var tempNewSroPath = GlobalConfig.GetSilkroadDirectoryFromProfile(dialog.SelectedProfile);
+        var directoryChanged = !string.Equals(oldSroPath, tempNewSroPath, StringComparison.OrdinalIgnoreCase);
 
-        if (
-            !string.Equals(oldSroPath, tempNewSroPath, StringComparison.OrdinalIgnoreCase)
-            && MessageBox.Show(
+        if (directoryChanged)
+        {
+            var answer = MessageBox.Show(
                 this,
                 "This profile references to a different client, do you want to restart the bot?",
                 "Restart bot?",
                 MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Warning
-            ) == DialogResult.OK
-        )
-        {
-            ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
-            Application.Restart();
-            return;
+            );
+            if (answer == DialogResult.OK)
+            {
+                ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
+                Application.Restart();
+                return;
+            }
         }
 
         ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
@@ -1181,8 +1181,10 @@ public partial class Main : UIWindow
 
                 var divisionIndex = GlobalConfig.Profile.DivisionIndex;
                 if (comboDivision.Items.Count > 0)
-                    comboDivision.SelectedIndex =
-                        divisionIndex >= 0 && divisionIndex < comboDivision.Items.Count ? divisionIndex : 0;
+                {
+                    var maxIndex = comboDivision.Items.Count - 1;
+                    comboDivision.SelectedIndex = divisionIndex >= 0 && divisionIndex <= maxIndex ? divisionIndex : 0;
+                }
             }
             finally
             {
