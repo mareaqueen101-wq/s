@@ -126,10 +126,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in itemsPlayer)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.Inventory.FreeSlots + "/" + Game.Player.Inventory.NormalPartSize;
-                            pbInventoryStatus.Value = Game.Player.Inventory.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.Inventory.NormalPartSize;
+                            var playerInv = Game.Player.Inventory;
+                            lblFreeSlots.Text = $"{playerInv.FreeSlots}/{playerInv.NormalPartSize}";
+                            pbInventoryStatus.Value = playerInv.FreeSlots;
+                            pbInventoryStatus.Maximum = playerInv.NormalPartSize;
                             break;
 
                         case 1:
@@ -168,12 +168,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in Game.Player.AbilityPet.Inventory)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.AbilityPet.Inventory.FreeSlots
-                                + "/"
-                                + Game.Player.AbilityPet.Inventory.Capacity;
-                            pbInventoryStatus.Value = Game.Player.AbilityPet.Inventory.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.AbilityPet.Inventory.Capacity;
+                            var abilityInv = Game.Player.AbilityPet.Inventory;
+                            lblFreeSlots.Text = $"{abilityInv.FreeSlots}/{abilityInv.Capacity}";
+                            pbInventoryStatus.Value = abilityInv.FreeSlots;
+                            pbInventoryStatus.Maximum = abilityInv.Capacity;
                             break;
 
                         case 4:
@@ -195,10 +193,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in Game.Player.GuildStorage)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.GuildStorage.FreeSlots + "/" + Game.Player.GuildStorage.Capacity;
-                            pbInventoryStatus.Value = Game.Player.GuildStorage.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.GuildStorage.Capacity;
+                            var guildStorage = Game.Player.GuildStorage;
+                            lblFreeSlots.Text = $"{guildStorage.FreeSlots}/{guildStorage.Capacity}";
+                            pbInventoryStatus.Value = guildStorage.FreeSlots;
+                            pbInventoryStatus.Maximum = guildStorage.Capacity;
                             break;
 
                         case 6:
@@ -208,12 +206,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in Game.Player.JobTransport.Inventory)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.JobTransport.Inventory.FreeSlots
-                                + "/"
-                                + Game.Player.JobTransport.Inventory.Capacity;
-                            pbInventoryStatus.Value = Game.Player.JobTransport.Inventory.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.JobTransport.Inventory.Capacity;
+                            var transportInv = Game.Player.JobTransport.Inventory;
+                            lblFreeSlots.Text = $"{transportInv.FreeSlots}/{transportInv.Capacity}";
+                            pbInventoryStatus.Value = transportInv.FreeSlots;
+                            pbInventoryStatus.Maximum = transportInv.Capacity;
                             break;
 
                         case 7:
@@ -223,12 +219,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in Game.Player.Job2SpecialtyBag)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.Job2SpecialtyBag.FreeSlots
-                                + "/"
-                                + Game.Player.Job2SpecialtyBag.Capacity;
-                            pbInventoryStatus.Value = Game.Player.Job2SpecialtyBag.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.Job2SpecialtyBag.Capacity;
+                            var specialtyBag = Game.Player.Job2SpecialtyBag;
+                            lblFreeSlots.Text = $"{specialtyBag.FreeSlots}/{specialtyBag.Capacity}";
+                            pbInventoryStatus.Value = specialtyBag.FreeSlots;
+                            pbInventoryStatus.Maximum = specialtyBag.Capacity;
                             break;
 
                         case 8:
@@ -250,10 +244,10 @@ public partial class Main : DoubleBufferedControl
                             foreach (var item in Game.Player.Fellow.Inventory)
                                 AddItem(item);
 
-                            lblFreeSlots.Text =
-                                Game.Player.Fellow.Inventory.FreeSlots + "/" + Game.Player.Fellow.Inventory.Capacity;
-                            pbInventoryStatus.Value = Game.Player.Fellow.Inventory.FreeSlots;
-                            pbInventoryStatus.Maximum = Game.Player.Fellow.Inventory.Capacity;
+                            var fellowInv = Game.Player.Fellow.Inventory;
+                            lblFreeSlots.Text = $"{fellowInv.FreeSlots}/{fellowInv.Capacity}";
+                            pbInventoryStatus.Value = fellowInv.FreeSlots;
+                            pbInventoryStatus.Maximum = fellowInv.Capacity;
                             break;
                     }
                 }
