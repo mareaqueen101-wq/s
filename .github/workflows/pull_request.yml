@@ -73,5 +73,7 @@ jobs:
       - name: Run Core tests
         shell: pwsh
         run: |
-          dotnet test --project tests/RSBot.Core.Tests/RSBot.Core.Tests.csproj -c Release --no-build
+          $testExe = 'tests\RSBot.Core.Tests\bin\x86\Release\net10.0-windows\RSBot.Core.Tests.exe'
+          if (-not (Test-Path $testExe)) { throw "Expected Release x86 test executable not found at $testExe" }
+          & $testExe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

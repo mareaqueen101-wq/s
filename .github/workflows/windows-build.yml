@@ -211,16 +211,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $foundExe = @(Get-ChildItem 'tests\RSBot.Core.Tests\bin' -Recurse -Filter 'RSBot.Core.Tests.exe' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-          Write-Host "Built test executables: $($foundExe -join ', ')"
-          $out = (dotnet test --project $env:TEST_PROJECT -c Release --no-build -p:Platform=x86 2>&1 | Out-String)
+          $testExe = 'tests\RSBot.Core.Tests\bin\x86\Release\net10.0-windows\RSBot.Core.Tests.exe'
+          if (-not (Test-Path $testExe)) {
+            $msg = "Expected Release x86 test executable not found at $testExe"
+            Write-Host "::error title=Core Tests failed::$msg"
+            exit 1
+          }
+          $out = (& $testExe 2>&1 | Out-String)
           $exit = $LASTEXITCODE
           Write-Host $out
-          $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 20) -join "`n"
+          $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n"
           $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
           if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
           if ($exit -ne 0) {
-            Write-Host "::error title=Core Tests failed::exes=$($foundExe -join '; ')`n$esc"
+            Write-Host "::error title=Core Tests failed::exit=$exit | $esc"
             exit $exit
           }
           Write-Host "::notice title=Core Tests::$esc"
