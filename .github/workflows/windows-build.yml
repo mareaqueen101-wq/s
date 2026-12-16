@@ -211,80 +211,92 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $out = (dotnet test --project $env:TEST_PROJECT -c Release --no-build 2>&1 | Out-String)
+          $foundExe = @(Get-ChildItem 'tests\RSBot.Core.Tests\bin' -Recurse -Filter 'RSBot.Core.Tests.exe' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          Write-Host "Built test executables: $($foundExe -join ', ')"
+          $out = (dotnet test --project $env:TEST_PROJECT -c Release --no-build -p:Platform=x86 2>&1 | Out-String)
           $exit = $LASTEXITCODE
           Write-Host $out
           $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 20) -join "`n"
           $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
           if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
           if ($exit -ne 0) {
-            Write-Host "::error title=Core Tests failed::$esc"
+            Write-Host "::error title=Core Tests failed::exes=$($foundExe -join '; ')`n$esc"
             exit $exit
           }
           Write-Host "::notice title=Core Tests::$esc"
 
-      # Stage 7 — Security (dependency vulnerability audit)
+      # Stage 7 — Security (dependency vulnerability audit across all managed .csproj files)
       - name: Audit NuGet packages for known vulnerabilities
         id: security
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $reportPath = Join-Path $env:RUNNER_TEMP 'nuget-vulnerabilities.json'
-          $stderrPath = Join-Path $env:RUNNER_TEMP 'nuget-vulnerabilities.err'
-          dotnet list $env:SOLUTION_FILE package --vulnerable --include-transitive --format json 1> $reportPath 2> $stderrPath
-          $listExit = $LASTEXITCODE
-          if ($listExit -ne 0) {
-            $rawErr = (Get-Content $stderrPath -Raw -ErrorAction SilentlyContinue)
-            $rawOut = (Get-Content $reportPath -Raw -ErrorAction SilentlyContinue)
-            $msg = "exit=$listExit`nstderr=$rawErr`nstdout=$rawOut".Trim()
-            Write-Host $msg
-            $esc = ($msg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
-            Write-Host "::error title=NuGet Audit command failed::$esc"
-            exit $listExit
-          }
-
-          $rawJson = Get-Content $reportPath -Raw
-          try {
-            $report = $rawJson | ConvertFrom-Json
-          } catch {
-            $msg = "JSON parse error: $($_.Exception.Message)`nraw=$rawJson".Trim()
-            Write-Host $msg
-            $esc = ($msg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
-            Write-Host "::error title=NuGet Audit JSON failed::$esc"
-            exit 1
-          }
+          $csprojs = @(Get-ChildItem -Path . -Recurse -Filter '*.csproj' -File |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj|Build)[\\/]' -and $_.FullName -notmatch '[\\/]SDUI[\\/]Examples[\\/]' } |
+            Sort-Object FullName)
+          Write-Host "Auditing $($csprojs.Count) managed .csproj projects (skipping native .vcxproj projects)..."
 
           $findings = @()
-          foreach ($project in $report.projects) {
-            foreach ($fw in ($project.frameworks | Where-Object { $_ -ne $null })) {
-              foreach ($pkg in @($fw.topLevelPackages) + @($fw.transitivePackages)) {
-                if ($null -eq $pkg) { continue }
-                foreach ($vuln in @($pkg.vulnerabilities)) {
-                  if ($null -eq $vuln) { continue }
-                  $findings += [pscustomobject]@{
-                    Project  = [System.IO.Path]::GetFileName($project.path)
-                    TFM      = $fw.framework
-                    Package  = $pkg.id
-                    Version  = $pkg.resolvedVersion
-                    Severity = $vuln.severity
-                    Advisory = $vuln.advisoryurl
+          $auditErrors = @()
+          foreach ($proj in $csprojs) {
+            $rel = [System.IO.Path]::GetRelativePath((Get-Location).Path, $proj.FullName)
+            $reportPath = Join-Path $env:RUNNER_TEMP ("vuln-" + [Guid]::NewGuid().ToString('N') + ".json")
+            $stderrPath = $reportPath + ".err"
+            dotnet list $proj.FullName package --vulnerable --include-transitive --format json 1> $reportPath 2> $stderrPath
+            $listExit = $LASTEXITCODE
+            if ($listExit -ne 0) {
+              $rawErr = (Get-Content $stderrPath -Raw -ErrorAction SilentlyContinue)
+              $rawOut = (Get-Content $reportPath -Raw -ErrorAction SilentlyContinue)
+              $auditErrors += "${rel}: exit=$listExit $rawErr $rawOut".Trim()
+              continue
+            }
+            $rawJson = Get-Content $reportPath -Raw
+            try {
+              $report = $rawJson | ConvertFrom-Json
+            } catch {
+              $auditErrors += "${rel}: JSON parse error: $($_.Exception.Message)"
+              continue
+            }
+            foreach ($project in $report.projects) {
+              foreach ($fw in ($project.frameworks | Where-Object { $_ -ne $null })) {
+                foreach ($pkg in @($fw.topLevelPackages) + @($fw.transitivePackages)) {
+                  if ($null -eq $pkg) { continue }
+                  foreach ($vuln in @($pkg.vulnerabilities)) {
+                    if ($null -eq $vuln) { continue }
+                    $findings += [pscustomobject]@{
+                      Project  = [System.IO.Path]::GetFileName($project.path)
+                      TFM      = $fw.framework
+                      Package  = $pkg.id
+                      Version  = $pkg.resolvedVersion
+                      Severity = $vuln.severity
+                      Advisory = $vuln.advisoryurl
+                    }
                   }
                 }
               }
             }
           }
 
+          if ($auditErrors.Count -gt 0) {
+            $errMsg = ($auditErrors | Select-Object -First 10) -join "`n"
+            Write-Host $errMsg
+            $esc = ($errMsg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=NuGet Audit errors ($($auditErrors.Count))::$esc"
+            exit 1
+          }
+
+          # Deduplicate identical project/TFM/package/version/advisory tuples
           $highOrCritical = @($findings | Where-Object { $_.Severity -in @('High', 'Critical') })
-          $summaryText = "Total=$($findings.Count), HighOrCritical=$($highOrCritical.Count)"
+          $summaryText = "Projects=$($csprojs.Count), Total=$($findings.Count), HighOrCritical=$($highOrCritical.Count)"
           "security_status=$summaryText" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
           if ($findings.Count -gt 0) {
             $tbl = ($findings | Format-Table -AutoSize | Out-String).Trim()
             Write-Host "Vulnerable package findings:`n$tbl"
-            $detail = ($findings | Select-Object -First 10 | ForEach-Object { "$($_.Project): $($_.Package) $($_.Version) [$($_.Severity)]" }) -join '; '
+            $unique = @($findings | Sort-Object Package, Version, Severity -Unique)
+            $detail = ($unique | Select-Object -First 10 | ForEach-Object { "$($_.Package) $($_.Version) [$($_.Severity)] ($($_.Advisory))" }) -join '; '
           } else {
             Write-Host "No vulnerable NuGet packages reported."
             $detail = "No vulnerable NuGet packages reported."
