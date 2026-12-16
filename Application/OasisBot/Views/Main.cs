@@ -430,9 +430,8 @@ public partial class Main : UIWindow
 
             var gatewayIndex = GlobalConfig.Profile.GatewayIndex;
             if (comboServer.Items.Count > 0)
-                comboServer.SelectedIndex = gatewayIndex >= 0 && gatewayIndex < comboServer.Items.Count
-                    ? gatewayIndex
-                    : 0;
+                comboServer.SelectedIndex =
+                    gatewayIndex >= 0 && gatewayIndex < comboServer.Items.Count ? gatewayIndex : 0;
         }
         finally
         {
