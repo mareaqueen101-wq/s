@@ -563,24 +563,11 @@ public partial class Main : UIWindow
         if (networkConfigToolStripMenuItem != null)
             networkConfigToolStripMenuItem.Text = "Proxy & Overlay Config";
 
-        var menuOverlaySettings = new ToolStripMenuItem
-        {
-            Name = "menuOverlaySettings",
-            Text = "Overlay & Proxy Settings...",
-        };
-        menuOverlaySettings.Click += (_, _) => networkConfigToolStripMenuItem_Click(this, EventArgs.Empty);
-
         var sidebarIndex = viewToolStripMenuItem.DropDownItems.IndexOf(menuSidebar);
         if (sidebarIndex >= 0)
-        {
             viewToolStripMenuItem.DropDownItems.Insert(sidebarIndex + 1, _menuSummaryOverlay);
-            viewToolStripMenuItem.DropDownItems.Insert(sidebarIndex + 2, menuOverlaySettings);
-        }
         else
-        {
             viewToolStripMenuItem.DropDownItems.Add(_menuSummaryOverlay);
-            viewToolStripMenuItem.DropDownItems.Add(menuOverlaySettings);
-        }
 
         ApplySummaryOverlayConfig();
     }
