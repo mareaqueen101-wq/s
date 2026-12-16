@@ -42,12 +42,7 @@ internal class Botbase
         Area = new Area
         {
             Name = currentArea.Name,
-            Position = new Position(
-                currentArea.Region,
-                currentArea.X,
-                currentArea.Y,
-                currentArea.Z
-            ),
+            Position = new Position(currentArea.Region, currentArea.X, currentArea.Y, currentArea.Z),
             Radius = Math.Clamp(currentArea.Radius, 5, 100),
         };
     }

@@ -1,3 +1,7 @@
+using System;
+using System.ComponentModel;
+using System.Linq;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
@@ -7,10 +11,6 @@ using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.PlayerConfigProfile;
 using SDUI.Controls;
-using System;
-using System.ComponentModel;
-using System.Linq;
-using System.Windows.Forms;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement.Button;
 using CheckBox = SDUI.Controls.CheckBox;
 using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
@@ -224,7 +224,7 @@ public partial class Main : DoubleBufferedControl
     ///     Saves the settings.
     /// </summary>
     private void ApplySettings()
-    {       
+    {
         foreach (var checkbox in panelPlayerSkills.Controls.OfType<CheckBox>())
         {
             switch (checkbox.Name)
@@ -256,7 +256,7 @@ public partial class Main : DoubleBufferedControl
 
         foreach (var checkbox in groupBoxAutomatedResurrection.Controls.OfType<CheckBox>())
         {
-            switch(checkbox.Name)
+            switch (checkbox.Name)
             {
                 case "checkAcceptResurrection":
                     PlayerConfig.Profile.Skills.AcceptResurrection = checkbox.Checked;

@@ -1,8 +1,8 @@
+using System.IO;
 using RSBot.Core.Components;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.Event;
 using RSBot.Core.PlayerConfigProfile;
-using System.IO;
 
 namespace RSBot.Core;
 
