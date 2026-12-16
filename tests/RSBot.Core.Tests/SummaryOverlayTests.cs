@@ -133,4 +133,46 @@ public class SummaryOverlayTests
         Assert.Equal("Training", OverlayGeometry.ResolveBotStatusText(true, "Training", false, "Assistant: Engaging"));
         Assert.Equal("Running", OverlayGeometry.ResolveBotStatusText(true, null, false, null));
     }
+
+    [Fact]
+    public void OverlayRateTracker_ComputesExpAndGoldRates_WithSmoothing()
+    {
+        var tracker = new OverlayRateTracker();
+        var t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+
+        var start = tracker.Sample("Hero", 50, 100, 1000, 50_000, t0);
+        Assert.True(start.HasData);
+        Assert.Equal(0, start.ExpPercentPerHour, 3);
+        Assert.Equal(0, start.GoldPerHour, 3);
+
+        // After 30s, denominator is smoothed to 60s to avoid unrealistic initial spikes.
+        var mid = tracker.Sample("Hero", 50, 110, 1000, 55_000, t0.AddSeconds(30));
+        Assert.Equal(60.0, mid.ExpPercentPerHour, 2);
+        Assert.Equal(300_000.0, mid.GoldPerHour, 1);
+
+        // After 30m, exact session rate is used; spending gold does not subtract earned G/h.
+        var afterSpend = tracker.Sample("Hero", 50, 110, 1000, 40_000, t0.AddMinutes(30));
+        Assert.Equal(2.0, afterSpend.ExpPercentPerHour, 2);
+        Assert.Equal(10_000.0, afterSpend.GoldPerHour, 1);
+    }
+
+    [Fact]
+    public void OverlayRateTracker_HandlesLevelUpAndCharacterSwitch()
+    {
+        var tracker = new OverlayRateTracker();
+        var t0 = new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.Sample("Hero", 50, 900, 1000, 1000, t0);
+        var leveled = tracker.Sample("Hero", 51, 200, 2000, 3000, t0.AddHours(1));
+        Assert.Equal(20.0, leveled.ExpPercentPerHour, 2);
+        Assert.Equal(2000.0, leveled.GoldPerHour, 1);
+
+        var switched = tracker.Sample("Alt", 10, 50, 500, 100, t0.AddHours(1).AddSeconds(5));
+        Assert.True(switched.HasData);
+        Assert.Equal(0, switched.ExpPercentPerHour, 3);
+        Assert.Equal(0, switched.GoldPerHour, 3);
+
+        Assert.Equal("12.4%/h", OverlayGeometry.FormatExpRatePerHour(12.44));
+        Assert.Equal("145K g/h", OverlayGeometry.FormatGoldRatePerHour(145_000));
+    }
 }

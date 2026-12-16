@@ -115,6 +115,7 @@ internal static class NavigationManager
         {
             Log.Notify("Fetching navigation linkage data from GitHub...");
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("OasisBot");
             using var response = await client.GetAsync(LinkageUrl);
             response.EnsureSuccessStatusCode();
 
@@ -205,12 +206,34 @@ internal static class NavigationManager
     /// <summary>
     /// Calculates ordered navigation waypoints to the specified world position (including cross-region teleports).
     /// </summary>
+    public static bool CanUseDirectFallback(Position from, Position to)
+    {
+        if (from.Region.Id == to.Region.Id)
+            return true;
+
+        if (from.Region.IsDungeon || to.Region.IsDungeon)
+            return false;
+
+        return DynamicNavigator.ComputeWorldDistance(from, to) <= 600.0;
+    }
+
     public static List<NavigationWaypoint> CalculatePathToPosition(Position targetPos)
     {
+        var playerPos = Game.Player.Movement.Source;
+
+        // Avoid downloading or parsing the linkage graph for short same-region walks.
+        if (
+            playerPos.Region.Id == targetPos.Region.Id
+            && DynamicNavigator.ComputeWorldDistance(playerPos, targetPos) <= 150.0
+        )
+        {
+            return new List<NavigationWaypoint> { NavigationWaypoint.CreateWalk(targetPos) };
+        }
+
         if (!LoadLinkageData())
         {
             Log.Notify("Local navigation data missing. Attempting to fetch from remote...");
-            if (!FetchRemoteLinkageData().GetAwaiter().GetResult())
+            if (!Task.Run(FetchRemoteLinkageData).GetAwaiter().GetResult())
             {
                 Log.Error("Could not find or download navigation linkage data.");
                 return null;
@@ -224,8 +247,6 @@ internal static class NavigationManager
             if (linkage == null)
                 return null;
         }
-
-        var playerPos = Game.Player.Movement.Source;
 
         // 1. Semantic Mapping: Map every raw ID to its simplified "X_Y_R" semantic name.
         var idToSid = new Dictionary<string, string>();
@@ -304,8 +325,9 @@ internal static class NavigationManager
 
         if (path != null)
         {
-            foreach (var step in path)
+            for (var i = 0; i < path.Count; i++)
             {
+                var step = path[i];
                 if (
                     step.Edge != null
                     && step.Edge.Type == "teleport"
@@ -313,11 +335,9 @@ internal static class NavigationManager
                     && step.Edge.Dest.HasValue
                 )
                 {
-                    var teleport = NavigationWaypoint.CreateTeleport(
-                        step.Position,
-                        step.Edge.Npc,
-                        step.Edge.Dest.Value
-                    );
+                    // ReconstructPath attaches Edge to the destination node; the NPC stands at the previous node.
+                    var npcPosition = i > 0 ? path[i - 1].Position : step.Position;
+                    var teleport = NavigationWaypoint.CreateTeleport(npcPosition, step.Edge.Npc, step.Edge.Dest.Value);
                     waypoints.Add(teleport);
                 }
                 else
@@ -351,10 +371,15 @@ internal static class NavigationManager
     {
         string nearestId = null;
         double minDistance = double.MaxValue;
+        var inDungeon = pos.Region.IsDungeon;
 
         foreach (var kvp in linkage.Nodes)
         {
             var node = kvp.Value;
+            var nodeRegion = new Region(node.Region);
+            if (inDungeon ? nodeRegion.Id != pos.Region.Id : nodeRegion.IsDungeon)
+                continue;
+
             var nodePos = new Position(node.X, node.Y, node.Region);
             var dist = pos.DistanceTo(nodePos);
 

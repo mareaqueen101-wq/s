@@ -256,10 +256,11 @@ internal sealed class AssistantBot
         Log.Notify($"[Assistant] Master '{masterName}' is in another map/area. Calculating dynamic route...");
 
         var waypoints = NavigationManager.CalculatePathToPosition(masterPos);
-        if ((waypoints == null || waypoints.Count == 0) && sameRegion)
+        var playerPos = Game.Player.Movement.Source;
+        if ((waypoints == null || waypoints.Count == 0) && NavigationManager.CanUseDirectFallback(playerPos, masterPos))
         {
             waypoints = new List<NavigationWaypoint> { NavigationWaypoint.CreateWalk(masterPos) };
-            Log.Debug($"[Assistant] Linkage route unavailable; falling back to direct steering to '{masterName}'.");
+            Log.Notify($"[Assistant] Linkage route unavailable; using direct steering to '{masterName}'.");
         }
 
         if (waypoints == null || waypoints.Count == 0)

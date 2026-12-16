@@ -123,4 +123,114 @@ public static class OverlayGeometry
 
         return "Running";
     }
+
+    public static string FormatExpRatePerHour(double percentPerHour)
+    {
+        if (double.IsNaN(percentPerHour) || double.IsInfinity(percentPerHour) || percentPerHour < 0)
+            return "—";
+
+        return string.Format(CultureInfo.InvariantCulture, "{0:0.#}%/h", percentPerHour);
+    }
+
+    public static string FormatGoldRatePerHour(double goldPerHour)
+    {
+        if (double.IsNaN(goldPerHour) || double.IsInfinity(goldPerHour) || goldPerHour < 0)
+            return "—";
+
+        return $"{FormatCompactNumber((ulong)Math.Round(goldPerHour))} g/h";
+    }
+}
+
+public readonly record struct OverlayRateSnapshot(bool HasData, double ExpPercentPerHour, double GoldPerHour);
+
+/// <summary>
+/// Tracks live EXP%/h and Gold/h rates for the Summary Overlay across level-ups and town spending.
+/// </summary>
+public sealed class OverlayRateTracker
+{
+    public static readonly TimeSpan MinimumSmoothingWindow = TimeSpan.FromSeconds(60);
+
+    private bool _initialized;
+    private string _characterName;
+    private DateTime _sessionStartUtc;
+    private byte _lastLevel;
+    private double _lastExpPercent;
+    private ulong _lastGold;
+    private double _totalExpPercentGained;
+    private double _totalGoldGained;
+
+    public void Reset()
+    {
+        _initialized = false;
+        _characterName = null;
+        _sessionStartUtc = default;
+        _lastLevel = 0;
+        _lastExpPercent = 0;
+        _lastGold = 0;
+        _totalExpPercentGained = 0;
+        _totalGoldGained = 0;
+    }
+
+    public OverlayRateSnapshot Sample(
+        string characterName,
+        byte level,
+        ulong currentExp,
+        ulong levelExpCap,
+        ulong currentGold,
+        DateTime utcNow
+    )
+    {
+        if (string.IsNullOrWhiteSpace(characterName))
+        {
+            Reset();
+            return default;
+        }
+
+        var currentExpPercent =
+            levelExpCap > 0 ? Math.Clamp(currentExp / (double)levelExpCap * 100.0, 0.0, 100.0) : 0.0;
+
+        if (
+            !_initialized
+            || !string.Equals(_characterName, characterName, StringComparison.Ordinal)
+            || level < _lastLevel
+        )
+        {
+            _initialized = true;
+            _characterName = characterName;
+            _sessionStartUtc = utcNow;
+            _lastLevel = level;
+            _lastExpPercent = currentExpPercent;
+            _lastGold = currentGold;
+            _totalExpPercentGained = 0;
+            _totalGoldGained = 0;
+            return new OverlayRateSnapshot(true, 0, 0);
+        }
+
+        if (level == _lastLevel)
+        {
+            if (currentExpPercent > _lastExpPercent)
+                _totalExpPercentGained += currentExpPercent - _lastExpPercent;
+        }
+        else
+        {
+            var fullLevelsBetween = level - _lastLevel - 1;
+            _totalExpPercentGained += (100.0 - _lastExpPercent) + fullLevelsBetween * 100.0 + currentExpPercent;
+        }
+
+        if (currentGold > _lastGold)
+            _totalGoldGained += currentGold - _lastGold;
+
+        _lastLevel = level;
+        _lastExpPercent = currentExpPercent;
+        _lastGold = currentGold;
+
+        var elapsed = utcNow - _sessionStartUtc;
+        if (elapsed < TimeSpan.Zero)
+            elapsed = TimeSpan.Zero;
+
+        var effectiveHours = Math.Max(elapsed.TotalHours, MinimumSmoothingWindow.TotalHours);
+        var expRate = _totalExpPercentGained / effectiveHours;
+        var goldRate = _totalGoldGained / effectiveHours;
+        return new OverlayRateSnapshot(true, expRate, goldRate);
+    }
 }

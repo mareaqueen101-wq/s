@@ -28,6 +28,7 @@ public sealed class SummaryOverlayForm : Form
 
     private readonly Timer _timer;
     private readonly OverlaySnapshot _snapshot = new();
+    private readonly OverlayRateTracker _rateTracker = new();
 
     private IntPtr _attachedHwnd;
     private bool _isAttached;
@@ -650,13 +651,24 @@ public sealed class SummaryOverlayForm : Form
             var player = Game.Ready ? Game.Player : null;
             if (player == null)
             {
+                _rateTracker.Reset();
                 _snapshot.EconomyText = "Gold —  |  EXP/h —  |  G/h —";
                 return;
             }
 
-            // RSBot.Core has no shared rolling rate buffer (RSBot.Statistics calculators are internal).
+            var expCap = Game.ReferenceManager?.GetRefLevel(player.Level)?.Exp_C ?? 0;
+            var rates = _rateTracker.Sample(
+                player.Name,
+                player.Level,
+                player.Experience,
+                expCap,
+                player.Gold,
+                DateTime.UtcNow
+            );
             var gold = OverlayGeometry.FormatCompactNumber(player.Gold);
-            _snapshot.EconomyText = $"{gold} g  |  EXP/h —  |  G/h —";
+            var expRate = rates.HasData ? OverlayGeometry.FormatExpRatePerHour(rates.ExpPercentPerHour) : "—";
+            var goldRate = rates.HasData ? OverlayGeometry.FormatGoldRatePerHour(rates.GoldPerHour) : "—";
+            _snapshot.EconomyText = $"{gold} g  |  {expRate}  |  {goldRate}";
         }
         catch
         {

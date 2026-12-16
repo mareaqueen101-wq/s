@@ -285,9 +285,32 @@ public partial class Main : DoubleBufferedControl
         if (IsDisposed || _groupRepairHammer == null || _groupRepairHammer.IsDisposed)
             return;
 
-        // Prevent SDUI AutoSize clipping on short checkboxes without overlapping neighboring inputs.
-        var badStatusRight = comboSkillBadStatus.Left - this.ScaleLogical(8);
+        // Prevent groupStatPoints (Designer Bottom|Right anchor) from cascading downward when AutoScroll grows.
+        groupStatPoints.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+        groupStatPoints.Location = new System.Drawing.Point(
+            groupBackTown.Left,
+            groupBackTown.Bottom + this.ScaleLogical(10)
+        );
+
+        // Prevent SDUI AutoSize clipping and two-line wrapping on recovery/status/pet checkboxes.
         var cbH = this.ScaleLogical(24);
+        var hpMpRight = label1.Left - this.ScaleLogical(6);
+        var hpMpChecks = new[]
+        {
+            checkUseHPPotionsPlayer,
+            checkUseMPPotionsPlayer,
+            checkUseVigorHP,
+            checkUseVigorMP,
+            checkUseSkillHP,
+            checkUseSkillMP,
+        };
+        foreach (var cb in hpMpChecks)
+        {
+            cb.AutoSize = false;
+            cb.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(160), hpMpRight - cb.Left), cbH);
+        }
+
+        var badStatusRight = comboSkillBadStatus.Left - this.ScaleLogical(8);
         checkUseUniversalPills.AutoSize = false;
         checkUseUniversalPills.Size = new System.Drawing.Size(
             Math.Max(this.ScaleLogical(160), badStatusRight - checkUseUniversalPills.Left),
@@ -299,16 +322,44 @@ public partial class Main : DoubleBufferedControl
             cbH
         );
 
+        var petValueRight = label16.Left - this.ScaleLogical(6);
+        checkUsePetHP.AutoSize = false;
+        checkUsePetHP.Size = new System.Drawing.Size(
+            Math.Max(this.ScaleLogical(180), petValueRight - checkUsePetHP.Left),
+            cbH
+        );
+        checkUseHGP.AutoSize = false;
+        checkUseHGP.Size = new System.Drawing.Size(
+            Math.Max(this.ScaleLogical(180), petValueRight - checkUseHGP.Left),
+            cbH
+        );
+
+        var petFullRight = groupPet.ClientSize.Width - this.ScaleLogical(14);
+        foreach (var cb in new[] { checkUseAbnormalStatePotion, checkReviveAttackPet, checkAutoSummonAttackPet })
+        {
+            cb.AutoSize = false;
+            cb.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(220), petFullRight - cb.Left), cbH);
+        }
+
         var statRight = numIncInt.Left - this.ScaleLogical(6);
         checkIncInt.AutoSize = false;
         checkIncInt.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(100), statRight - checkIncInt.Left), cbH);
         checkIncStr.AutoSize = false;
         checkIncStr.Size = new System.Drawing.Size(Math.Max(this.ScaleLogical(100), statRight - checkIncStr.Left), cbH);
 
+        // Place footnote cleanly below Recovery - Pet instead of overlapping its bottom border.
+        label22.AutoSize = false;
+        label22.Bounds = new System.Drawing.Rectangle(
+            groupHPMP.Left,
+            groupPet.Bottom + this.ScaleLogical(4),
+            groupPet.Width,
+            this.ScaleLogical(20)
+        );
+
         // Anchor Repair Hammer directly beneath the scaled groups with zero blank gap.
         var left = groupHPMP.Left;
         var right = Math.Max(groupBackTown.Right, groupStatPoints.Right);
-        var top = Math.Max(groupPet.Bottom, Math.Max(label22.Bottom, groupStatPoints.Bottom)) + this.ScaleLogical(8);
+        var top = Math.Max(label22.Bottom, groupStatPoints.Bottom) + this.ScaleLogical(8);
         var groupW = Math.Max(this.ScaleLogical(560), right - left);
         var groupH = this.ScaleLogical(86);
         _groupRepairHammer.Bounds = new System.Drawing.Rectangle(left, top, groupW, groupH);

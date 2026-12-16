@@ -179,9 +179,10 @@ internal class LoopBundle : IBundle
 
             Log.Notify("No walkback script found. Starting dynamic navigation...");
             var waypoints = NavigationManager.CalculatePathToTrainingArea();
-            var sameRegion = areaPos.Region.Id == Game.Player.Movement.Source.Region.Id;
-            if ((waypoints == null || waypoints.Count == 0) && sameRegion)
+            var canDirectFallback = NavigationManager.CanUseDirectFallback(Game.Player.Movement.Source, areaPos);
+            if ((waypoints == null || waypoints.Count == 0) && canDirectFallback)
             {
+                Log.Notify("Linkage route unavailable; using direct NavMesh steering to training area.");
                 waypoints = new System.Collections.Generic.List<NavigationWaypoint>
                 {
                     NavigationWaypoint.CreateWalk(areaPos),

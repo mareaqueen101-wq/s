@@ -52,21 +52,32 @@ internal sealed class DynamicNavigator
     public const double DefaultArrivalDistance = 5.0;
     private const double MoveRefreshDriftThreshold = 2.0;
     private const int TeleportRetryCooldownSeconds = 3;
+    private const int TeleportConfirmTimeoutSeconds = 10;
+    private const double TeleportNpcApproachDistance = 10.0;
+    private const double StuckProgressThreshold = 2.0;
+    private const int StuckTimeoutSeconds = 3;
     private const float SectorWorldSize = 192.0f;
     private const float SectorOffsetSize = 1920.0f;
     private const float OffsetPerWorldUnit = 10.0f;
 
-    // Sample straight ahead first, then alternate left/right fan directions (±30° to ±60°).
-    internal static readonly float[] AvoidanceFanAnglesDegrees = { 0f, 30f, -30f, 45f, -45f, 60f, -60f };
+    // Sample straight ahead first, then widen left/right fan directions up to ±120°.
+    internal static readonly float[] AvoidanceFanAnglesDegrees = { 0f, 30f, -30f, 60f, -60f, 90f, -90f, 120f, -120f };
 
     private readonly List<NavigationWaypoint> _waypoints = new();
     private int _currentIndex;
     private Position _lastMoveDestination;
     private bool _hasLastMoveDestination;
+    private Position _lastProgressPos;
+    private bool _hasProgressPos;
+    private DateTime _lastProgressUtc = DateTime.MinValue;
+    private bool _stuckDodgeRight = true;
     private bool _loggedBlocked;
     private bool _loggedNavMeshUnavailable;
     private float _lastDodgeAngle;
     private DateTime _lastTeleportAttempt = DateTime.MinValue;
+    private bool _waitingForTeleportResult;
+    private Position _teleportSourcePosition;
+    private ushort _teleportSourceRegionId;
 
     public bool IsActive => _currentIndex < _waypoints.Count;
 
@@ -81,17 +92,21 @@ internal sealed class DynamicNavigator
         _waypoints.Clear();
         _currentIndex = 0;
         _hasLastMoveDestination = false;
+        _hasProgressPos = false;
+        _lastProgressUtc = DateTime.MinValue;
         _loggedBlocked = false;
         _loggedNavMeshUnavailable = false;
         _lastDodgeAngle = 0f;
         _lastTeleportAttempt = DateTime.MinValue;
+        _waitingForTeleportResult = false;
+        _teleportSourceRegionId = 0;
         TargetPosition = targetPosition;
 
         if (waypoints != null)
             _waypoints.AddRange(waypoints);
 
         if (_waypoints.Count > 0)
-            Log.Debug($"[DynamicNav] Route set with {_waypoints.Count} waypoint(s).");
+            Log.Notify($"[DynamicNav] Route started with {_waypoints.Count} waypoint(s).");
     }
 
     public void SetRoute(IReadOnlyList<Position> positions, Position targetPosition)
@@ -111,9 +126,13 @@ internal sealed class DynamicNavigator
         _waypoints.Clear();
         _currentIndex = 0;
         _hasLastMoveDestination = false;
+        _hasProgressPos = false;
+        _lastProgressUtc = DateTime.MinValue;
         _loggedBlocked = false;
         _lastDodgeAngle = 0f;
         _lastTeleportAttempt = DateTime.MinValue;
+        _waitingForTeleportResult = false;
+        _teleportSourceRegionId = 0;
     }
 
     public NavigationStepResult Tick(double maxStep = DefaultStepDistance)
@@ -135,14 +154,29 @@ internal sealed class DynamicNavigator
 
         var waypoint = _waypoints[_currentIndex];
         if (waypoint.IsTeleport)
-            return ExecuteTeleportWaypoint(waypoint);
+            return ExecuteTeleportWaypoint(playerPos, waypoint, maxStep);
+
+        var isStuck = UpdateProgressAndCheckStuck(playerPos);
+        if (isStuck)
+        {
+            var nudgeAngle = _stuckDodgeRight ? 75f : -75f;
+            _stuckDodgeRight = !_stuckDodgeRight;
+            var shortStep = Math.Max(5.0, maxStep * 0.5);
+            var nudgePos = ComputeOffsetStep(playerPos, waypoint.Position, shortStep, nudgeAngle);
+            _lastMoveDestination = nudgePos;
+            _hasLastMoveDestination = true;
+            _lastProgressUtc = DateTime.UtcNow;
+            Log.Debug($"[DynamicNav] No progress detected; dodging {nudgeAngle:+0;-0;0} deg toward waypoint.");
+            Game.Player.MoveTo(nudgePos, sleep: false);
+            return NavigationStepResult.Stepping;
+        }
 
         if (!TryComputeAvoidanceStep(playerPos, waypoint.Position, maxStep, out var steeredPos, out var dodgeAngle))
         {
             if (!_loggedBlocked)
             {
                 _loggedBlocked = true;
-                Log.Debug($"[DynamicNav] All steering directions blocked toward waypoint {_currentIndex}.");
+                Log.Warn($"[DynamicNav] All steering directions blocked toward waypoint {_currentIndex}.");
             }
 
             return NavigationStepResult.Blocked;
@@ -222,18 +256,84 @@ internal sealed class DynamicNavigator
         }
     }
 
-    private NavigationStepResult ExecuteTeleportWaypoint(NavigationWaypoint waypoint)
+    private bool UpdateProgressAndCheckStuck(Position playerPos)
     {
+        var now = DateTime.UtcNow;
+        if (
+            !_hasProgressPos
+            || _lastProgressPos.Region.Id != playerPos.Region.Id
+            || ComputeWorldDistance(_lastProgressPos, playerPos) >= StuckProgressThreshold
+        )
+        {
+            _lastProgressPos = playerPos;
+            _hasProgressPos = true;
+            _lastProgressUtc = now;
+            return false;
+        }
+
+        return (now - _lastProgressUtc) >= TimeSpan.FromSeconds(StuckTimeoutSeconds);
+    }
+
+    private NavigationStepResult ExecuteTeleportWaypoint(
+        Position playerPos,
+        NavigationWaypoint waypoint,
+        double maxStep
+    )
+    {
+        if (_waitingForTeleportResult)
+        {
+            var movedRegions = playerPos.Region.Id != _teleportSourceRegionId;
+            var jumpedFar = ComputeWorldDistance(playerPos, _teleportSourcePosition) > 50.0;
+            if (movedRegions || jumpedFar)
+            {
+                _waitingForTeleportResult = false;
+                _currentIndex++;
+                _hasLastMoveDestination = false;
+                _hasProgressPos = false;
+                _loggedBlocked = false;
+                _lastDodgeAngle = 0f;
+                Log.Notify($"[DynamicNav] Teleport complete; advancing to waypoint {_currentIndex}.");
+                return NavigationStepResult.Teleported;
+            }
+
+            if (DateTime.UtcNow - _lastTeleportAttempt < TimeSpan.FromSeconds(TeleportConfirmTimeoutSeconds))
+                return NavigationStepResult.Waiting;
+
+            _waitingForTeleportResult = false;
+            Log.Debug($"[DynamicNav] Teleport via '{waypoint.TeleportNpc}' did not move player; retrying.");
+        }
+
+        var hasNpc = SpawnManager.TryGetEntity<SpawnedBionic>(p => p.Record.CodeName == waypoint.TeleportNpc, out var npc);
+        if (!hasNpc)
+        {
+            if (
+                waypoint.Position.Region.Id == playerPos.Region.Id
+                && ComputeWorldDistance(playerPos, waypoint.Position) > TeleportNpcApproachDistance
+                && TryComputeAvoidanceStep(playerPos, waypoint.Position, maxStep, out var towardNpc, out _)
+            )
+            {
+                Game.Player.MoveTo(towardNpc, sleep: false);
+                return NavigationStepResult.Stepping;
+            }
+
+            Log.Debug($"[DynamicNav] Teleport NPC '{waypoint.TeleportNpc}' not in range yet.");
+            return NavigationStepResult.Waiting;
+        }
+
+        var npcPos = npc.Movement.Source;
+        if (ComputeWorldDistance(playerPos, npcPos) > TeleportNpcApproachDistance)
+        {
+            if (TryComputeAvoidanceStep(playerPos, npcPos, maxStep, out var approachPos, out _))
+            {
+                Game.Player.MoveTo(approachPos, sleep: false);
+                return NavigationStepResult.Stepping;
+            }
+        }
+
         if (DateTime.UtcNow - _lastTeleportAttempt < TimeSpan.FromSeconds(TeleportRetryCooldownSeconds))
             return NavigationStepResult.Waiting;
 
         _lastTeleportAttempt = DateTime.UtcNow;
-
-        if (!SpawnManager.TryGetEntity<SpawnedBionic>(p => p.Record.CodeName == waypoint.TeleportNpc, out _))
-        {
-            Log.Debug($"[DynamicNav] Teleport NPC '{waypoint.TeleportNpc}' not in range yet.");
-            return NavigationStepResult.Waiting;
-        }
 
         var handler = ScriptManager.CommandHandlers?.FirstOrDefault(h => h.Name == "teleport");
         if (handler == null)
@@ -243,23 +343,24 @@ internal sealed class DynamicNavigator
             return NavigationStepResult.Idle;
         }
 
-        Log.Debug(
+        Log.Notify(
             $"[DynamicNav] Teleporting via '{waypoint.TeleportNpc}' (dest={waypoint.TeleportDest}) "
                 + $"at waypoint {_currentIndex}."
         );
 
+        _teleportSourcePosition = playerPos;
+        _teleportSourceRegionId = playerPos.Region.Id;
+        _waitingForTeleportResult = true;
+
         var ok = handler.Execute(new[] { waypoint.TeleportNpc, waypoint.TeleportDest.ToString() });
         if (!ok)
         {
+            _waitingForTeleportResult = false;
             Log.Debug($"[DynamicNav] Teleport attempt via '{waypoint.TeleportNpc}' failed; will retry.");
             return NavigationStepResult.Waiting;
         }
 
-        _currentIndex++;
-        _hasLastMoveDestination = false;
-        _loggedBlocked = false;
-        _lastDodgeAngle = 0f;
-        return NavigationStepResult.Teleported;
+        return NavigationStepResult.Waiting;
     }
 
     private static bool CanResolveNavMesh(Position position)
@@ -273,7 +374,7 @@ internal sealed class DynamicNavigator
         snappedDestination = to;
 
         var src = CreateTransform(from);
-        if (!NavMeshManager.ResolveCellAndHeight(src))
+        if (!NavMeshManager.ResolveCellAndHeight(src) || (src.NavMesh == null && src.Instance == null))
             return true;
 
         var dst = CreateTransform(to);
@@ -335,14 +436,19 @@ internal sealed class DynamicNavigator
         out float selectedAngleDegrees
     )
     {
-        foreach (var angleDeg in AvoidanceFanAnglesDegrees)
+        var stepDistances = maxStep > 6.0 ? new[] { maxStep, Math.Max(5.0, maxStep * 0.45) } : new[] { maxStep };
+
+        foreach (var step in stepDistances)
         {
-            var candidate = ComputeOffsetStep(from, to, maxStep, angleDeg);
-            if (isClear(from, candidate, out var snapped))
+            foreach (var angleDeg in AvoidanceFanAnglesDegrees)
             {
-                steeredPosition = snapped;
-                selectedAngleDegrees = angleDeg;
-                return true;
+                var candidate = ComputeOffsetStep(from, to, step, angleDeg);
+                if (isClear(from, candidate, out var snapped))
+                {
+                    steeredPosition = snapped;
+                    selectedAngleDegrees = angleDeg;
+                    return true;
+                }
             }
         }
 

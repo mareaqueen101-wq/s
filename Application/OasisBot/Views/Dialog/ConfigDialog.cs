@@ -32,7 +32,7 @@ public partial class ConfigDialog : UIWindowBase
     public ConfigDialog()
     {
         InitializeComponent();
-        Text = "Config";
+        Text = "Overlay & Proxy Settings";
         InitializeOverlaySettingsSection();
     }
 
@@ -202,6 +202,7 @@ public partial class ConfigDialog : UIWindowBase
     private void ExitDialog_Load(object sender, EventArgs e)
     {
         LanguageManager.Translate(this, Kernel.Language);
+        Text = "Overlay & Proxy Settings";
         UiThemeManager.ApplyToControlTree(this);
 
         LoadProxyFields();
