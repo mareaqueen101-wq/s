@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.Objects.Party;
 using RSBot.Core.UI;
 using RSBot.Training.Bot;
 using RSBot.Training.Views.Dialogs;
@@ -22,6 +23,8 @@ public partial class Main : DoubleBufferedControl
     #region Fields
 
     private bool _settingsLoaded;
+    private bool _updatingMasterDropdown;
+    private Action<PartyMember> _onPartyMemberChanged;
     private SDUI.Controls.Button _btnRefetchNavLink;
     private SDUI.Controls.GroupBox _groupBoxAssistant;
     private CheckBox _chkAssistantMode;
@@ -31,7 +34,7 @@ public partial class Main : DoubleBufferedControl
     private System.Windows.Forms.Label _lblCombat;
     private NumericUpDown _numCombatRadius;
     private System.Windows.Forms.Label _lblMaster;
-    private SDUI.Controls.TextBox _txtMasterName;
+    private SDUI.Controls.ComboBox _comboMasterName;
     private System.Windows.Forms.Label _lblAssistantState;
 
     #endregion Fields
@@ -62,9 +65,17 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SubscribeEvents()
     {
+        _onPartyMemberChanged = _ => OnPartyChanged();
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
         EventManager.SubscribeEvent("OnSetTrainingArea", OnSetTrainingArea);
         EventManager.SubscribeEvent("OnSaveScript", new Action<int, string>(OnSaveScript));
+        EventManager.SubscribeEvent("OnPartyData", OnPartyChanged);
+        EventManager.SubscribeEvent("OnPartyDismiss", OnPartyChanged);
+        EventManager.SubscribeEvent("OnPartyLeaderChange", OnPartyChanged);
+        EventManager.SubscribeEvent("OnPartyMemberJoin", _onPartyMemberChanged);
+        EventManager.SubscribeEvent("OnPartyMemberLeave", _onPartyMemberChanged);
+        EventManager.SubscribeEvent("OnPartyMemberBanned", _onPartyMemberChanged);
+        EventManager.SubscribeEvent("OnAgentServerDisconnected", OnPartyChanged);
     }
 
     /// <summary>
@@ -147,7 +158,7 @@ public partial class Main : DoubleBufferedControl
             _numFollowDistance.Value = Math.Clamp(training.FollowDistance, 1, 30);
             _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
             _numCombatRadius.Enabled = training.AssistantCombatEnabled;
-            _txtMasterName.Text = PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty;
+            RefreshMasterMembers(PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty);
             var assistant = Training.Container.Bot?.Assistant;
             UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
         }
@@ -235,7 +246,10 @@ public partial class Main : DoubleBufferedControl
             PlayerConfig.Profile.Training.CombatRadius = (int)_numCombatRadius.Value;
             _numCombatRadius.Enabled = _chkAssistantCombat.Checked;
             if (PlayerConfig.Profile.Party != null)
-                PlayerConfig.Profile.Party.MasterCharacterName = _txtMasterName.Text.Trim();
+            {
+                var selectedMaster = (_comboMasterName.SelectedItem as MasterPartyOption)?.Name ?? string.Empty;
+                PlayerConfig.Profile.Party.MasterCharacterName = selectedMaster;
+            }
         }
 
         PlayerConfig.Save();
@@ -696,10 +710,15 @@ public partial class Main : DoubleBufferedControl
             BackColor = System.Drawing.Color.Transparent,
         };
 
-        _txtMasterName = new SDUI.Controls.TextBox { Name = "txtAssistantMaster" };
-        _txtMasterName.Leave += (_, _) =>
+        _comboMasterName = new SDUI.Controls.ComboBox
         {
-            if (_settingsLoaded)
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Name = "comboAssistantMaster",
+        };
+        _comboMasterName.DropDown += (_, _) => RefreshMasterMembers();
+        _comboMasterName.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_updatingMasterDropdown && _settingsLoaded)
                 ApplySettings();
         };
 
@@ -722,7 +741,7 @@ public partial class Main : DoubleBufferedControl
                 _lblCombat,
                 _numCombatRadius,
                 _lblMaster,
-                _txtMasterName,
+                _comboMasterName,
                 _lblAssistantState,
             }
         );
@@ -737,9 +756,22 @@ public partial class Main : DoubleBufferedControl
         Disposed += (_, _) =>
         {
             UiThemeManager.ThemeChanged -= OnAssistantThemeChanged;
+            EventManager.UnsubscribeEvent("OnPartyData", OnPartyChanged);
+            EventManager.UnsubscribeEvent("OnPartyDismiss", OnPartyChanged);
+            EventManager.UnsubscribeEvent("OnPartyLeaderChange", OnPartyChanged);
+            if (_onPartyMemberChanged != null)
+            {
+                EventManager.UnsubscribeEvent("OnPartyMemberJoin", _onPartyMemberChanged);
+                EventManager.UnsubscribeEvent("OnPartyMemberLeave", _onPartyMemberChanged);
+                EventManager.UnsubscribeEvent("OnPartyMemberBanned", _onPartyMemberChanged);
+            }
+
+            EventManager.UnsubscribeEvent("OnAgentServerDisconnected", OnPartyChanged);
             if (Training.Container.Bot?.Assistant != null)
                 Training.Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
         };
+
+        RefreshMasterMembers();
     }
 
     private void LayoutTrainingPanels()
@@ -830,10 +862,10 @@ public partial class Main : DoubleBufferedControl
         var stateW = this.ScaleLogical(150);
         var masterW = Math.Clamp(
             pad + innerW - stateW - masterX - this.ScaleLogical(12),
-            this.ScaleLogical(110),
-            this.ScaleLogical(220)
+            this.ScaleLogical(140),
+            this.ScaleLogical(260)
         );
-        _txtMasterName.Bounds = new System.Drawing.Rectangle(masterX, y2, masterW, ctrlH);
+        _comboMasterName.Bounds = new System.Drawing.Rectangle(masterX, y2, masterW, ctrlH);
         _lblAssistantState.Bounds = new System.Drawing.Rectangle(
             pad + innerW - stateW,
             y2 + this.ScaleLogical(2),
@@ -860,5 +892,94 @@ public partial class Main : DoubleBufferedControl
     {
         if (_lblAssistantState != null && !_lblAssistantState.IsDisposed)
             _lblAssistantState.Text = $"State: {state}";
+    }
+
+    private void OnPartyChanged()
+    {
+        this.SafeUi(() => RefreshMasterMembers());
+    }
+
+    private void RefreshMasterMembers(string preferredName = null)
+    {
+        if (_comboMasterName == null || _comboMasterName.IsDisposed)
+            return;
+
+        var selectedName = preferredName;
+        if (selectedName == null)
+        {
+            selectedName =
+                _settingsLoaded && _comboMasterName.SelectedItem is MasterPartyOption current
+                    ? current.Name
+                    : PlayerConfig.Profile?.Party?.MasterCharacterName ?? string.Empty;
+        }
+
+        selectedName = selectedName.Trim();
+
+        var options = new List<MasterPartyOption> { new(string.Empty, "(Party Leader)") };
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var selfName = Game.Player?.Name;
+        var party = Game.Party;
+        var leaderName = party?.Leader?.Name;
+        var members = party?.Members;
+
+        if (members != null)
+        {
+            var orderedMembers = members
+                .Where(m =>
+                    m != null
+                    && !string.IsNullOrWhiteSpace(m.Name)
+                    && !string.Equals(m.Name, selfName, StringComparison.Ordinal)
+                )
+                .OrderByDescending(m => string.Equals(m.Name, leaderName, StringComparison.Ordinal))
+                .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var member in orderedMembers)
+            {
+                if (!seen.Add(member.Name))
+                    continue;
+
+                var label = string.Equals(member.Name, leaderName, StringComparison.Ordinal)
+                    ? $"{member.Name} (Leader)"
+                    : member.Name;
+                options.Add(new MasterPartyOption(member.Name, label));
+            }
+        }
+
+        if (!string.IsNullOrEmpty(selectedName) && seen.Add(selectedName))
+            options.Add(new MasterPartyOption(selectedName, $"{selectedName} (not in party)"));
+
+        var selectedIndex = options.FindIndex(o => string.Equals(o.Name, selectedName, StringComparison.Ordinal));
+        if (selectedIndex < 0)
+            selectedIndex = 0;
+
+        _updatingMasterDropdown = true;
+        try
+        {
+            _comboMasterName.BeginUpdate();
+            _comboMasterName.Items.Clear();
+            foreach (var option in options)
+                _comboMasterName.Items.Add(option);
+
+            _comboMasterName.SelectedIndex = selectedIndex;
+        }
+        finally
+        {
+            _comboMasterName.EndUpdate();
+            _updatingMasterDropdown = false;
+        }
+    }
+
+    private sealed class MasterPartyOption
+    {
+        public MasterPartyOption(string name, string displayText)
+        {
+            Name = name;
+            DisplayText = displayText;
+        }
+
+        public string Name { get; }
+        public string DisplayText { get; }
+
+        public override string ToString() => DisplayText;
     }
 }
