@@ -148,7 +148,7 @@ public class ScriptManager
             return;
 
         var error = false;
-        foreach (var scriptLine in Commands?.Skip(CurrentLineIndex))
+        foreach (var scriptLine in Commands.Skip(CurrentLineIndex))
         {
             if (!Running || Paused || (!Kernel.Bot.Running && !ignoreBotRunning))
             {
@@ -156,6 +156,9 @@ public class ScriptManager
 
                 break;
             }
+
+            if (string.IsNullOrWhiteSpace(scriptLine))
+                continue;
 
             Log.Debug($"[Script] Executing line #{CurrentLineIndex}");
             Log.Status("Running walk script");
@@ -226,8 +229,11 @@ public class ScriptManager
         Commands = null;
         File = null;
 
-        foreach (var handler in CommandHandlers)
-            handler.Stop();
+        if (CommandHandlers != null)
+        {
+            foreach (var handler in CommandHandlers)
+                handler.Stop();
+        }
 
         EventManager.FireEvent("OnFinishScript", error);
     }
@@ -241,7 +247,10 @@ public class ScriptManager
     /// <returns></returns>
     public static List<Position> GetWalkScript()
     {
-        var walkCommands = Commands.Where(c => c.Trim().StartsWith("move"));
+        if (Commands == null)
+            return new List<Position>();
+
+        var walkCommands = Commands.Where(c => !string.IsNullOrWhiteSpace(c) && c.Trim().StartsWith("move"));
 
         return walkCommands
             .Select(command => command.Split(ArgumentSeparator).Skip(1).ToArray())
@@ -257,7 +266,9 @@ public class ScriptManager
     private static Position ParsePosition(string[] args)
     {
         if (
-            !float.TryParse(args[0], out var xOffset)
+            args == null
+            || args.Length < 5
+            || !float.TryParse(args[0], out var xOffset)
             || !float.TryParse(args[1], out var yOffset)
             || !float.TryParse(args[2], out var zOffset)
             || !byte.TryParse(args[3], out var xSector)
@@ -304,10 +315,10 @@ public class ScriptManager
             line++;
 
             if (
-                command.Trim().StartsWith("//")
+                string.IsNullOrWhiteSpace(command)
+                || command.Trim().StartsWith("//")
                 || command.Trim().StartsWith("#")
                 || !command.StartsWith("move")
-                || string.IsNullOrWhiteSpace(command)
             )
                 continue;
 

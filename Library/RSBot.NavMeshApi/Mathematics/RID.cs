@@ -128,7 +128,7 @@ public struct RID : IEquatable<RID>
 
     public override string ToString() => $"{_value} [{this.X}x{this.Z}]";
 
-    public override bool Equals(object obj)
+    public override bool Equals(object? obj)
     {
         if (obj is RID region)
             return this.Equals(region);

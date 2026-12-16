@@ -61,7 +61,7 @@ public struct NavMeshEventZone : IEquatable<NavMeshEventZone>
         return !(left == right);
     }
 
-    public override bool Equals(object obj) => obj is NavMeshEventZone zone && this.Equals(zone);
+    public override bool Equals(object? obj) => obj is NavMeshEventZone zone && this.Equals(zone);
 
     public bool Equals(NavMeshEventZone other) => _value == other._value;
 

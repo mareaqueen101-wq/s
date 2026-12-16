@@ -41,8 +41,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Content-type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(get_mock_json(), indent=2).encode())
-        else:
+            return
+
+        requested = self.path.lstrip("/")
+        if requested.startswith("OasisBot-Setup-") and requested.endswith(".exe") and "/" not in requested and "\\" not in requested:
             return super().do_GET()
+
+        self.send_error(404, "Not Found")
 
 if __name__ == "__main__":
     if not any(f.startswith("OasisBot-Setup-") for f in os.listdir(DIRECTORY)):
@@ -51,11 +56,11 @@ if __name__ == "__main__":
             with open(dummy_exe, "wb") as f:
                 f.write(b"This is a dummy installer for testing purposes.")
 
-    print(f"Starting test server at http://localhost:{PORT}")
-    print(f"Serving files from: {DIRECTORY}")
-    print(f"Mocking updates at: http://localhost:{PORT}/update.json")
+    print(f"Starting test server at http://127.0.0.1:{PORT}")
+    print(f"Serving mock installer artifacts from: {DIRECTORY}")
+    print(f"Mocking updates at: http://127.0.0.1:{PORT}/update.json")
 
-    with socketserver.TCPServer(("", PORT), Handler) as httpd:
+    with socketserver.TCPServer(("127.0.0.1", PORT), Handler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

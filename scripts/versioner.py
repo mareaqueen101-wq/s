@@ -19,18 +19,30 @@ def get_version_from_csproj(csproj_path):
     return None
 
 
+VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:-[A-Za-z0-9.\-]+)?$")
+
+
+def validate_version(version):
+    if not VERSION_PATTERN.fullmatch(version):
+        raise ValueError(f"Invalid version format: {version!r}")
+    return version
+
+
 def update_csproj_version(csproj_path, new_version):
+    validate_version(new_version)
     with open(csproj_path, "r", encoding="utf-8") as f:
         content = f.read()
 
     # Update both InformationalVersion and AssemblyVersion
     content = re.sub(
         r"<InformationalVersion>.*?</InformationalVersion>",
-        f"<InformationalVersion>{new_version}</InformationalVersion>",
+        lambda _: f"<InformationalVersion>{new_version}</InformationalVersion>",
         content,
     )
     content = re.sub(
-        r"<AssemblyVersion>.*?</AssemblyVersion>", f"<AssemblyVersion>{new_version}</AssemblyVersion>", content
+        r"<AssemblyVersion>.*?</AssemblyVersion>",
+        lambda _: f"<AssemblyVersion>{new_version}</AssemblyVersion>",
+        content,
     )
 
     with open(csproj_path, "w", encoding="utf-8") as f:
@@ -38,11 +50,16 @@ def update_csproj_version(csproj_path, new_version):
 
 
 def update_iss_version(iss_path, new_version):
+    validate_version(new_version)
     with open(iss_path, "r", encoding="utf-8") as f:
         content = f.read()
 
     # Update #define AppVersion
-    new_content = re.sub(r'#define AppVersion ".*?"', f'#define AppVersion "{new_version}"', content)
+    new_content = re.sub(
+        r'#define AppVersion ".*?"',
+        lambda _: f'#define AppVersion "{new_version}"',
+        content,
+    )
 
     with open(iss_path, "w", encoding="utf-8") as f:
         f.write(new_content)

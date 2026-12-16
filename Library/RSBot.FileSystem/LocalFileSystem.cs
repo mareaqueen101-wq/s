@@ -161,16 +161,27 @@ public class LocalFileSystem : IFileSystem
 
     private string GetAbsolutePath(string path)
     {
-        if (!path.StartsWith(PathSeparator))
-            path = PathSeparator + path;
+        ArgumentNullException.ThrowIfNull(path);
 
-        if (path.Contains('/') && PathSeparator != '/')
-            path = path.Replace('/', PathSeparator);
+        var normalizedRelative = path;
+        if (PathSeparator != '/')
+            normalizedRelative = normalizedRelative.Replace('/', PathSeparator);
+        if (PathSeparator != '\\')
+            normalizedRelative = normalizedRelative.Replace('\\', PathSeparator);
 
-        if (path.Contains('\\') && PathSeparator != '\\')
-            path = path.Replace('\\', PathSeparator);
+        normalizedRelative = normalizedRelative.TrimStart(PathSeparator);
 
-        return BasePath + path;
+        var baseFullPath = Path.GetFullPath(BasePath);
+        var candidatePath = Path.GetFullPath(Path.Combine(baseFullPath, normalizedRelative));
+        var baseWithSeparator = baseFullPath.EndsWith(PathSeparator) ? baseFullPath : baseFullPath + PathSeparator;
+
+        if (
+            !string.Equals(candidatePath, baseFullPath, StringComparison.OrdinalIgnoreCase)
+            && !candidatePath.StartsWith(baseWithSeparator, StringComparison.OrdinalIgnoreCase)
+        )
+            throw new UnauthorizedAccessException($"Path '{path}' escapes filesystem root.");
+
+        return candidatePath;
     }
 
     private string GetRelativePath(string absolutePath)

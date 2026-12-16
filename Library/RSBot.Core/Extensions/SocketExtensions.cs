@@ -75,14 +75,42 @@ public static class SocketExtensions
     public static void Connect(this Socket socket, string host, int port, int timeout)
     {
         var result = socket.BeginConnect(host, port, null, null);
-        if (result.AsyncWaitHandle.WaitOne(timeout, true))
-            socket.EndConnect(result);
-        else
-            throw new SocketException(10060); // Connection timed out.
+        using (result.AsyncWaitHandle)
+        {
+            if (result.AsyncWaitHandle.WaitOne(timeout, true))
+                socket.EndConnect(result);
+            else
+            {
+                socket.Close();
+                throw new SocketException(10060); // Connection timed out.
+            }
+        }
+    }
+
+    private static async Task ReceiveExactAsync(Socket socket, byte[] buffer)
+    {
+        var offset = 0;
+        while (offset < buffer.Length)
+        {
+            var received = await socket.ReceiveAsync(
+                new ArraySegment<byte>(buffer, offset, buffer.Length - offset),
+                SocketFlags.None
+            );
+            if (received <= 0)
+                throw new SocketProxyException("The proxy server closed the connection unexpectedly.");
+
+            offset += received;
+        }
     }
 
     public static async Task<bool> ConnectViaProxy(this Socket socket, ProxyConfig config, bool logConnection = true)
     {
+        if (config.Port is < 1 or > 65535)
+            throw new SocketProxyException($"Invalid destination port '{config.Port}'.");
+
+        if (config.ProxyPort is < 1 or > 65535)
+            throw new SocketProxyException($"Invalid proxy port '{config.ProxyPort}'.");
+
         if (logConnection)
         {
             Log.Notify(
@@ -97,10 +125,13 @@ public static class SocketExtensions
         if (logConnection)
             Log.Notify("Successfully connected to proxy server...");
 
-        var portBuffer = new byte[2] { Convert.ToByte(config.Port / 256), Convert.ToByte(config.Port % 256) };
+        var portBuffer = new byte[2] { (byte)(config.Port >> 8), (byte)(config.Port & 0xFF) };
 
         var addressType = GetAddressType(config.Ip);
         var addressBytes = GetHostAddressBytes(addressType, config.Ip);
+
+        var userName = config.UserName ?? string.Empty;
+        var password = config.Password ?? string.Empty;
 
         if (config.Version == 5)
         {
@@ -109,13 +140,13 @@ public static class SocketExtensions
                 {
                     5,
                     1,
-                    (byte)(string.IsNullOrEmpty(config.UserName) && string.IsNullOrEmpty(config.Password) ? 0 : 2),
+                    (byte)(string.IsNullOrEmpty(userName) && string.IsNullOrEmpty(password) ? 0 : 2),
                 },
                 SocketFlags.None
             );
 
             var response = new byte[2];
-            await socket.ReceiveAsync(response, SocketFlags.None);
+            await ReceiveExactAsync(socket, response);
             var acceptedAuthMethod = response[1];
             if (acceptedAuthMethod == 0xff)
             {
@@ -125,7 +156,7 @@ public static class SocketExtensions
                 );
             }
 
-            if (acceptedAuthMethod == 0x02 && string.IsNullOrWhiteSpace(config.UserName))
+            if (acceptedAuthMethod == 0x02 && string.IsNullOrWhiteSpace(userName))
             {
                 socket.Close();
                 throw new SocketProxyException(
@@ -135,25 +166,27 @@ public static class SocketExtensions
 
             if (acceptedAuthMethod == 2)
             {
-                var authBuffer = new byte[config.UserName.Length + config.Password.Length + 3];
-                authBuffer[0] = 1;
-                authBuffer[1] = (byte)config.UserName.Length;
-                Array.Copy(Encoding.ASCII.GetBytes(config.UserName), 0, authBuffer, 2, config.UserName.Length);
-                authBuffer[2 + config.UserName.Length] = (byte)config.Password.Length;
+                var userBytes = Encoding.ASCII.GetBytes(userName);
+                var passwordBytes = Encoding.ASCII.GetBytes(password);
+                if (userBytes.Length > byte.MaxValue || passwordBytes.Length > byte.MaxValue)
+                {
+                    socket.Close();
+                    throw new SocketProxyException(
+                        "Proxy username and password must not exceed 255 bytes for SOCKS5 authentication."
+                    );
+                }
 
-                Array.Copy(
-                    Encoding.ASCII.GetBytes(config.Password),
-                    0,
-                    authBuffer,
-                    config.UserName.Length + 3,
-                    config.Password.Length
-                );
+                var authBuffer = new byte[userBytes.Length + passwordBytes.Length + 3];
+                authBuffer[0] = 1;
+                authBuffer[1] = (byte)userBytes.Length;
+                Array.Copy(userBytes, 0, authBuffer, 2, userBytes.Length);
+                authBuffer[2 + userBytes.Length] = (byte)passwordBytes.Length;
+                Array.Copy(passwordBytes, 0, authBuffer, userBytes.Length + 3, passwordBytes.Length);
 
                 await socket.SendAsync(authBuffer, SocketFlags.None);
 
                 response = new byte[2];
-
-                await socket.ReceiveAsync(response, SocketFlags.None);
+                await ReceiveExactAsync(socket, response);
 
                 if (response[1] != 0)
                 {
@@ -178,7 +211,7 @@ public static class SocketExtensions
             await socket.SendAsync(buffer, SocketFlags.None);
 
             response = new byte[10];
-            await socket.ReceiveAsync(response, SocketFlags.None);
+            await ReceiveExactAsync(socket, response);
 
             if (response[1] != 0)
             {
@@ -196,12 +229,18 @@ public static class SocketExtensions
 
         if (addressType == 3)
         {
-            addressBytes = Dns.GetHostAddresses(config.Ip)
-                .First(address => address.AddressFamily == AddressFamily.InterNetwork)
-                .GetAddressBytes();
+            var resolved = Dns.GetHostAddresses(config.Ip)
+                .FirstOrDefault(address => address.AddressFamily == AddressFamily.InterNetwork);
+            if (resolved == null)
+            {
+                socket.Close();
+                throw new SocketProxyException($"Could not resolve an IPv4 address for destination '{config.Ip}'.");
+            }
+
+            addressBytes = resolved.GetAddressBytes();
         }
 
-        var userIdBytes = Encoding.ASCII.GetBytes(config.UserName);
+        var userIdBytes = Encoding.ASCII.GetBytes(userName);
 
         var request = new byte[9 + userIdBytes.Length];
         request[0] = 4;
@@ -214,7 +253,7 @@ public static class SocketExtensions
         await socket.SendAsync(request, SocketFlags.None);
 
         var responseBuffer = new byte[8];
-        await socket.ReceiveAsync(responseBuffer, SocketFlags.None);
+        await ReceiveExactAsync(socket, responseBuffer);
         return responseBuffer[1] == 0x5A;
     }
 
@@ -277,9 +316,13 @@ public static class SocketExtensions
                 var hostAddress = Dns.GetHostAddresses(host);
                 return hostAddress.First().GetAddressBytes();
             case 3:
-                var bytes = new byte[host.Length + 1];
-                bytes[0] = Convert.ToByte(host.Length);
-                Encoding.ASCII.GetBytes(host).CopyTo(bytes, 1);
+                var hostBytes = Encoding.ASCII.GetBytes(host ?? string.Empty);
+                if (hostBytes.Length is 0 or > byte.MaxValue)
+                    throw new SocketProxyException($"Invalid destination host name '{host}'.");
+
+                var bytes = new byte[hostBytes.Length + 1];
+                bytes[0] = (byte)hostBytes.Length;
+                hostBytes.CopyTo(bytes, 1);
                 return bytes;
             default:
                 return null;

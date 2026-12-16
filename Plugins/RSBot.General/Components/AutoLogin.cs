@@ -20,12 +20,13 @@ internal static class AutoLogin
     /// </summary>
     public static bool Pending;
 
-    public static CancellationTokenSource? Cts { get; private set; }
+    private static CancellationTokenSource? _cts;
+    public static CancellationTokenSource? Cts => Volatile.Read(ref _cts);
 
     /// <summary>
-    ///     Is the auto login handling <c>true</c> otherwise; <c>false</c>
+    ///     Is the auto login handling <c>1</c> otherwise; <c>0</c>
     /// </summary>
-    private static bool _busy;
+    private static int _busy;
 
     /// <summary>
     ///     Does the automatic login.
@@ -35,84 +36,100 @@ internal static class AutoLogin
         if (Pending)
             return;
 
-        if (_busy)
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return;
 
-        Log.StatusLang("WaitingUser");
-
-        _busy = true;
-
-        if (!GlobalConfig.Profile.Bot.EnableAutomatedLogin)
+        try
         {
-            _busy = false;
+            Log.StatusLang("WaitingUser");
 
-            await Task.Delay(5000);
-            ClientlessManager.RequestServerList();
-            return;
-        }
-
-        var selectedAccount = Accounts.SavedAccounts?.Find(p =>
-            p.Username == GlobalConfig.Profile.Bot.AutoLoginAccountUsername
-        );
-        if (selectedAccount == null)
-        {
-            _busy = false;
-            Log.WarnLang("NoHaveAccountForAutoLogin");
-            await Task.Delay(5000);
-            ClientlessManager.RequestServerList();
-            return;
-        }
-
-        var server = Serverlist.GetServerByName(selectedAccount.Servername);
-        if (server == null && Serverlist.Servers != null)
-        {
-            Log.NotifyLang("ServerNotFound", selectedAccount.Servername);
-
-            server = Serverlist.Servers.First();
-
-            Log.NotifyLang("SelectedFirstServer", server.Name);
-        }
-
-        Game.JoinedServer = server.Name;
-
-        // is server check [Lazy :)]
-        if (!server.Status)
-        {
-            _busy = false;
-
-            Log.NotifyLang("ServerCheck");
-
-            await Task.Delay(5000);
-            ClientlessManager.RequestServerList();
-
-            return;
-        }
-
-        //Wait for the configured delay before sending the login request
-        //It is possible to cancel in case of manual login to the server
-        if (GlobalConfig.Profile.Bot.EnableLoginDelay)
-        {
-            int delay = (int)GlobalConfig.Profile.Bot.LoginDelay * 1000;
-            Cts = new CancellationTokenSource();
-
-            try
+            if (!GlobalConfig.Profile.Bot.EnableAutomatedLogin)
             {
-                await Task.Delay(delay, Cts.Token);
-            }
-            catch (TaskCanceledException)
-            {
-                _busy = false;
-                Log.Debug("Manual login has been detected. AutoLogin is cancelled this time!");
+                Interlocked.Exchange(ref _busy, 0);
+
+                await Task.Delay(5000);
+                ClientlessManager.RequestServerList();
                 return;
             }
-            finally
-            {
-                Cts.Dispose();
-                Cts = null;
-            }
-        }
 
-        SendLoginRequest(selectedAccount, server);
+            var selectedAccount = Accounts.SavedAccounts?.Find(p =>
+                p.Username == GlobalConfig.Profile.Bot.AutoLoginAccountUsername
+            );
+            if (selectedAccount == null)
+            {
+                Interlocked.Exchange(ref _busy, 0);
+                Log.WarnLang("NoHaveAccountForAutoLogin");
+                await Task.Delay(5000);
+                ClientlessManager.RequestServerList();
+                return;
+            }
+
+            var server = Serverlist.GetServerByName(selectedAccount.Servername);
+            if (server == null && Serverlist.Servers != null && Serverlist.Servers.Count > 0)
+            {
+                Log.NotifyLang("ServerNotFound", selectedAccount.Servername);
+
+                server = Serverlist.Servers.First();
+
+                Log.NotifyLang("SelectedFirstServer", server.Name);
+            }
+
+            if (server == null)
+            {
+                Interlocked.Exchange(ref _busy, 0);
+                Log.WarnLang("ServerNotFound", selectedAccount.Servername);
+                await Task.Delay(5000);
+                ClientlessManager.RequestServerList();
+                return;
+            }
+
+            Game.JoinedServer = server.Name;
+
+            // is server check [Lazy :)]
+            if (!server.Status)
+            {
+                Interlocked.Exchange(ref _busy, 0);
+
+                Log.NotifyLang("ServerCheck");
+
+                await Task.Delay(5000);
+                ClientlessManager.RequestServerList();
+
+                return;
+            }
+
+            //Wait for the configured delay before sending the login request
+            //It is possible to cancel in case of manual login to the server
+            if (GlobalConfig.Profile.Bot.EnableLoginDelay)
+            {
+                int delay = (int)GlobalConfig.Profile.Bot.LoginDelay * 1000;
+                using var cts = new CancellationTokenSource();
+                var previous = Interlocked.Exchange(ref _cts, cts);
+                previous?.Cancel();
+
+                try
+                {
+                    await Task.Delay(delay, cts.Token);
+                }
+                catch (TaskCanceledException)
+                {
+                    Interlocked.Exchange(ref _busy, 0);
+                    Log.Debug("Manual login has been detected. AutoLogin is cancelled this time!");
+                    return;
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref _cts, null, cts);
+                }
+            }
+
+            SendLoginRequest(selectedAccount, server);
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _busy, 0);
+            Log.Error($"[AutoLogin] Unexpected error: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -140,6 +157,8 @@ internal static class AutoLogin
         blowfish.Initialize(key);
 
         var encodedBuffer = blowfish.Encode(Encoding.ASCII.GetBytes(secondaryPassword));
+        if (encodedBuffer == null || secondaryPassword.Length > ushort.MaxValue)
+            return;
 
         var packet = new Packet(0x6117, true);
         packet.WriteByte(4);
@@ -197,7 +216,7 @@ internal static class AutoLogin
         {
             if (!ChineseGatewayLogin.TryWriteVerificationAndTicket(loginPacket, account.Username))
             {
-                _busy = false;
+                Interlocked.Exchange(ref _busy, 0);
                 return;
             }
         }
@@ -209,7 +228,7 @@ internal static class AutoLogin
         Accounts.Joined = account;
         Serverlist.Joining = server;
 
-        _busy = false;
+        Interlocked.Exchange(ref _busy, 0);
     }
 
     /// <summary>

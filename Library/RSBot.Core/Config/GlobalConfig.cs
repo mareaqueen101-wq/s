@@ -8,6 +8,8 @@ namespace RSBot.Core;
 
 public static class GlobalConfig
 {
+    private static readonly object _loadLock = new();
+
     /// <summary>
     ///     The config
     /// </summary>
@@ -16,14 +18,32 @@ public static class GlobalConfig
     /// <summary>
     /// Direktes typisiertes Profil
     /// </summary>
-    public static GlobalConfigProfile Profile => _config?.Data ?? (_config = LoadGlobalConfig()).Data;
+    public static GlobalConfigProfile Profile
+    {
+        get
+        {
+            var current = _config;
+            if (current != null)
+                return current.Data;
+
+            lock (_loadLock)
+            {
+                _config ??= LoadGlobalConfig();
+                return _config.Data;
+            }
+        }
+    }
 
     /// <summary>
     ///     Load config from file
     /// </summary>
     public static void Load()
     {
-        _config = LoadGlobalConfig();
+        lock (_loadLock)
+        {
+            _config = LoadGlobalConfig();
+        }
+
         Log.Notify("[Global] settings have been loaded!");
     }
 

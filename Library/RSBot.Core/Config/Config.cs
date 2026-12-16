@@ -29,6 +29,7 @@ public class Config<T>
 
     public Config(string file)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(file);
         _path = file;
         EnsureDirectoryExists();
     }
@@ -87,7 +88,14 @@ public class Config<T>
             EnsureDirectoryExists();
             var json = JsonConvert.SerializeObject(Data, _jsonSettings);
             tempPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(tempPath, json);
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, _path, overwrite: true);
             tempPath = null;
         }

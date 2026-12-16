@@ -64,7 +64,15 @@ public class PackFileSystem : IFileSystem
 
         _fileStream = new FileStream(path, FileMode.Open, FileAccess.Read);
 
-        _archive = packFileReader.Read(_fileStream, null, this.PathSeparator);
+        try
+        {
+            _archive = packFileReader.Read(_fileStream, null, this.PathSeparator);
+        }
+        catch
+        {
+            _fileStream.Dispose();
+            throw;
+        }
 
         PathUtil.PathSeparator = this.PathSeparator;
     }
@@ -75,12 +83,20 @@ public class PackFileSystem : IFileSystem
 
         _fileStream = new FileStream(path, FileMode.Open, FileAccess.Read);
 
-        var packFileReader = new PackReader();
+        try
+        {
+            var packFileReader = new PackReader();
 
-        var key = BlowfishUtil.GenerateFinalBlowfishKey(password, salt);
-        var blowfish = new Blowfish(key);
+            var key = BlowfishUtil.GenerateFinalBlowfishKey(password, salt);
+            var blowfish = new Blowfish(key);
 
-        _archive = packFileReader.Read(_fileStream, blowfish, this.PathSeparator);
+            _archive = packFileReader.Read(_fileStream, blowfish, this.PathSeparator);
+        }
+        catch
+        {
+            _fileStream.Dispose();
+            throw;
+        }
 
         PathUtil.PathSeparator = this.PathSeparator;
     }

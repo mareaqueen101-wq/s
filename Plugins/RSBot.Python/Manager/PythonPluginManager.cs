@@ -109,15 +109,25 @@ namespace RSBot.Python.Manager
                 {
                     if (_loadedPlugins.TryGetValue(pluginId, out var module))
                     {
-                        OptionalInvoke(module, "on_unload");
-                        _loadedPlugins.TryRemove(pluginId, out _);
+                        try
+                        {
+                            OptionalInvoke(module, "on_unload");
+                        }
+                        catch (Exception ex)
+                        {
+                            _log?.Invoke($"[{displayName ?? pluginId}] on_unload error: {ex.Message}");
+                        }
+                        finally
+                        {
+                            _loadedPlugins.TryRemove(pluginId, out _);
 
-                        dynamic sys = Py.Import("sys");
-                        sys.modules.pop(pluginId, null);
-                        module.Dispose();
+                            dynamic sys = Py.Import("sys");
+                            sys.modules.pop(pluginId, null);
+                            module.Dispose();
 
-                        dynamic gc = Py.Import("gc");
-                        gc.collect();
+                            dynamic gc = Py.Import("gc");
+                            gc.collect();
+                        }
                     }
                 })
                 .ConfigureAwait(false);

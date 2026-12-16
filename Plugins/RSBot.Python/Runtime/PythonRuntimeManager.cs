@@ -28,8 +28,14 @@ namespace RSBot.Python.Runtime
             string pythonHome = PythonPaths.RuntimeRoot;
             string pythonDll = Directory
                 .GetFiles(pythonHome, "python3*.dll", SearchOption.TopDirectoryOnly)
-                .Where(x => Regex.IsMatch(Path.GetFileName(x), @"^python3[0-9]+\.dll$", RegexOptions.IgnoreCase))
-                .OrderByDescending(x => x)
+                .Select(path => new
+                {
+                    Path = path,
+                    Match = Regex.Match(Path.GetFileName(path), @"^python3([0-9]+)\.dll$", RegexOptions.IgnoreCase),
+                })
+                .Where(x => x.Match.Success && int.TryParse(x.Match.Groups[1].Value, out _))
+                .OrderByDescending(x => int.Parse(x.Match.Groups[1].Value))
+                .Select(x => x.Path)
                 .FirstOrDefault();
 
             if (pythonDll == null)

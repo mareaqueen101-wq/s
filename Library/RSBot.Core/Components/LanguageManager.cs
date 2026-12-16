@@ -145,7 +145,11 @@ public class LanguageManager
         var parent = string.Empty;
         for (var i = 0; i < trace.FrameCount; i++)
         {
-            parent = Path.GetFileNameWithoutExtension(trace.GetFrame(i).GetMethod().Module.Name);
+            var moduleName = trace.GetFrame(i)?.GetMethod()?.Module?.Name;
+            if (string.IsNullOrEmpty(moduleName))
+                continue;
+
+            parent = Path.GetFileNameWithoutExtension(moduleName);
             if (parent != "RSBot.Core")
                 break;
         }
@@ -162,7 +166,18 @@ public class LanguageManager
     /// <param name="key">The key</param>
     public static string GetLang(string key, params object[] args)
     {
-        return string.Format(GetLang(key), args);
+        var template = GetLang(key);
+        if (string.IsNullOrEmpty(template) || args == null || args.Length == 0)
+            return template;
+
+        try
+        {
+            return string.Format(template, args);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
     }
 
     /// <summary>
@@ -185,6 +200,9 @@ public class LanguageManager
     /// <param name="file">The language file path</param>
     public static void Translate(Control view, string language = "en_US")
     {
+        if (!ProfileManager.IsValidProfileName(language))
+            return;
+
         var type = view.GetType();
 
         var controlName = type.FullName;
@@ -251,6 +269,24 @@ public class LanguageManager
             Environment.Exit(0);
         }
 
-        return File.ReadAllLines(filePath).ToDictionary(p => p.Split(':')[0], p => p.Split(':')[1]);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadAllLines(filePath))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            var parts = line.Split(':', 2);
+            if (parts.Length != 2)
+                continue;
+
+            var key = parts[0].Trim();
+            var value = parts[1].Trim();
+            if (string.IsNullOrEmpty(key))
+                continue;
+
+            result[key] = value;
+        }
+
+        return result;
     }
 }

@@ -1372,7 +1372,7 @@ namespace RSBot.Core.Network
         /// <param name="value">The value.</param>
         public void WriteString(object value)
         {
-            WriteString(value.ToString());
+            WriteString(value?.ToString());
         }
 
         /// <summary>
@@ -1382,16 +1382,7 @@ namespace RSBot.Core.Network
         /// <exception cref="PacketException">Cannot Write to a locked Packet.</exception>
         public void WriteUnicode(object value)
         {
-            //lock (_lock)
-            {
-                if (Locked)
-                    throw new Exception("Cannot Write to a locked Packet.");
-
-                var bytes = Encoding.Unicode.GetBytes(value.ToString());
-
-                _writer.Write((ushort)value.ToString().Length);
-                _writer.Write(bytes);
-            }
+            WriteUnicode(value?.ToString());
         }
 
         /// <summary>

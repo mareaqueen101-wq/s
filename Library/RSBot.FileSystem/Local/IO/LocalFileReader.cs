@@ -44,7 +44,10 @@ public class LocalFileReader : IFileReader
 
     public string ReadAllText()
     {
-        using var reader = new StreamReader(_fileStream);
+        if (_fileStream.CanSeek)
+            _fileStream.Seek(0, SeekOrigin.Begin);
+
+        using var reader = new StreamReader(_fileStream, leaveOpen: true);
 
         return reader.ReadToEnd();
     }

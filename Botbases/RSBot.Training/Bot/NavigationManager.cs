@@ -113,10 +113,11 @@ internal static class NavigationManager
     /// </summary>
     public static async Task<bool> FetchRemoteLinkageData()
     {
+        string tempPath = null;
         try
         {
             Log.Notify("Fetching navigation linkage data from GitHub...");
-            using var client = new HttpClient();
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
             using var response = await client.GetAsync(LinkageUrl);
             response.EnsureSuccessStatusCode();
 
@@ -149,9 +150,10 @@ internal static class NavigationManager
                 Directory.CreateDirectory(directory);
 
             // Use temporary file for safer replace
-            var tempPath = LinkagePath + ".tmp";
+            tempPath = LinkagePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, LinkagePath, true);
+            tempPath = null;
 
             Log.Notify("Successfully updated local navigation linkage data.");
 
@@ -165,6 +167,17 @@ internal static class NavigationManager
         {
             Log.Error($"Error fetching remote navigation data: {e.Message}");
             return false;
+        }
+        finally
+        {
+            if (tempPath != null && File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch { }
+            }
         }
     }
 

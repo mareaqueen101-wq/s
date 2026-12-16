@@ -15,7 +15,7 @@ internal static class JSROAuthService
     public static async Task<bool> GetTokenAsync()
     {
         var cookies = new CookieContainer();
-        var handler = new HttpClientHandler
+        using var handler = new HttpClientHandler
         {
             CookieContainer = cookies,
             UseCookies = true,
@@ -26,7 +26,7 @@ internal static class JSROAuthService
         if (ProxyConfig.TryGetProxy(out ProxyConfig proxyConfig))
             handler.Proxy = proxyConfig.CreateWebProxy();
 
-        HttpClient client = new(handler);
+        using HttpClient client = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
 
         client.DefaultRequestHeaders.TryAddWithoutValidation(
             "User-Agent",
@@ -56,24 +56,22 @@ internal static class JSROAuthService
 
         try
         {
-            var content = new FormUrlEncodedContent([
+            using var content = new FormUrlEncodedContent([
                 new KeyValuePair<string, string>("txtPortalID", username),
                 new KeyValuePair<string, string>("txtPortalPW", password),
             ]);
 
-            string body = await content.ReadAsStringAsync();
+            using var loginResponse = await client.PostAsync("https://customer.gamecom.jp/Login/Login.aspx", content);
+            loginResponse.EnsureSuccessStatusCode();
 
-            var response = await client.PostAsync("https://customer.gamecom.jp/Login/Login.aspx", content);
-            response.EnsureSuccessStatusCode();
+            using var request = new HttpRequestMessage(HttpMethod.Post, "http://silkroad.gamecom.jp/Launcher/Start.php");
 
-            var request = new HttpRequestMessage(HttpMethod.Post, "http://silkroad.gamecom.jp/Launcher/Start.php");
-
-            response = await client.SendAsync(request);
+            using var response = await client.SendAsync(request);
             response.EnsureSuccessStatusCode();
 
             string responseBody = await response.Content.ReadAsStringAsync();
 
-            Match match = Regex.Match(responseBody, pattern);
+            Match match = Regex.Match(responseBody, pattern, RegexOptions.None, TimeSpan.FromSeconds(2));
             if (match.Success)
             {
                 GlobalConfig.Profile.Jsro.Token = match.Value;

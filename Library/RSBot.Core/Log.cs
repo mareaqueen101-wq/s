@@ -7,6 +7,8 @@ namespace RSBot.Core;
 
 public class Log
 {
+    private static readonly object _fatalFileLock = new();
+
     /// <summary>
     ///     Replaces the format item in a specified string with the string
     ///     representation of a corresponding object in a specified array
@@ -36,7 +38,7 @@ public class Log
     /// <param name="level">The level.</param>
     public static void Notify(object obj)
     {
-        EventManager.FireEvent("OnAddLog", obj.ToString(), LogLevel.Notify);
+        EventManager.FireEvent("OnAddLog", obj?.ToString() ?? string.Empty, LogLevel.Notify);
     }
 
     /// <summary>
@@ -55,7 +57,7 @@ public class Log
     /// <param name="obj">The message</param>
     public static void Debug(object obj)
     {
-        EventManager.FireEvent("OnAddLog", obj.ToString(), LogLevel.Debug);
+        EventManager.FireEvent("OnAddLog", obj?.ToString() ?? string.Empty, LogLevel.Debug);
     }
 
     /// <summary>
@@ -64,7 +66,7 @@ public class Log
     /// <param name="obj">The message</param>
     public static void Warn(object obj)
     {
-        EventManager.FireEvent("OnAddLog", obj.ToString(), LogLevel.Warning);
+        EventManager.FireEvent("OnAddLog", obj?.ToString() ?? string.Empty, LogLevel.Warning);
     }
 
     /// <summary>
@@ -83,7 +85,7 @@ public class Log
     /// <param name="obj">The message</param>
     public static void Error(object obj)
     {
-        EventManager.FireEvent("OnAddLog", obj.ToString(), LogLevel.Error);
+        EventManager.FireEvent("OnAddLog", obj?.ToString() ?? string.Empty, LogLevel.Error);
     }
 
     /// <summary>
@@ -92,7 +94,7 @@ public class Log
     /// <param name="obj">The message</param>
     public static void Status(object obj)
     {
-        EventManager.FireEvent("OnChangeStatusText", obj.ToString());
+        EventManager.FireEvent("OnChangeStatusText", obj?.ToString() ?? string.Empty);
     }
 
     /// <summary>
@@ -111,16 +113,20 @@ public class Log
     /// <param name="obj">The message</param>
     public static void Fatal(Exception obj)
     {
+        if (obj == null)
+            return;
+
         Warn(obj.Message);
 
         var filePath = Path.Combine(Kernel.BasePath, "User", "Logs", "Exceptions", $"{DateTime.Now:dd-MM-yyyy}.txt");
         var directory = Path.GetDirectoryName(filePath);
 
-        if (!Directory.Exists(directory))
-            Directory.CreateDirectory(directory);
-
-        using (var stream = File.AppendText(filePath))
+        lock (_fatalFileLock)
         {
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                Directory.CreateDirectory(directory);
+
+            using var stream = File.AppendText(filePath);
             stream.WriteLine(obj.ToString());
         }
     }

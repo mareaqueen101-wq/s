@@ -9,8 +9,8 @@ namespace RSBot.FileSystem.PackFile;
 internal class PackReader
 {
     private Blowfish? _blowfish;
-    private BsReader _reader;
-    private PackResolver _resolver;
+    private BsReader? _reader;
+    private PackResolver? _resolver;
 
     public PackArchive Read(
         Stream fileStream,
@@ -36,6 +36,8 @@ internal class PackReader
             //Check if the security checksum equals the generated checksum
             if (
                 tempChecksum == null
+                || tempChecksum.Length < 3
+                || header.EncryptionChecksum.Length < 3
                 || tempChecksum[0] != header.EncryptionChecksum[0]
                 || tempChecksum[1] != header.EncryptionChecksum[1]
                 || tempChecksum[2] != header.EncryptionChecksum[2]
@@ -67,6 +69,12 @@ internal class PackReader
 
     private PackBlock ReadBlockAt(long position)
     {
+        if (_reader == null)
+            throw new InvalidOperationException("Pack reader has not been initialized.");
+
+        if (position < 0 || position >= _reader.BaseStream.Length)
+            throw new IOException($"Invalid pack block position: {position}.");
+
         _reader.BaseStream.Position = position;
 
         var block = new PackBlock { Position = position, Entries = ReadEntries(_reader) };
@@ -77,13 +85,19 @@ internal class PackReader
     public IEnumerable<PackBlock> ReadBlocksAt(long position)
     {
         var result = new List<PackBlock>(16);
+        var visited = new HashSet<long>();
+        var nextPosition = position;
 
-        var block = ReadBlockAt(position);
-        result.Add(block);
+        while (nextPosition > 0)
+        {
+            if (!visited.Add(nextPosition))
+                throw new IOException($"Cyclic pack block chain detected at offset {nextPosition}.");
 
-        //Read next block
-        if (block.Entries[19].NextBlock > 0)
-            result.AddRange(ReadBlocksAt(block.Entries[19].NextBlock));
+            var block = ReadBlockAt(nextPosition);
+            result.Add(block);
+
+            nextPosition = block.Entries[19].NextBlock;
+        }
 
         return result;
     }
@@ -91,9 +105,15 @@ internal class PackReader
     private PackEntry[] ReadEntries(BinaryReader reader)
     {
         var result = new PackEntry[20];
+        var expectedLength = 128 * result.Length;
 
-        var buffer = reader.ReadBytes(128 * result.Length);
+        var buffer = reader.ReadBytes(expectedLength);
+        if (buffer.Length != expectedLength)
+            throw new IOException("Unexpected end of pack file while reading directory entries.");
+
         var entryBuffer = _blowfish != null ? _blowfish.Decode(buffer) : buffer;
+        if (entryBuffer == null || entryBuffer.Length != expectedLength)
+            throw new IOException("Failed to decode pack directory entries.");
 
         using var entryReader = new BsReader(new MemoryStream(entryBuffer));
         //Read entries

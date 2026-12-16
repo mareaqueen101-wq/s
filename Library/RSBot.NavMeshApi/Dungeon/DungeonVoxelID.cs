@@ -75,7 +75,7 @@ public struct DungeonVoxelID : IEquatable<DungeonVoxelID>
 
     public override int GetHashCode() => this.Value.GetHashCode();
 
-    public override bool Equals(object obj)
+    public override bool Equals(object? obj)
     {
         if (obj is DungeonVoxelID voxelID)
             return this.Equals(voxelID);

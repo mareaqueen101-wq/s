@@ -29,7 +29,7 @@ internal class Accounts
     ///     Get the data file path
     /// </summary>
     private static string _filePath =>
-        Path.Combine(Kernel.BasePath, "User", ProfileManager.SelectedProfile, "autologin.data");
+        Path.Combine(ProfileManager.GetProfileDirectory(ProfileManager.SelectedProfile), "autologin.data");
 
     /// <summary>
     ///     Check the saving directory
@@ -38,8 +38,8 @@ internal class Accounts
     private static void EnsureDirectoryExists()
     {
         var directory = Path.GetDirectoryName(_filePath);
-
-        Directory.CreateDirectory(directory);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
     }
 
     /// <summary>
@@ -63,6 +63,11 @@ internal class Accounts
             //Decode credentials
             var blowfish = new Blowfish();
             buffer = blowfish.Decode(buffer);
+            if (buffer == null)
+            {
+                Log.Error($"[Accounts] Saved account data is corrupted or invalid length: '{_filePath}'.");
+                return;
+            }
 
             var serialized = Encoding.UTF8.GetString(buffer).Trim('\0');
 
@@ -85,6 +90,7 @@ internal class Accounts
         if (SavedAccounts == null)
             return;
 
+        string tempPath = null;
         try
         {
             //Encode user credentials
@@ -93,12 +99,33 @@ internal class Accounts
             //Maybe add some password protection and use blowfish.initialize(password)
             var blowfish = new Blowfish();
             buffer = blowfish.Encode(buffer);
+            if (buffer == null)
+                return;
 
-            File.WriteAllBytes(_filePath, buffer);
+            tempPath = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(buffer, 0, buffer.Length);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, _filePath, overwrite: true);
+            tempPath = null;
         }
-        catch
+        catch (Exception ex)
         {
-            Log.NotifyLang("FileNotFound", _filePath);
+            Log.Error($"[Accounts] Failed to save accounts to '{_filePath}': {ex.Message}");
+        }
+        finally
+        {
+            if (tempPath != null && File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch { }
+            }
         }
     }
 }

@@ -51,7 +51,7 @@ HANDLE WINAPI User_CreateMutexA(LPSECURITY_ATTRIBUTES lpMutexAttributes, BOOL bI
 	if (lpName && strcmp(lpName, "Silkroad Client") == 0)
 	{
 		char newName[128] = { 0 };
-		_snprintf_s(newName, sizeof(newName), sizeof(newName) / sizeof(newName[0]) - 1, "Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
+		_snprintf_s(newName, _countof(newName), _TRUNCATE, "Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
 		return Real_CreateMutexA(lpMutexAttributes, bInitialOwner, newName);
 	}
 	return Real_CreateMutexA(lpMutexAttributes, bInitialOwner, lpName);
@@ -77,7 +77,7 @@ HANDLE WINAPI User_CreateSemaphoreA(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes,
 	if (lpName && strcmp(lpName, "Global\\Silkroad Client") == 0)
 	{
 		char newName[128] = { 0 };
-		_snprintf_s(newName, sizeof(newName), sizeof(newName) / sizeof(newName[0]) - 1, "Global\\Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
+		_snprintf_s(newName, _countof(newName), _TRUNCATE, "Global\\Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
 		return Real_CreateSemaphoreA(lpSemaphoreAttributes, lInitialCount, lMaximumCount, newName);
 	}
 
@@ -91,7 +91,7 @@ HANDLE WINAPI User_CreateSemaphoreW(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes,
 	{
 		wchar_t newName[128] = { 0 };
 
-		_snwprintf_s(newName, sizeof(newName), sizeof(newName) / sizeof(newName[0]) - 1, L"Global\\Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
+		_snwprintf_s(newName, _countof(newName), _TRUNCATE, L"Global\\Silkroad Client_%lld", 0xFFFFFFFF & __rdtsc());
 		return Real_CreateSemaphoreW(lpSemaphoreAttributes, lInitialCount, lMaximumCount, newName);
 	}
 
@@ -99,7 +99,7 @@ HANDLE WINAPI User_CreateSemaphoreW(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes,
 	{
 		wchar_t newName[128] = { 0 };
 
-		_snwprintf_s(newName, sizeof(newName), sizeof(newName) / sizeof(newName[0]) - 1, L"Global\\Silkroad Client TR_%lld", 0xFFFFFFFF & __rdtsc());
+		_snwprintf_s(newName, _countof(newName), _TRUNCATE, L"Global\\Silkroad Client TR_%lld", 0xFFFFFFFF & __rdtsc());
 		return Real_CreateSemaphoreW(lpSemaphoreAttributes, lInitialCount, lMaximumCount, newName);
 	}
 
@@ -132,6 +132,9 @@ DWORD WINAPI User_GetAdaptersInfo(PIP_ADAPTER_INFO pAdapterInfo, PULONG pOutBufL
 extern "C" int (WINAPI* Real_connect)(SOCKET, const struct sockaddr*, int) = connect;
 int WINAPI Detour_connect(SOCKET s, const struct sockaddr* name, int len)
 {
+	if (!name || len < static_cast<int>(sizeof(sockaddr_in)) || name->sa_family != AF_INET)
+		return Real_connect(s, name, len);
+
 	auto* editing = reinterpret_cast<sockaddr_in*>(const_cast<sockaddr*>(name));
 
 	printf("[Detour_connect] ip: %s, port: %d \n", inet_ntoa(editing->sin_addr), htons(editing->sin_port));
@@ -139,17 +142,18 @@ int WINAPI Detour_connect(SOCKET s, const struct sockaddr* name, int len)
 	for (auto& gatewayAddress : g_RealGatewayAddresses)
 	{
 		struct hostent* remoteHost = gethostbyname(gatewayAddress.c_str());
-		if (remoteHost == NULL || remoteHost->h_addr_list[0] == NULL) continue;
+		if (remoteHost == NULL || remoteHost->h_addr_list == NULL || remoteHost->h_addr_list[0] == NULL)
+			continue;
 
 		struct in_addr maddr = { 0 };
-		maddr.s_addr = *(u_long*)gethostbyname(gatewayAddress.c_str())->h_addr_list[0];
-		if (strcmp(inet_ntoa(editing->sin_addr), inet_ntoa(maddr)) == 0 && htons(editing->sin_port) == g_RealGatewayPort)
+		maddr.s_addr = *reinterpret_cast<u_long*>(remoteHost->h_addr_list[0]);
+		if (editing->sin_addr.s_addr == maddr.s_addr && ntohs(editing->sin_port) == g_RealGatewayPort)
 		{
-
 			editing->sin_addr.S_un.S_addr = inet_addr(g_RedirectIP.c_str());
 			editing->sin_port = htons(g_RedirectPort);
 
 			printf("[connect] redirected gateway %s\n", g_RedirectIP.c_str());
+			break;
 		}
 	}
 
@@ -192,39 +196,69 @@ void Uninstall()
 	DetourDetach(&(PVOID&)Real_bind, User_bind);
 	DetourDetach(&(PVOID&)Real_GetAdaptersInfo, User_GetAdaptersInfo);
 	DetourDetach(&(PVOID&)Real_CreateSemaphoreA, User_CreateSemaphoreA);
+	DetourDetach(&(PVOID&)Real_CreateSemaphoreW, User_CreateSemaphoreW);
+	DetourDetach(&(PVOID&)Real_connect, Detour_connect);
 
 	DetourTransactionCommit();
 }
 
 void LoadConfig()
 {
+	constexpr DWORD MaxGatewayAddresses = 256;
 	char* tempFolder = NULL;
 	_dupenv_s(&tempFolder, NULL, "TMP");
 	if (!tempFolder) return;
 
 	stringstream payloadPath;
 	payloadPath << tempFolder << "\\OasisBot_" << GetCurrentProcessId() << ".tmp";
+	free(tempFolder);
 
 	for (int i = 0; i < 30; i++) {
 		ifstream stream(payloadPath.str(), ifstream::binary);
 		if (stream.is_open()) {
-			g_Activated = true;
-			PayloadRead(stream, g_IsDebug);
-			PayloadReadString(stream, g_RedirectIP);
-			PayloadRead(stream, g_RedirectPort);
-
+			BYTE isDebug = 0;
+			string redirectIp;
+			WORD redirectPort = 0;
 			DWORD nRealGatewayAddressCount = 0;
-			PayloadRead(stream, nRealGatewayAddressCount);
-			for (size_t j = 0; j < nRealGatewayAddressCount; j++)
+			vector<string> gatewayAddresses;
+			WORD realGatewayPort = 0;
+
+			bool valid = PayloadRead(stream, isDebug)
+				&& PayloadReadString(stream, redirectIp)
+				&& PayloadRead(stream, redirectPort)
+				&& PayloadRead(stream, nRealGatewayAddressCount)
+				&& nRealGatewayAddressCount <= MaxGatewayAddresses;
+
+			if (valid)
 			{
-				string address;
-				PayloadReadString(stream, address);
-				g_RealGatewayAddresses.push_back(address);
+				gatewayAddresses.reserve(nRealGatewayAddressCount);
+				for (DWORD j = 0; j < nRealGatewayAddressCount; j++)
+				{
+					string address;
+					if (!PayloadReadString(stream, address))
+					{
+						valid = false;
+						break;
+					}
+					gatewayAddresses.push_back(address);
+				}
 			}
-			PayloadRead(stream, g_RealGatewayPort);
+
+			if (valid)
+				valid = PayloadRead(stream, realGatewayPort);
 
 			stream.close();
 			DeleteFileA(payloadPath.str().c_str());
+
+			if (valid)
+			{
+				g_IsDebug = isDebug;
+				g_RedirectIP = redirectIp;
+				g_RedirectPort = redirectPort;
+				g_RealGatewayAddresses = std::move(gatewayAddresses);
+				g_RealGatewayPort = realGatewayPort;
+				g_Activated = true;
+			}
 			return;
 		}
 		Sleep(100);

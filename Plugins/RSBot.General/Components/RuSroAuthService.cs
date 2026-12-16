@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -830,13 +831,22 @@ internal static class RuSroAuthService
 
     private static async Task<string> SendGetGameAccountRequest(ClientWebSocket clientWebSocket, string sub)
     {
-        string payload = string.Format(
-            "{{\"jsonrpc\":\"2.0\",\"method\":\"getGameAccount\",\"params\":{{\"masterId\":\"{0}\",\"toPartnerId\":\"silk-ru\",\"lang\":\"ru\"}},\"id\":\"{1}\"}}",
-            sub,
-            Guid.NewGuid().ToString()
+        string payload = System.Text.Json.JsonSerializer.Serialize(
+            new
+            {
+                jsonrpc = "2.0",
+                method = "getGameAccount",
+                @params = new
+                {
+                    masterId = sub,
+                    toPartnerId = "silk-ru",
+                    lang = "ru",
+                },
+                id = Guid.NewGuid().ToString(),
+            }
         );
 
-        Log.Debug($"Sending payload: {payload}");
+        Log.Debug("Sending getGameAccount request.");
         await SendMessage(clientWebSocket, payload);
 
         int attempts = 0;
@@ -845,7 +855,7 @@ internal static class RuSroAuthService
         {
             attempts++;
             string response = await ReceiveMessage(clientWebSocket);
-            Log.Debug($"Received: {response}");
+            Log.Debug("Received getGameAccount response.");
 
             using (JsonDocument document = JsonDocument.Parse(response))
             {
@@ -895,7 +905,7 @@ internal static class RuSroAuthService
 
                 if (!document.RootElement.TryGetProperty("result", out JsonElement resultElement))
                 {
-                    Log.Error($"Response does not contain 'result': {response}");
+                    Log.Error("4game getGameAccount response does not contain 'result'.");
                     throw new Exception("Unexpected response format: 'result' key is missing");
                 }
 
@@ -912,8 +922,23 @@ internal static class RuSroAuthService
         string sub
     )
     {
-        string payload =
-            $"{{\"jsonrpc\":\"2.0\",\"method\":\"createGameTokenCode\",\"params\":{{\"accessToken\":\"{accessToken}\",\"ignoreLicenseAcceptance\":false,\"login\":\"{login}\",\"masterId\":\"{sub}\",\"toPartnerId\":\"silk-ru\",\"lang\":\"ru\"}},\"id\":\"{Guid.NewGuid()}\"}}";
+        string payload = System.Text.Json.JsonSerializer.Serialize(
+            new
+            {
+                jsonrpc = "2.0",
+                method = "createGameTokenCode",
+                @params = new
+                {
+                    accessToken,
+                    ignoreLicenseAcceptance = false,
+                    login,
+                    masterId = sub,
+                    toPartnerId = "silk-ru",
+                    lang = "ru",
+                },
+                id = Guid.NewGuid().ToString(),
+            }
+        );
 
         Log.Debug("Sending createGameTokenCode request.");
         await SendMessage(clientWebSocket, payload);
@@ -924,7 +949,7 @@ internal static class RuSroAuthService
         {
             attempts++;
             string response = await ReceiveMessage(clientWebSocket);
-            Log.Debug($"Received response: {response}");
+            Log.Debug("Received createGameTokenCode response.");
 
             using (JsonDocument document = JsonDocument.Parse(response))
             {
@@ -983,14 +1008,27 @@ internal static class RuSroAuthService
                     var errorData = error.GetProperty("data");
                     int licenseAgreementId = errorData.GetProperty("licenseAgreementId").GetInt32();
 
-                    string acceptLicensePayload =
-                        $"{{\"jsonrpc\":\"2.0\",\"method\":\"acceptLicense\",\"params\":{{\"userId\":{sub},\"licenseAgreementId\":{licenseAgreementId},\"lang\":\"ru\"}},\"id\":\"{Guid.NewGuid()}\"}}";
+                    object userIdValue = long.TryParse(sub, out var numericUserId) ? numericUserId : sub;
+                    string acceptLicensePayload = System.Text.Json.JsonSerializer.Serialize(
+                        new
+                        {
+                            jsonrpc = "2.0",
+                            method = "acceptLicense",
+                            @params = new
+                            {
+                                userId = userIdValue,
+                                licenseAgreementId,
+                                lang = "ru",
+                            },
+                            id = Guid.NewGuid().ToString(),
+                        }
+                    );
 
-                    Log.Debug($"Sending acceptLicense payload: {acceptLicensePayload}");
+                    Log.Debug("Sending acceptLicense request.");
                     await SendMessage(clientWebSocket, acceptLicensePayload);
 
                     string acceptResponse = await ReceiveMessage(clientWebSocket);
-                    Log.Debug($"Received acceptLicense response: {acceptResponse}");
+                    Log.Debug("Received acceptLicense response.");
 
                     using (JsonDocument acceptDocument = JsonDocument.Parse(acceptResponse))
                     {
@@ -1013,7 +1051,7 @@ internal static class RuSroAuthService
 
                 if (!document.RootElement.TryGetProperty("result", out JsonElement resultElement))
                 {
-                    Log.Error($"Response does not contain 'result': {response}");
+                    Log.Error("4game createGameTokenCode response does not contain 'result'.");
                     throw new Exception("Unexpected response format: 'result' key is missing");
                 }
 
@@ -1038,16 +1076,28 @@ internal static class RuSroAuthService
 
     private static async Task<string> ReceiveMessage(ClientWebSocket clientWebSocket)
     {
+        const int maxMessageBytes = 1024 * 1024;
         var buffer = new byte[4096];
-        var responseSegment = new ArraySegment<byte>(buffer);
-        var result = await clientWebSocket.ReceiveAsync(responseSegment, CancellationToken.None);
-        return Encoding.UTF8.GetString(buffer, 0, result.Count);
+        using var messageStream = new MemoryStream();
+
+        while (true)
+        {
+            var result = await clientWebSocket.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+            if (result.MessageType == WebSocketMessageType.Close)
+                throw new WebSocketException("WebSocket closed before message completed.");
+
+            if (messageStream.Length + result.Count > maxMessageBytes)
+                throw new InvalidDataException("WebSocket message exceeded maximum allowed size.");
+
+            messageStream.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage)
+                return Encoding.UTF8.GetString(messageStream.ToArray());
+        }
     }
 
     private static void SaveCredentials(string login, string password)
     {
-        Log.Debug($"Extracted login: {login}");
-        Log.Debug($"Extracted password: {password}");
+        Log.Debug("Extracted RuSro game credentials.");
 
         GlobalConfig.Profile.RuSro.Login = login;
         GlobalConfig.Profile.RuSro.Password = password;

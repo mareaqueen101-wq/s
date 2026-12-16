@@ -20,6 +20,8 @@ public partial class ConfigDialog : UIWindowBase
         LanguageManager.Translate(this, Kernel.Language);
 
         var proxy = GlobalConfig.Profile.Bot.Proxy;
+        if (proxy == null)
+            return;
 
         try
         {
@@ -35,7 +37,10 @@ public partial class ConfigDialog : UIWindowBase
 
             comboBoxProxyVersion.SelectedIndex = proxy.Version == 4 ? 0 : 1;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn($"[ConfigDialog] Failed to populate proxy fields: {ex.Message}");
+        }
     }
 
     private void ConfigDialog_FormClosing(object sender, FormClosingEventArgs e)
@@ -52,16 +57,15 @@ public partial class ConfigDialog : UIWindowBase
             return;
         }
 
-        if (textBoxPort.Text == "0")
+        if (!int.TryParse(textBoxPort.Text.Trim(), out var port) || port is < 1 or > 65535)
         {
             DialogResult = DialogResult.Retry;
             return;
         }
 
-        StringBuilder builder = new();
         GlobalConfig.Profile.Bot.Proxy.IsActive = checkBoxOnOf.Checked;
-        GlobalConfig.Profile.Bot.Proxy.Ip = textBoxProxyIp.Text;
-        GlobalConfig.Profile.Bot.Proxy.Port = int.Parse(textBoxPort.Text);
+        GlobalConfig.Profile.Bot.Proxy.Ip = textBoxProxyIp.Text.Trim();
+        GlobalConfig.Profile.Bot.Proxy.Port = port;
         GlobalConfig.Profile.Bot.Proxy.Username = textBoxId.Text;
         GlobalConfig.Profile.Bot.Proxy.Password = textBoxPw.Text;
         GlobalConfig.Profile.Bot.Proxy.Version = (byte)(comboBoxProxyVersion.SelectedIndex == 0 ? 4 : 5);

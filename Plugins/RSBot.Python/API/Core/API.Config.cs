@@ -30,9 +30,12 @@ namespace RSBot.Python.API.Core
         {
             var player = Game.Player;
             var logDirectory = get_log_dir();
-            return player == null
-                ? logDirectory
-                : Path.Combine(logDirectory, $"{ProfileManager.SelectedProfile}-{player.Name}");
+            if (player == null)
+                return logDirectory;
+
+            var safeProfile = ProfileManager.SanitizeFileSegment(ProfileManager.SelectedProfile);
+            var safePlayerName = ProfileManager.SanitizeFileSegment(player.Name);
+            return Path.Combine(logDirectory, $"{safeProfile}-{safePlayerName}");
         }
 
         public string get_python_dir() => PythonPaths.PythonRoot;

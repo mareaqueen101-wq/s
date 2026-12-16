@@ -53,13 +53,16 @@ public partial class Main : DoubleBufferedControl
         if (!checkEnabled.Checked)
             return;
 
+        var safeProfile = RSBot.Core.Components.ProfileManager.SanitizeFileSegment(
+            RSBot.Core.Components.ProfileManager.SelectedProfile
+        );
         var logFile = Path.Combine(
             Kernel.BasePath,
             "User",
             "Logs",
             Game.Player == null
                 ? "Environment"
-                : $"{RSBot.Core.Components.ProfileManager.SelectedProfile}-{Game.Player.Name}",
+                : $"{safeProfile}-{RSBot.Core.Components.ProfileManager.SanitizeFileSegment(Game.Player.Name)}",
             $"{DateTime.Now:dd-MM-yyyy}.txt"
         );
 

@@ -20,9 +20,11 @@ public class PackFileReader : IFileReader
     /// <inheritdoc />
     public byte[] ReadAllBytes()
     {
-        var buffer = new byte[_stream.Length];
+        if (_stream.CanSeek)
+            _stream.Seek(0, SeekOrigin.Begin);
 
-        _stream.Read(buffer, 0, buffer.Length);
+        var buffer = new byte[_stream.Length];
+        _stream.ReadExactly(buffer);
 
         return buffer;
     }
@@ -30,12 +32,15 @@ public class PackFileReader : IFileReader
     /// <inheritdoc />
     public byte[] Read(int offset, int length)
     {
-        if (offset + length > _stream.Length)
-            throw new IOException("Can not read beyond the stream.");
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+
+        if ((long)offset + length > _stream.Length)
+            throw new IOException("Cannot read beyond the stream.");
 
         var buffer = new byte[length];
-
-        _stream.Read(buffer, offset, length);
+        _stream.Seek(offset, SeekOrigin.Begin);
+        _stream.ReadExactly(buffer);
 
         return buffer;
     }
@@ -43,7 +48,10 @@ public class PackFileReader : IFileReader
     /// <inheritdoc />
     public string ReadAllText()
     {
-        using var reader = new StreamReader(_stream);
+        if (_stream.CanSeek)
+            _stream.Seek(0, SeekOrigin.Begin);
+
+        using var reader = new StreamReader(_stream, leaveOpen: true);
 
         return reader.ReadToEnd();
     }

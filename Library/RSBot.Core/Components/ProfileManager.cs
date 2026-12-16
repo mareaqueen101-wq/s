@@ -33,10 +33,18 @@ public class ProfileManager
         if (!hasExistingConfig)
             MigrateOldProfiles();
 
-        _profiles = new ObservableCollection<string>(_config.Data.Profiles ?? ["Default"]);
+        var loadedProfiles = (_config.Data.Profiles ?? ["Default"])
+            .Where(IsValidProfileName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        if (!_profiles.Contains("Default"))
+        _profiles = new ObservableCollection<string>(loadedProfiles);
+
+        if (!_profiles.Any(p => p.Equals("Default", StringComparison.OrdinalIgnoreCase)))
             _profiles.Insert(0, "Default");
+
+        if (!IsValidProfileName(_config.Data.SelectedProfile) || !ProfileExists(_config.Data.SelectedProfile))
+            _config.Data.SelectedProfile = "Default";
 
         _profiles.CollectionChanged += Profiles_CollectionChanged;
     }
@@ -64,7 +72,8 @@ public class ProfileManager
     /// <summary>
     ///     The selected profile
     /// </summary>
-    public static string SelectedProfile => _config.Data.SelectedProfile ?? "Default";
+    public static string SelectedProfile =>
+        IsValidProfileName(_config.Data.SelectedProfile) ? _config.Data.SelectedProfile : "Default";
 
     /// <summary>
     ///     Show the profile dialog <c>true</c>; otherwise <c>false</c>
@@ -163,7 +172,17 @@ public class ProfileManager
     /// <returns>Is removed <c>true</c>; otherwise <c>false</c></returns>
     public static bool Remove(string profile)
     {
-        return _profiles.Remove(profile);
+        if (string.IsNullOrWhiteSpace(profile) || profile.Equals("Default", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var removed = _profiles.Remove(profile);
+        if (removed && string.Equals(_config.Data.SelectedProfile, profile, StringComparison.OrdinalIgnoreCase))
+        {
+            _config.Data.SelectedProfile = "Default";
+            _config.Save();
+        }
+
+        return removed;
     }
 
     /// <summary>
