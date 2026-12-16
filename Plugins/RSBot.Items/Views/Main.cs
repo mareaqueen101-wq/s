@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -38,6 +38,70 @@ public partial class Main : DoubleBufferedControl
 
         listShoppingList.SmallImageList = ListViewExtensions.StaticItemsImageList;
         listAvailableProducts.SmallImageList = ListViewExtensions.StaticItemsImageList;
+
+        tabPage1.Resize += (_, _) => LayoutPickupSettings();
+        Load += (_, _) => LayoutPickupSettings();
+        HandleCreated += (_, _) => LayoutPickupSettings();
+        DpiChangedAfterParent += (_, _) => LayoutPickupSettings();
+        LayoutPickupSettings();
+    }
+
+    private void LayoutPickupSettings()
+    {
+        if (IsDisposed || tabPage1 == null || groupBoxGeneral == null || groupBoxOptions == null)
+            return;
+
+        var outerPad = this.ScaleLogical(8);
+        var innerPad = this.ScaleLogical(16);
+        var headerTop = this.ScaleLogical(30);
+        var rowH = this.ScaleLogical(26);
+        var rowGap = this.ScaleLogical(8);
+        var bottomPad = this.ScaleLogical(14);
+        var groupGap = this.ScaleLogical(12);
+        var groupW = Math.Max(this.ScaleLogical(500), tabPage1.ClientSize.Width - outerPad * 2);
+        var groupH = headerTop + rowH * 2 + rowGap + bottomPad;
+
+        // General group: 2 balanced columns x 2 rows (removes Designer Top|Right drift and AutoSize wrapping/clipping).
+        groupBoxGeneral.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        groupBoxGeneral.Bounds = new System.Drawing.Rectangle(outerPad, outerPad, groupW, groupH);
+
+        var generalInnerW = Math.Max(this.ScaleLogical(380), groupBoxGeneral.ClientSize.Width - innerPad * 2);
+        var generalColGap = this.ScaleLogical(16);
+        var generalColW = Math.Max(this.ScaleLogical(180), (generalInnerW - generalColGap) / 2);
+        var generalCol2X = innerPad + generalColW + generalColGap;
+        var row2Y = headerTop + rowH + rowGap;
+
+        PlacePickupCheck(checkEnableAbilityPet, innerPad, headerTop, generalColW, rowH);
+        PlacePickupCheck(checkDontPickupInBerzerk, innerPad, row2Y, generalColW, rowH);
+        PlacePickupCheck(cbJustpickmyitems, generalCol2X, headerTop, generalColW, rowH);
+        PlacePickupCheck(cbDontPickupWhileBotting, generalCol2X, row2Y, generalColW, rowH);
+
+        // Options group: 3 balanced columns x 2 rows directly beneath General.
+        groupBoxOptions.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        groupBoxOptions.Bounds = new System.Drawing.Rectangle(outerPad, groupBoxGeneral.Bottom + groupGap, groupW, groupH);
+
+        var optionsInnerW = Math.Max(this.ScaleLogical(380), groupBoxOptions.ClientSize.Width - innerPad * 2);
+        var optionsColGap = this.ScaleLogical(12);
+        var optionsColW = Math.Max(this.ScaleLogical(120), (optionsInnerW - optionsColGap * 2) / 3);
+        var optionsCol2X = innerPad + optionsColW + optionsColGap;
+        var optionsCol3X = optionsCol2X + optionsColW + optionsColGap;
+
+        PlacePickupCheck(checkPickupGold, innerPad, headerTop, optionsColW, rowH);
+        PlacePickupCheck(checkPickupRare, innerPad, row2Y, optionsColW, rowH);
+        PlacePickupCheck(checkPickupBlue, optionsCol2X, headerTop, optionsColW, rowH);
+        PlacePickupCheck(checkAllEquips, optionsCol2X, row2Y, optionsColW, rowH);
+        PlacePickupCheck(checkQuestItems, optionsCol3X, headerTop, optionsColW, rowH);
+        PlacePickupCheck(checkEverything, optionsCol3X, row2Y, optionsColW, rowH);
+    }
+
+    private static void PlacePickupCheck(CheckBox checkBox, int x, int y, int width, int height)
+    {
+        if (checkBox == null)
+            return;
+
+        checkBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        checkBox.AutoSize = false;
+        checkBox.Bounds = new System.Drawing.Rectangle(x, y, width, height);
     }
 
     /// <summary>
