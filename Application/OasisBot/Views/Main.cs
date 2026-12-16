@@ -560,11 +560,7 @@ public partial class Main : UIWindow
                 Log.Notify("Summary Overlay enabled — waiting for a game client window launched by OasisBot.");
         };
 
-        var menuOverlaySettings = new ToolStripMenuItem
-        {
-            Name = "menuOverlaySettings",
-            Text = "Overlay Settings...",
-        };
+        var menuOverlaySettings = new ToolStripMenuItem { Name = "menuOverlaySettings", Text = "Overlay Settings..." };
         menuOverlaySettings.Click += (_, _) => networkConfigToolStripMenuItem_Click(this, EventArgs.Empty);
 
         var sidebarIndex = viewToolStripMenuItem.DropDownItems.IndexOf(menuSidebar);

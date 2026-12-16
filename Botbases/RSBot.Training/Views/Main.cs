@@ -686,10 +686,7 @@ public partial class Main : DoubleBufferedControl
             BackColor = System.Drawing.Color.Transparent,
         };
 
-        _txtMasterName = new SDUI.Controls.TextBox
-        {
-            Name = "txtAssistantMaster",
-        };
+        _txtMasterName = new SDUI.Controls.TextBox { Name = "txtAssistantMaster" };
         _txtMasterName.Leave += (_, _) =>
         {
             if (_settingsLoaded)
