@@ -274,11 +274,7 @@ internal sealed class DynamicNavigator
         return (now - _lastProgressUtc) >= TimeSpan.FromSeconds(StuckTimeoutSeconds);
     }
 
-    private NavigationStepResult ExecuteTeleportWaypoint(
-        Position playerPos,
-        NavigationWaypoint waypoint,
-        double maxStep
-    )
+    private NavigationStepResult ExecuteTeleportWaypoint(Position playerPos, NavigationWaypoint waypoint, double maxStep)
     {
         if (_waitingForTeleportResult)
         {
@@ -303,7 +299,10 @@ internal sealed class DynamicNavigator
             Log.Debug($"[DynamicNav] Teleport via '{waypoint.TeleportNpc}' did not move player; retrying.");
         }
 
-        var hasNpc = SpawnManager.TryGetEntity<SpawnedBionic>(p => p.Record.CodeName == waypoint.TeleportNpc, out var npc);
+        var hasNpc = SpawnManager.TryGetEntity<SpawnedBionic>(
+            p => p.Record.CodeName == waypoint.TeleportNpc,
+            out var npc
+        );
         if (!hasNpc)
         {
             if (

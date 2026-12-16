@@ -657,11 +657,13 @@ public sealed class SummaryOverlayForm : Form
             }
 
             var expCap = Game.ReferenceManager?.GetRefLevel(player.Level)?.Exp_C ?? 0;
+            var currentExp = player.Experience > 0 ? (ulong)player.Experience : 0UL;
+            var safeExpCap = expCap > 0 ? (ulong)expCap : 0UL;
             var rates = _rateTracker.Sample(
                 player.Name,
                 player.Level,
-                player.Experience,
-                expCap,
+                currentExp,
+                safeExpCap,
                 player.Gold,
                 DateTime.UtcNow
             );
