@@ -12,6 +12,7 @@ public class AssistantBotConfigTests
         var config = new TrainingConfig();
 
         Assert.False(config.AssistantModeEnabled);
+        Assert.True(config.AssistantCombatEnabled);
         Assert.Equal(7, config.FollowDistance);
         Assert.Equal(15, config.CombatRadius);
         Assert.NotNull(config.SelectedBuffs);
@@ -24,6 +25,7 @@ public class AssistantBotConfigTests
         var original = new TrainingConfig
         {
             AssistantModeEnabled = true,
+            AssistantCombatEnabled = false,
             FollowDistance = 6,
             CombatRadius = 12,
             SelectedBuffs = ["SKILL_CH_COLD_GANGGI_A_01", "12345"],
@@ -34,6 +36,7 @@ public class AssistantBotConfigTests
 
         Assert.NotNull(restored);
         Assert.True(restored.AssistantModeEnabled);
+        Assert.False(restored.AssistantCombatEnabled);
         Assert.Equal(6, restored.FollowDistance);
         Assert.Equal(12, restored.CombatRadius);
         Assert.Equal(original.SelectedBuffs, restored.SelectedBuffs);
@@ -48,6 +51,7 @@ public class AssistantBotConfigTests
 
         Assert.NotNull(restored);
         Assert.False(restored.AssistantModeEnabled);
+        Assert.True(restored.AssistantCombatEnabled);
         Assert.Equal(7, restored.FollowDistance);
         Assert.Equal(15, restored.CombatRadius);
         Assert.NotNull(restored.SelectedBuffs);

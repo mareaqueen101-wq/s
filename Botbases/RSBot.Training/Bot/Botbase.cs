@@ -91,7 +91,8 @@ internal class Botbase
         {
             Bundles.Protection.Invoke();
             Bundles.Resurrect.Invoke();
-            Bundles.Loot.Invoke();
+            Bundles.Buff.Invoke();
+            Bundles.PartyBuff.Invoke();
             Assistant.Tick();
             return;
         }

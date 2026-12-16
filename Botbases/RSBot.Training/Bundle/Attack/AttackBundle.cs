@@ -1,4 +1,4 @@
-﻿using RSBot.Core;
+using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects;
 
@@ -15,6 +15,15 @@ internal class AttackBundle : IBundle
     ///     Invokes this instance.
     /// </summary>
     public void Invoke()
+    {
+        var area = Container.Bot.Area;
+        Invoke(area.Position, area.Radius);
+    }
+
+    /// <summary>
+    ///     Invokes attack logic using the Skills tab and Advanced options bounded to the given area.
+    /// </summary>
+    public void Invoke(Position areaCenter, int areaRadius)
     {
         if (Game.SelectedEntity == null || !Game.Player.CanAttack)
             return;
@@ -33,7 +42,9 @@ internal class AttackBundle : IBundle
         }
 
         bool dontFollowMobs = PlayerConfig.Profile.Training.DontFollowMobs;
-        if (dontFollowMobs && !Container.Bot.Area.IsInSight(Game.SelectedEntity))
+        var outOfArea =
+            areaCenter.Region.Id != 0 && Game.SelectedEntity.Movement.Source.DistanceTo(areaCenter) > areaRadius;
+        if (dontFollowMobs && outOfArea)
         {
             Log.Debug("Deselecting entity because it moved far away from training area!");
 
@@ -43,11 +54,11 @@ internal class AttackBundle : IBundle
             Game.SelectedEntity?.TryDeselect();
             Game.SelectedEntity = null;
 
-            double distance = Game.Player.Position.DistanceTo(Container.Bot.Area.Position);
-            bool hasCollision = Game.Player.Position.HasCollisionBetween(Container.Bot.Area.Position);
+            double distance = Game.Player.Position.DistanceTo(areaCenter);
+            bool hasCollision = Game.Player.Position.HasCollisionBetween(areaCenter);
 
-            if (distance > Container.Bot.Area.Radius && !hasCollision)
-                Game.Player.MoveTo(Container.Bot.Area.Position, false);
+            if (distance > areaRadius && !hasCollision)
+                Game.Player.MoveTo(areaCenter, false);
 
             return;
         }

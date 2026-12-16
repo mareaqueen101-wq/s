@@ -25,14 +25,13 @@ public partial class Main : DoubleBufferedControl
     private SDUI.Controls.Button _btnRefetchNavLink;
     private SDUI.Controls.GroupBox _groupBoxAssistant;
     private CheckBox _chkAssistantMode;
+    private CheckBox _chkAssistantCombat;
     private System.Windows.Forms.Label _lblFollow;
     private NumericUpDown _numFollowDistance;
     private System.Windows.Forms.Label _lblCombat;
     private NumericUpDown _numCombatRadius;
     private System.Windows.Forms.Label _lblMaster;
     private SDUI.Controls.TextBox _txtMasterName;
-    private SDUI.Controls.Button _btnSelectBuffs;
-    private System.Windows.Forms.Label _lblBuffSummary;
     private System.Windows.Forms.Label _lblAssistantState;
 
     #endregion Fields
@@ -144,10 +143,11 @@ public partial class Main : DoubleBufferedControl
         if (_chkAssistantMode != null)
         {
             _chkAssistantMode.Checked = training.AssistantModeEnabled;
+            _chkAssistantCombat.Checked = training.AssistantCombatEnabled;
             _numFollowDistance.Value = Math.Clamp(training.FollowDistance, 1, 30);
             _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
+            _numCombatRadius.Enabled = training.AssistantCombatEnabled;
             _txtMasterName.Text = PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty;
-            UpdateAssistantBuffSummary();
             var assistant = Training.Container.Bot?.Assistant;
             UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
         }
@@ -230,8 +230,10 @@ public partial class Main : DoubleBufferedControl
         if (_chkAssistantMode != null)
         {
             PlayerConfig.Profile.Training.AssistantModeEnabled = _chkAssistantMode.Checked;
+            PlayerConfig.Profile.Training.AssistantCombatEnabled = _chkAssistantCombat.Checked;
             PlayerConfig.Profile.Training.FollowDistance = (int)_numFollowDistance.Value;
             PlayerConfig.Profile.Training.CombatRadius = (int)_numCombatRadius.Value;
+            _numCombatRadius.Enabled = _chkAssistantCombat.Checked;
             if (PlayerConfig.Profile.Party != null)
                 PlayerConfig.Profile.Party.MasterCharacterName = _txtMasterName.Text.Trim();
         }
@@ -647,6 +649,14 @@ public partial class Main : DoubleBufferedControl
         };
         _chkAssistantMode.CheckedChanged += settings_CheckedChanged;
 
+        _chkAssistantCombat = new CheckBox
+        {
+            Text = "Enable combat",
+            AutoSize = false,
+            Name = "chkAssistantCombat",
+        };
+        _chkAssistantCombat.CheckedChanged += settings_CheckedChanged;
+
         _lblFollow = new System.Windows.Forms.Label
         {
             Text = "Follow:",
@@ -693,24 +703,6 @@ public partial class Main : DoubleBufferedControl
                 ApplySettings();
         };
 
-        _btnSelectBuffs = new SDUI.Controls.Button
-        {
-            Text = "Select Buffs...",
-            Radius = 6,
-            ShadowDepth = 4F,
-            Name = "btnSelectAssistantBuffs",
-        };
-        _btnSelectBuffs.Click += (_, _) => OpenAssistantBuffSelector();
-
-        _lblBuffSummary = new System.Windows.Forms.Label
-        {
-            Text = "0 buffs selected",
-            AutoSize = false,
-            AutoEllipsis = true,
-            BackColor = System.Drawing.Color.Transparent,
-            TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
-        };
-
         _lblAssistantState = new System.Windows.Forms.Label
         {
             Text = "State: Following",
@@ -724,14 +716,13 @@ public partial class Main : DoubleBufferedControl
             new Control[]
             {
                 _chkAssistantMode,
+                _chkAssistantCombat,
                 _lblFollow,
                 _numFollowDistance,
                 _lblCombat,
                 _numCombatRadius,
                 _lblMaster,
                 _txtMasterName,
-                _btnSelectBuffs,
-                _lblBuffSummary,
                 _lblAssistantState,
             }
         );
@@ -814,32 +805,35 @@ public partial class Main : DoubleBufferedControl
         var ctrlH = this.ScaleLogical(24);
         var gap = this.ScaleLogical(4);
 
+        // Row 1: Assistant Mode | Enable combat | Follow [n] | Combat [n]
         var chkW = this.ScaleLogical(112);
+        var combatChkW = this.ScaleLogical(106);
+        var numW = this.ScaleLogical(48);
         _chkAssistantMode.Bounds = new System.Drawing.Rectangle(pad, y1, chkW, ctrlH);
         var x = pad + chkW + gap;
 
+        _chkAssistantCombat.Bounds = new System.Drawing.Rectangle(x, y1, combatChkW, ctrlH);
+        x += combatChkW + this.ScaleLogical(8);
+
         _lblFollow.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
-        x += _lblFollow.PreferredWidth + this.ScaleLogical(3);
-        var numW = this.ScaleLogical(44);
+        x += _lblFollow.PreferredWidth + this.ScaleLogical(4);
         _numFollowDistance.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
-        x += numW + gap;
+        x += numW + this.ScaleLogical(8);
 
         _lblCombat.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
-        x += _lblCombat.PreferredWidth + this.ScaleLogical(3);
+        x += _lblCombat.PreferredWidth + this.ScaleLogical(4);
         _numCombatRadius.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
-        x += numW + gap;
 
-        _lblMaster.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
-        x += _lblMaster.PreferredWidth + this.ScaleLogical(4);
-        var masterW = Math.Max(this.ScaleLogical(68), pad + innerW - x);
-        _txtMasterName.Bounds = new System.Drawing.Rectangle(x, y1, masterW, ctrlH);
-
-        var btnW = this.ScaleLogical(108);
-        _btnSelectBuffs.Bounds = new System.Drawing.Rectangle(pad, y2, btnW, this.ScaleLogical(26));
-        var stateW = this.ScaleLogical(146);
-        var summaryX = pad + btnW + this.ScaleLogical(10);
-        var summaryW = Math.Max(this.ScaleLogical(80), pad + innerW - stateW - summaryX - gap);
-        _lblBuffSummary.Bounds = new System.Drawing.Rectangle(summaryX, y2 + this.ScaleLogical(2), summaryW, ctrlH);
+        // Row 2: Master [name] | State: Following
+        _lblMaster.Location = new System.Drawing.Point(pad, y2 + this.ScaleLogical(4));
+        var masterX = pad + _lblMaster.PreferredWidth + this.ScaleLogical(6);
+        var stateW = this.ScaleLogical(150);
+        var masterW = Math.Clamp(
+            pad + innerW - stateW - masterX - this.ScaleLogical(12),
+            this.ScaleLogical(110),
+            this.ScaleLogical(220)
+        );
+        _txtMasterName.Bounds = new System.Drawing.Rectangle(masterX, y2, masterW, ctrlH);
         _lblAssistantState.Bounds = new System.Drawing.Rectangle(
             pad + innerW - stateW,
             y2 + this.ScaleLogical(2),
@@ -866,121 +860,5 @@ public partial class Main : DoubleBufferedControl
     {
         if (_lblAssistantState != null && !_lblAssistantState.IsDisposed)
             _lblAssistantState.Text = $"State: {state}";
-    }
-
-    private void UpdateAssistantBuffSummary()
-    {
-        var count = PlayerConfig.Profile.Training.SelectedBuffs?.Count ?? 0;
-        var suffix = count == 1 ? "buff" : "buffs";
-        if (_lblBuffSummary != null && !_lblBuffSummary.IsDisposed)
-            _lblBuffSummary.Text = $"{count} {suffix} selected";
-    }
-
-    private void OpenAssistantBuffSelector()
-    {
-        var knownSkills = Game.Player?.Skills?.KnownSkills;
-        if (knownSkills == null || knownSkills.Count == 0)
-        {
-            MessageBox.Show(
-                this,
-                "Log in with a character first to load available buffs.",
-                "Assistant Buffs",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information
-            );
-            return;
-        }
-
-        var selected = PlayerConfig.Profile.Training.SelectedBuffs ?? new List<string>();
-        var eligibleSkills = knownSkills.Where(IsEligibleAssistantBuff);
-        var candidateSkills = eligibleSkills.OrderBy(s => s.Record.GetRealName()).ToList();
-
-        using var dialog = new UIWindowBase
-        {
-            Text = "Assistant Bot Buffs",
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            MaximizeBox = false,
-            MinimizeBox = false,
-            ClientSize = new System.Drawing.Size(360, 400),
-        };
-
-        var list = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true };
-
-        foreach (var skill in candidateSkills)
-        {
-            var isChecked = selected.Any(id => AssistantBot.MatchesBuffIdentifier(skill, id));
-            var code = skill.Record.Basic_Code;
-            var name = skill.Record.GetRealName();
-            var entry = new BuffSelectionEntry(code, name, skill.Record.Basic_Level);
-            list.Items.Add(entry, isChecked);
-        }
-
-        var buttonPanel = new System.Windows.Forms.FlowLayoutPanel
-        {
-            Dock = DockStyle.Bottom,
-            FlowDirection = FlowDirection.RightToLeft,
-            Height = 42,
-            Padding = new Padding(8, 6, 8, 6),
-        };
-
-        var btnCancel = new SDUI.Controls.Button
-        {
-            Text = "Cancel",
-            DialogResult = DialogResult.Cancel,
-            Size = new System.Drawing.Size(90, 28),
-        };
-
-        var btnOk = new SDUI.Controls.Button
-        {
-            Text = "Save",
-            DialogResult = DialogResult.OK,
-            Size = new System.Drawing.Size(90, 28),
-        };
-
-        buttonPanel.Controls.Add(btnCancel);
-        buttonPanel.Controls.Add(btnOk);
-        dialog.Controls.Add(list);
-        dialog.Controls.Add(buttonPanel);
-        UiThemeManager.ApplyToControlTree(dialog);
-
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-            return;
-
-        var chosen = new List<string>();
-        foreach (var item in list.CheckedItems)
-        {
-            if (item is BuffSelectionEntry entry && !chosen.Contains(entry.CodeName))
-                chosen.Add(entry.CodeName);
-        }
-
-        PlayerConfig.Profile.Training.SelectedBuffs = chosen;
-        PlayerConfig.Save();
-        UpdateAssistantBuffSummary();
-    }
-
-    private static bool IsEligibleAssistantBuff(RSBot.Core.Objects.Skill.SkillInfo skill)
-    {
-        return skill != null
-            && skill.Enabled
-            && !skill.IsPassive
-            && skill.Record != null
-            && !string.IsNullOrEmpty(skill.Record.Basic_Code);
-    }
-
-    private sealed class BuffSelectionEntry
-    {
-        public BuffSelectionEntry(string codeName, string displayName, byte level)
-        {
-            CodeName = codeName;
-            DisplayName = displayName;
-            Level = level;
-        }
-
-        public string CodeName { get; }
-        public string DisplayName { get; }
-        public byte Level { get; }
-
-        public override string ToString() => $"{DisplayName} (Lv.{Level})";
     }
 }

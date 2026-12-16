@@ -3,11 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.Event;
-using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
-using RSBot.Core.Objects.Skill;
 using RSBot.Core.Objects.Spawn;
 using RSBot.Training.Bundle;
 
@@ -22,22 +19,19 @@ internal enum AssistantState
 }
 
 /// <summary>
-/// Party-following combat assistant operating mode inside RSBot.Training.
+/// Party-following operating mode inside RSBot.Training.
 /// Maintains short distance to the party master, follows across maps via
 /// NavigationManager and DynamicNavigator (with NavMesh obstacle avoidance),
-/// assists against mobs near the master, and periodically recasts
-/// user-selected buffs via SkillManager.
+/// and reuses the Training bot's Skills, Party, Items, Berserk, and Advanced setup.
 /// </summary>
 internal sealed class AssistantBot
 {
     private const double MaxMoveStepDistance = DynamicNavigator.DefaultStepDistance;
     private const double CrossMapFollowDistance = 140.0;
-    private const int AttackCadenceMs = 500;
     private const int NavigationRetryCooldownSeconds = 30;
     private const double MoveRefreshDriftThreshold = 2.0;
 
     private readonly DynamicNavigator _navigator = new();
-    private int _lastAttackTick;
     private DateTime _lastNavigationAttempt = DateTime.MinValue;
     private Position _lastMoveDestination;
     private bool _hasLastMoveDestination;
@@ -74,7 +68,8 @@ internal sealed class AssistantBot
         var config = PlayerConfig.Profile.Training;
         var followDistance = Math.Clamp(config.FollowDistance, 1, 30);
         var combatRadius = Math.Clamp(config.CombatRadius, 1, 50);
-        var leashDistance = Math.Max(followDistance, combatRadius);
+        var combatEnabled = config.AssistantCombatEnabled && !PlayerConfig.Profile.Skills.DoNotAttack;
+        var leashDistance = combatEnabled ? Math.Max(followDistance, combatRadius) : followDistance;
 
         var master = ResolveMaster();
         if (master == null)
@@ -122,7 +117,32 @@ internal sealed class AssistantBot
             return;
         }
 
-        if (ShouldReturnToMaster(distanceToMaster, followDistance, combatRadius, Game.SelectedEntity != null))
+        if (!combatEnabled)
+        {
+            if (Game.SelectedEntity != null)
+                ClearSelectedTarget();
+
+            if (distanceToMaster > followDistance)
+            {
+                SetState(AssistantState.Returning);
+                MoveToward(playerPos, masterPos, master.Name);
+            }
+            else
+            {
+                // Reuse the Items tab pickup configuration anchored on the party master instead of a saved training spot.
+                Bundles.Loot.Invoke(masterPos, followDistance);
+                if (PickupManager.RunningPlayerPickup)
+                    return;
+
+                _hasLastMoveDestination = false;
+                SetState(AssistantState.Following);
+                Log.Status($"Assistant: following {master.Name} (combat off)");
+            }
+
+            return;
+        }
+
+        if (ShouldReturnToMaster(distanceToMaster, followDistance, combatRadius, Game.SelectedEntity != null, true))
         {
             if (Game.SelectedEntity != null)
                 ClearSelectedTarget();
@@ -132,14 +152,15 @@ internal sealed class AssistantBot
             return;
         }
 
+        // Reuse the Items tab pickup configuration anchored on the party master instead of a saved training spot.
+        Bundles.Loot.Invoke(masterPos, leashDistance);
+        if (PickupManager.RunningPlayerPickup)
+            return;
+
         switch (State)
         {
             case AssistantState.Returning:
                 HandleReturning(playerPos, masterPos, master.Name, distanceToMaster, followDistance);
-                break;
-
-            case AssistantState.CastingBuff:
-                HandleCastingBuff(master, masterPlayer, masterPos, combatRadius, config.SelectedBuffs);
                 break;
 
             case AssistantState.Engaging:
@@ -151,8 +172,7 @@ internal sealed class AssistantBot
                     distanceToMaster,
                     followDistance,
                     combatRadius,
-                    leashDistance,
-                    config.SelectedBuffs
+                    leashDistance
                 );
                 break;
 
@@ -164,8 +184,7 @@ internal sealed class AssistantBot
                     playerPos,
                     distanceToMaster,
                     followDistance,
-                    combatRadius,
-                    config.SelectedBuffs
+                    combatRadius
                 );
                 break;
         }
@@ -196,8 +215,7 @@ internal sealed class AssistantBot
         Position playerPos,
         double distanceToMaster,
         int followDistance,
-        int combatRadius,
-        List<string> selectedBuffs
+        int combatRadius
     )
     {
         if (distanceToMaster > followDistance)
@@ -207,13 +225,6 @@ internal sealed class AssistantBot
         }
 
         _hasLastMoveDestination = false;
-
-        if (FindNextReadyBuff(selectedBuffs) != null)
-        {
-            SetState(AssistantState.CastingBuff);
-            HandleCastingBuff(master, masterPlayer, masterPos, combatRadius, selectedBuffs);
-            return;
-        }
 
         var target = SelectCombatTarget(masterPlayer, masterPos, combatRadius);
         if (target != null && target.TrySelect())
@@ -227,47 +238,6 @@ internal sealed class AssistantBot
         }
     }
 
-    private void HandleCastingBuff(
-        PartyMember master,
-        SpawnedPlayer masterPlayer,
-        Position masterPos,
-        int combatRadius,
-        List<string> selectedBuffs
-    )
-    {
-        if (Game.Player.HasActiveVehicle)
-        {
-            SetState(AssistantState.Following);
-            return;
-        }
-
-        CleanupExpiredBuggedBuffs(selectedBuffs);
-
-        var buff = FindNextReadyBuff(selectedBuffs);
-        if (buff == null)
-        {
-            var nextTarget = SelectCombatTarget(masterPlayer, masterPos, combatRadius);
-            var keepsCurrent = Game.SelectedEntity?.UniqueId == nextTarget?.UniqueId;
-            if (nextTarget != null && (keepsCurrent || nextTarget.TrySelect()))
-            {
-                SetState(AssistantState.Engaging);
-                return;
-            }
-
-            SetState(AssistantState.Following);
-            return;
-        }
-
-        if (Game.Player.InAction && !PlayerConfig.Profile.Skills.CastBuffsBetweenAttacks)
-            return;
-
-        Log.Status($"Assistant: casting buff {buff.Record?.GetRealName() ?? buff.Id.ToString()}");
-        buff.Cast(buff: true);
-
-        // Return to Following on next tick so movement/combat checks always run between casts.
-        SetState(AssistantState.Following);
-    }
-
     private void HandleEngaging(
         PartyMember master,
         SpawnedPlayer masterPlayer,
@@ -276,8 +246,7 @@ internal sealed class AssistantBot
         double distanceToMaster,
         int followDistance,
         int combatRadius,
-        int leashDistance,
-        List<string> selectedBuffs
+        int leashDistance
     )
     {
         if (distanceToMaster > leashDistance)
@@ -285,15 +254,6 @@ internal sealed class AssistantBot
             ClearSelectedTarget();
             SetState(AssistantState.Returning);
             MoveToward(playerPos, masterPos, master.Name);
-            return;
-        }
-
-        if (
-            FindNextReadyBuff(selectedBuffs) != null
-            && (!Game.Player.InAction || PlayerConfig.Profile.Skills.CastBuffsBetweenAttacks)
-        )
-        {
-            SetState(AssistantState.CastingBuff);
             return;
         }
 
@@ -311,40 +271,10 @@ internal sealed class AssistantBot
                 SetState(distanceToMaster > followDistance ? AssistantState.Returning : AssistantState.Following);
                 return;
             }
-
-            currentTarget = nextTarget;
         }
 
-        if (!Game.Player.CanAttack)
-            return;
-
-        if (
-            SkillManager.ImbueSkill != null
-            && !Game.Player.State.HasActiveBuff(SkillManager.ImbueSkill, out _)
-            && SkillManager.ImbueSkill.CanBeCasted
-        )
-        {
-            SkillManager.ImbueSkill.Cast(buff: true);
-        }
-
-        if (Kernel.TickCount - _lastAttackTick < AttackCadenceMs)
-            return;
-
-        _lastAttackTick = Kernel.TickCount;
-
-        var skill = SkillManager.GetNextSkill();
-        if (skill == null)
-        {
-            if (!Game.Player.InAction && PlayerConfig.Profile.Skills.UseDefaultAttack)
-                SkillManager.CastAutoAttack();
-
-            return;
-        }
-
-        if (Game.Player.InAction && SkillManager.IsLastCastedBasic)
-            SkillManager.CancelAction();
-
-        skill.Cast(currentTarget.UniqueId);
+        Bundles.Berzerk.Invoke();
+        Bundles.Attack.Invoke(masterPos, combatRadius);
     }
 
     private void MoveToward(Position playerPos, Position masterPos, string masterName)
@@ -482,86 +412,17 @@ internal sealed class AssistantBot
             .FirstOrDefault();
     }
 
-    private void CleanupExpiredBuggedBuffs(List<string> selectedBuffs)
-    {
-        foreach (var skill in ResolveSelectedBuffs(selectedBuffs))
-        {
-            if (Game.Player.State.HasActiveBuff(skill, out var active) && skill.Isbugged && active.Isbugged)
-            {
-                EventManager.FireEvent("OnRemoveBuff", active);
-                Game.Player.Skills.GetSkillInfoById(active.Id)?.Reset();
-                Game.Player.State.TryRemoveActiveBuff(active.Token, out _);
-            }
-        }
-    }
-
-    private SkillInfo FindNextReadyBuff(List<string> selectedBuffs)
-    {
-        foreach (var skill in ResolveSelectedBuffs(selectedBuffs))
-        {
-            if (Game.Player.State.HasActiveBuff(skill, out _))
-                continue;
-
-            if (skill.CanBeCasted)
-                return skill;
-        }
-
-        return null;
-    }
-
-    private static List<SkillInfo> ResolveSelectedBuffs(List<string> selectedBuffs)
-    {
-        var result = new List<SkillInfo>();
-        if (selectedBuffs == null || selectedBuffs.Count == 0 || Game.Player?.Skills?.KnownSkills == null)
-            return result;
-
-        var knownSkills = Game.Player.Skills.KnownSkills;
-        foreach (var identifier in selectedBuffs)
-        {
-            if (string.IsNullOrWhiteSpace(identifier))
-                continue;
-
-            SkillInfo match = null;
-            foreach (var skill in knownSkills)
-            {
-                if (skill != null && skill.Enabled && !skill.IsPassive && MatchesBuffIdentifier(skill, identifier))
-                {
-                    match = skill;
-                    break;
-                }
-            }
-
-            if (match != null && result.All(existing => existing.Id != match.Id))
-                result.Add(match);
-        }
-
-        return result;
-    }
-
-    internal static bool MatchesBuffIdentifier(SkillInfo skill, string identifier)
-    {
-        if (skill == null || string.IsNullOrWhiteSpace(identifier))
-            return false;
-
-        var trimmed = identifier.Trim();
-        if (uint.TryParse(trimmed, out var skillId) && skill.Id == skillId)
-            return true;
-
-        var record = skill.Record;
-        if (record == null)
-            return false;
-
-        return string.Equals(record.Basic_Code, trimmed, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(record.GetRealName(), trimmed, StringComparison.OrdinalIgnoreCase);
-    }
-
     internal static bool ShouldReturnToMaster(
         double distanceToMaster,
         int followDistance,
         int combatRadius,
-        bool hasTarget
+        bool hasTarget,
+        bool combatEnabled = true
     )
     {
+        if (!combatEnabled)
+            return distanceToMaster > followDistance;
+
         var leashLimit = Math.Max(followDistance, combatRadius);
         if (distanceToMaster > leashLimit)
             return true;

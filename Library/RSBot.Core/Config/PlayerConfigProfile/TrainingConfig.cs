@@ -36,8 +36,11 @@ namespace RSBot.Core.PlayerConfigProfile
         public bool BerserkAvoidance { get; set; } = false;
 
         public bool AssistantModeEnabled { get; set; } = false;
+        public bool AssistantCombatEnabled { get; set; } = true;
         public int FollowDistance { get; set; } = 7;
         public int CombatRadius { get; set; } = 15;
+
+        // Retained for backward compatibility with existing JSON profiles; Assistant Mode uses the Skills tab instead.
         public List<string> SelectedBuffs { get; set; } = [];
     }
 }
