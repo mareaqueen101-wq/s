@@ -91,6 +91,7 @@ public static class GlobalConfig
         public JcPlanetConfig JcPlanet { get; set; } = new();
         public RuSroConfig RuSro { get; set; } = new();
         public PythonPluginConfig PythonPlugins { get; set; } = new();
+        public OverlayConfig Overlay { get; set; } = new();
 
         public bool EnableCollisionDetection { get; set; } = false;
         public bool DebugEnvironment { get; set; } = false;

@@ -38,6 +38,8 @@ public partial class Main : UIWindow
     private bool _isShuttingDown;
     private SDUI.Controls.Button btnStartSetArea;
     private readonly OasisMenuRenderer _menuRenderer = new();
+    private SummaryOverlayForm _summaryOverlay;
+    private ToolStripMenuItem _menuSummaryOverlay;
 
     #endregion Members
 
@@ -67,6 +69,7 @@ public partial class Main : UIWindow
 
         Shown += Main_Shown;
         InitializeCustomButtons();
+        InitializeSummaryOverlay();
         ApplyShellTypography();
     }
 
@@ -535,6 +538,47 @@ public partial class Main : UIWindow
         ConfigureSidebar();
     }
 
+    private void InitializeSummaryOverlay()
+    {
+        var overlayCfg = GlobalConfig.Profile.Overlay ??= new RSBot.Core.GlobalConfigProfile.OverlayConfig();
+
+        _menuSummaryOverlay = new ToolStripMenuItem
+        {
+            Name = "menuSummaryOverlay",
+            Text = "Summary Overlay",
+            Checked = overlayCfg.OverlayEnabled,
+        };
+        _menuSummaryOverlay.Click += (_, _) =>
+        {
+            var cfg = GlobalConfig.Profile.Overlay ??= new RSBot.Core.GlobalConfigProfile.OverlayConfig();
+            cfg.OverlayEnabled = !cfg.OverlayEnabled;
+            _menuSummaryOverlay.Checked = cfg.OverlayEnabled;
+            GlobalConfig.Save();
+            ApplySummaryOverlayConfig();
+        };
+
+        var sidebarIndex = viewToolStripMenuItem.DropDownItems.IndexOf(menuSidebar);
+        if (sidebarIndex >= 0)
+            viewToolStripMenuItem.DropDownItems.Insert(sidebarIndex + 1, _menuSummaryOverlay);
+        else
+            viewToolStripMenuItem.DropDownItems.Add(_menuSummaryOverlay);
+
+        ApplySummaryOverlayConfig();
+    }
+
+    private void ApplySummaryOverlayConfig()
+    {
+        var cfg = GlobalConfig.Profile.Overlay ??= new RSBot.Core.GlobalConfigProfile.OverlayConfig();
+        if (_menuSummaryOverlay != null)
+            _menuSummaryOverlay.Checked = cfg.OverlayEnabled;
+
+        if (cfg.OverlayEnabled && (_summaryOverlay == null || _summaryOverlay.IsDisposed))
+            _summaryOverlay = new SummaryOverlayForm();
+
+        if (_summaryOverlay != null && !_summaryOverlay.IsDisposed)
+            _summaryOverlay.ApplyConfigSettings();
+    }
+
     /// <summary>
     ///     Handles the SelectedIndexChanged event of the comboDivision control.
     /// </summary>
@@ -748,6 +792,12 @@ public partial class Main : UIWindow
         }
         _pluginWindows.Clear();
 
+        if (_summaryOverlay != null && !_summaryOverlay.IsDisposed)
+        {
+            _summaryOverlay.Dispose();
+            _summaryOverlay = null;
+        }
+
         if (notifyIcon != null)
         {
             notifyIcon.Visible = false;
@@ -862,7 +912,8 @@ public partial class Main : UIWindow
     {
         using var scope = UiDiagnostics.MeasureScope("Main.OpenConfigDialog");
         using var configDialog = new ConfigDialog();
-        configDialog.ShowDialog();
+        if (configDialog.ShowDialog() == DialogResult.OK)
+            ApplySummaryOverlayConfig();
     }
 
     /// <summary>

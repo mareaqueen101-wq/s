@@ -46,6 +46,8 @@ internal sealed class AssistantBot
 
     public AssistantState State { get; private set; } = AssistantState.Following;
 
+    public string CurrentStateName => $"Assistant: {State}";
+
     public event Action<AssistantState> StateChanged;
 
     public void Stop()
@@ -62,6 +64,9 @@ internal sealed class AssistantBot
     {
         if (!Kernel.Bot.Running || !Game.Ready || Game.Player == null)
             return;
+
+        if (!string.Equals(Kernel.Bot.ActivityState, CurrentStateName, StringComparison.Ordinal))
+            Kernel.Bot.SetActivityState(CurrentStateName);
 
         if (Game.Player.State.LifeState == LifeState.Dead || Game.Player.Untouchable)
             return;
@@ -602,6 +607,7 @@ internal sealed class AssistantBot
             return;
 
         State = nextState;
+        Kernel.Bot?.SetActivityState(CurrentStateName);
         StateChanged?.Invoke(nextState);
     }
 }

@@ -33,6 +33,15 @@ public class Bot
     /// </value>
     public IBotbase Botbase { get; private set; }
     public IBotbaseView BotbaseView { get; private set; }
+    public string ActivityState { get; private set; } = string.Empty;
+
+    /// <summary>
+    ///     Updates the read-only activity label displayed by status surfaces such as the Summary Overlay.
+    /// </summary>
+    public void SetActivityState(string state)
+    {
+        ActivityState = state ?? string.Empty;
+    }
 
     /// <summary>
     ///     Sets the botbase.
@@ -112,6 +121,7 @@ public class Bot
                 return;
 
             Running = false;
+            ActivityState = string.Empty;
             tokenSource = TokenSource;
         }
 

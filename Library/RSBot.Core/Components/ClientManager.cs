@@ -34,6 +34,36 @@ public class ClientManager
     public static bool IsRunning => _process != null && !_process.HasExited;
 
     /// <summary>
+    ///     Gets the main window handle of the launched Silkroad client, or <see cref="IntPtr.Zero" /> if unavailable.
+    /// </summary>
+    public static IntPtr MainWindowHandle
+    {
+        get
+        {
+            var process = _process;
+            if (process == null)
+                return IntPtr.Zero;
+
+            try
+            {
+                if (process.HasExited)
+                    return IntPtr.Zero;
+
+                process.Refresh();
+                return process.MainWindowHandle;
+            }
+            catch (InvalidOperationException)
+            {
+                return IntPtr.Zero;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return IntPtr.Zero;
+            }
+        }
+    }
+
+    /// <summary>
     ///     Start the game client
     /// </summary>
     /// <returns>Has successfully started <c>true</c>; otherwise <c>false</c></returns>
