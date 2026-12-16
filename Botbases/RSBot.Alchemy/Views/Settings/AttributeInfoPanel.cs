@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -118,6 +118,7 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
     /// <value>
     ///     <c>true</c> if checked; otherwise, <c>false</c>.
     /// </value>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Checked
     {
         get => checkSelected.Checked;
@@ -138,6 +139,7 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
     /// <value>
     ///     The attribute group.
     /// </value>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public ItemAttributeGroup AttributeGroup { get; set; }
 
     /// <summary>
@@ -146,6 +148,7 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
     /// <value>
     ///     The stones.
     /// </value>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public IEnumerable<InventoryItem>? Stones { get; init; }
 
     #endregion Properties

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Linq;
 using System.Windows.Forms;
@@ -65,6 +65,7 @@ public partial class Main : DoubleBufferedControl
     /// <summary>
     ///     The selected inventory item
     /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public InventoryItem SelectedItem { get; set; }
 
     internal class InventoryItemComboboxItem

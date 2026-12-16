@@ -128,8 +128,14 @@ jobs:
           $fmtExit = $LASTEXITCODE
           Write-Host $fmtOut
           if ($fmtExit -ne 0) {
-            $esc = ($fmtOut.Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            $unformatted = @($fmtOut -split "`r?`n" | Where-Object { $_ -match '^Error ' })
+            $summary = if ($unformatted.Count -gt 0) {
+              "Unformatted files ($($unformatted.Count)):`n" + ($unformatted -join "`n")
+            } else {
+              $fmtOut.Trim()
+            }
+            $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
             Write-Host "::error title=CSharpier check failed::$esc"
             exit $fmtExit
           }
@@ -223,14 +229,34 @@ jobs:
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = 'Continue'
           $reportPath = Join-Path $env:RUNNER_TEMP 'nuget-vulnerabilities.json'
-          dotnet list $env:SOLUTION_FILE package --vulnerable --include-transitive --format json > $reportPath
-          if ($LASTEXITCODE -ne 0) {
-            throw "dotnet list package --vulnerable failed with exit code $LASTEXITCODE"
+          $stderrPath = Join-Path $env:RUNNER_TEMP 'nuget-vulnerabilities.err'
+          dotnet list $env:SOLUTION_FILE package --vulnerable --include-transitive --format json 1> $reportPath 2> $stderrPath
+          $listExit = $LASTEXITCODE
+          if ($listExit -ne 0) {
+            $rawErr = (Get-Content $stderrPath -Raw -ErrorAction SilentlyContinue)
+            $rawOut = (Get-Content $reportPath -Raw -ErrorAction SilentlyContinue)
+            $msg = "exit=$listExit`nstderr=$rawErr`nstdout=$rawOut".Trim()
+            Write-Host $msg
+            $esc = ($msg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=NuGet Audit command failed::$esc"
+            exit $listExit
           }
 
-          $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+          $rawJson = Get-Content $reportPath -Raw
+          try {
+            $report = $rawJson | ConvertFrom-Json
+          } catch {
+            $msg = "JSON parse error: $($_.Exception.Message)`nraw=$rawJson".Trim()
+            Write-Host $msg
+            $esc = ($msg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=NuGet Audit JSON failed::$esc"
+            exit 1
+          }
+
           $findings = @()
           foreach ($project in $report.projects) {
             foreach ($fw in ($project.frameworks | Where-Object { $_ -ne $null })) {
@@ -266,7 +292,7 @@ jobs:
 
           if ($highOrCritical.Count -gt 0) {
             Write-Host "::error title=NuGet Audit failed::$summaryText | $detail"
-            throw "Security gate failed: $($highOrCritical.Count) High/Critical NuGet advisory(ies) found."
+            exit 1
           }
           Write-Host "::notice title=NuGet Audit::$summaryText | $detail"
 
