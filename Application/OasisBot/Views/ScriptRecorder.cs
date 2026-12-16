@@ -10,6 +10,7 @@ using RSBot.Core.Components.Scripting;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Spawn;
+using RSBot.Core.UI;
 using RSBot.Views.Dialog;
 using SDUI;
 using SDUI.Controls;
@@ -332,7 +333,7 @@ public partial class ScriptRecorder : UIWindow
     {
         btnStartStop.Text = LanguageManager.GetLang("Stop");
         labelStatus.Text = LanguageManager.GetLang("Recording");
-        btnStartStop.Color = Color.DarkRed;
+        btnStartStop.Color = UiThemeManager.Current.Danger;
         TitleColor = btnStartStop.Color;
         _recording = true;
 
@@ -343,7 +344,7 @@ public partial class ScriptRecorder : UIWindow
     {
         btnStartStop.Text = LanguageManager.GetLang("Start");
         labelStatus.Text = LanguageManager.GetLang("Idle");
-        btnStartStop.Color = Color.FromArgb(202, 179, 139);
+        btnStartStop.Color = UiThemeManager.Current.PrimaryAccent;
         TitleColor = btnStartStop.Color;
 
         _recording = false;

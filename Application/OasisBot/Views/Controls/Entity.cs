@@ -4,6 +4,7 @@ using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects.Spawn;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Views.Controls;
@@ -12,7 +13,6 @@ public partial class Entity : DoubleBufferedControl
 {
     public Entity()
     {
-        CheckForIllegalCrossThreadCalls = false;
         InitializeComponent();
         SubscribeEvents();
     }
@@ -32,7 +32,7 @@ public partial class Entity : DoubleBufferedControl
 
     private void OnInitialized()
     {
-        lblEntityName.Text = LanguageManager.GetLang("LabelEntityName");
+        this.SafeUi(() => lblEntityName.Text = LanguageManager.GetLang("LabelEntityName"));
     }
 
     /// <summary>
@@ -40,49 +40,61 @@ public partial class Entity : DoubleBufferedControl
     /// </summary>
     private void OnSelectEntity(SpawnedBionic entity)
     {
-        lblType.Text = string.Empty;
-        if (entity is SpawnedPlayer player)
-            lblEntityName.Text = player.Name;
-        else
-            lblEntityName.Text = entity.Record.GetRealName();
+        if (entity == null)
+            return;
 
-        if (entity is SpawnedMonster monster)
+        this.SafeUi(() =>
         {
-            progressHP.Value = monster.Health;
-            progressHP.Maximum = monster.MaxHealth;
+            lblType.Text = string.Empty;
+            if (entity is SpawnedPlayer player)
+                lblEntityName.Text = player.Name;
+            else
+                lblEntityName.Text = entity.Record?.GetRealName() ?? string.Empty;
 
-            lblType.Text = monster.Rarity.GetName();
-        }
-        else
-        {
-            progressHP.Value = 100;
-            progressHP.Maximum = 100;
+            if (entity is SpawnedMonster monster)
+            {
+                progressHP.Maximum = Math.Max(1, monster.MaxHealth);
+                progressHP.Value = monster.Health;
 
-            if (Game.Player.State.DialogState is { IsInDialog: true })
-                lblType.Text = "<in conversation>";
-        }
+                lblType.Text = monster.Rarity.GetName();
+            }
+            else
+            {
+                progressHP.Maximum = 100;
+                progressHP.Value = 100;
+
+                if (Game.Player?.State?.DialogState is { IsInDialog: true })
+                    lblType.Text = "<in conversation>";
+            }
+        });
     }
 
     /// <summary>
-    ///     Core_s the on update selected entity hp.
+    ///     Updates selected entity HP.
     /// </summary>
     private void OnUpdateEntityHp(SpawnedBionic entity)
     {
-        if (Game.SelectedEntity?.UniqueId != entity.UniqueId)
+        if (entity == null)
             return;
 
-        if (!entity.HasHealth)
+        this.SafeUi(() =>
         {
-            progressHP.Value = 100;
-            progressHP.Maximum = 100;
-            return;
-        }
+            if (Game.SelectedEntity?.UniqueId != entity.UniqueId)
+                return;
 
-        if (entity is SpawnedMonster monster)
-        {
-            progressHP.Value = monster.Health;
-            progressHP.Maximum = monster.MaxHealth;
-        }
+            if (!entity.HasHealth)
+            {
+                progressHP.Maximum = 100;
+                progressHP.Value = 100;
+                return;
+            }
+
+            if (entity is SpawnedMonster monster)
+            {
+                progressHP.Maximum = Math.Max(1, monster.MaxHealth);
+                progressHP.Value = monster.Health;
+            }
+        });
     }
 
     /// <summary>
@@ -90,7 +102,7 @@ public partial class Entity : DoubleBufferedControl
     /// </summary>
     private void OnDeselectEntity()
     {
-        Clear();
+        this.SafeUi(Clear);
     }
 
     /// <summary>
@@ -98,7 +110,7 @@ public partial class Entity : DoubleBufferedControl
     /// </summary>
     private void OnKillSelectedEnemy()
     {
-        Clear();
+        this.SafeUi(Clear);
     }
 
     /// <summary>
@@ -106,7 +118,7 @@ public partial class Entity : DoubleBufferedControl
     /// </summary>
     private void OnAgentServerDisconnected()
     {
-        Clear();
+        this.SafeUi(Clear);
     }
 
     /// <summary>
@@ -117,6 +129,6 @@ public partial class Entity : DoubleBufferedControl
         lblEntityName.Text = LanguageManager.GetLang("LabelEntityName");
         progressHP.Value = 0;
         progressHP.Maximum = 100;
-        lblType.Text = "";
+        lblType.Text = string.Empty;
     }
 }

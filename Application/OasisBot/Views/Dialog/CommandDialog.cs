@@ -5,7 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Scripting;
-using SDUI;
+using RSBot.Core.UI;
 using SDUI.Controls;
 using Label = SDUI.Controls.Label;
 using Panel = System.Windows.Forms.Panel;
@@ -30,51 +30,77 @@ public partial class CommandDialog : UIWindowBase
         InitializeComponent();
         Text = $"Add command: {command.Name}";
 
-        foreach (var arg in command.Arguments)
+        var palette = UiThemeManager.Current;
+        var rowHeight = this.ScaleLogical(85);
+        var panelWidth = this.ScaleLogical(268);
+        var inputWidth = this.ScaleLogical(220);
+
+        SuspendLayout();
+        try
         {
-            var panel = new Panel
+            foreach (var arg in command.Arguments)
             {
-                Dock = DockStyle.Top,
-                BackColor = ColorScheme.BackColor,
-                ForeColor = ColorScheme.ForeColor,
-                Size = new Size(250, 85),
-            };
-
-            var input = new TextBox
-            {
-                Location = new Point(16, 26),
-                Size = new Size(200, 28),
-                Name = arg.Key,
-            };
-
-            input.TextChanged += Input_TextChanged;
-
-            panel.Controls.AddRange(
-                new Control[]
+                var panel = new Panel
                 {
-                    new Label
-                    {
-                        Location = new Point(13, 2),
-                        Text = arg.Key,
-                        BackColor = Color.Transparent,
-                    },
-                    input,
-                    new Label
-                    {
-                        Location = new Point(13, 50),
-                        Text = arg.Value,
-                        Size = new Size(250, 16),
-                    },
-                    new Separator { Location = new Point(0, 75), Dock = DockStyle.Bottom },
-                }
-            );
+                    Dock = DockStyle.Top,
+                    BackColor = palette.Surface,
+                    ForeColor = palette.TextPrimary,
+                    Size = new Size(panelWidth, rowHeight),
+                    Padding = new Padding(
+                        this.ScaleLogical(UiDesignTokens.Space12),
+                        this.ScaleLogical(UiDesignTokens.Space4),
+                        this.ScaleLogical(UiDesignTokens.Space12),
+                        this.ScaleLogical(UiDesignTokens.Space4)
+                    ),
+                };
 
-            Controls.Add(panel);
+                var input = new TextBox
+                {
+                    Location = new Point(this.ScaleLogical(UiDesignTokens.Space16), this.ScaleLogical(26)),
+                    Size = new Size(inputWidth, this.ScaleLogical(UiDesignTokens.InputHeight)),
+                    Name = arg.Key,
+                };
+
+                input.TextChanged += Input_TextChanged;
+
+                panel.Controls.AddRange(
+                    new Control[]
+                    {
+                        new Label
+                        {
+                            Location = new Point(this.ScaleLogical(UiDesignTokens.Space12), this.ScaleLogical(2)),
+                            Text = arg.Key,
+                            BackColor = Color.Transparent,
+                            ForeColor = palette.TextPrimary,
+                            Font = UiDesignTokens.GetFont(UiFontRole.BodyBold),
+                        },
+                        input,
+                        new Label
+                        {
+                            Location = new Point(this.ScaleLogical(UiDesignTokens.Space12), this.ScaleLogical(56)),
+                            Text = arg.Value,
+                            ForeColor = palette.TextSecondary,
+                            Font = UiDesignTokens.GetFont(UiFontRole.Caption),
+                            Size = new Size(
+                                panelWidth - this.ScaleLogical(UiDesignTokens.Space24),
+                                this.ScaleLogical(16)
+                            ),
+                        },
+                        new Separator { Location = new Point(0, rowHeight - 2), Dock = DockStyle.Bottom },
+                    }
+                );
+
+                Controls.Add(panel);
+            }
+
+            var count = Math.Max(1, command.Arguments.Count);
+            Size = new Size(panelWidth, rowHeight + rowHeight * count);
+            UiThemeManager.ApplyToControlTree(this, palette);
         }
-
-        var count = command.Arguments.Count == 1 ? 1 : command.Arguments.Count;
-
-        Size = new Size(268, 85 + 85 * count);
+        finally
+        {
+            ResumeLayout(performLayout: true);
+        }
     }
 
     #endregion Constructor

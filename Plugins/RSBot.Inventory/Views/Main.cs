@@ -11,6 +11,7 @@ using RSBot.Core.Extensions;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Inventory;
+using RSBot.Core.UI;
 using SDUI;
 using SDUI.Controls;
 using Button = SDUI.Controls.Button;
@@ -321,7 +322,7 @@ public partial class Main : DoubleBufferedControl
         {
             var useItemsAtTrainingPlace = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
             if (useItemsAtTrainingPlace.Contains(item.Record.CodeName))
-                lvItem.Font = new Font(lvItem.Font, FontStyle.Bold);
+                lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
         }
 
         lvItem.LoadItemImageAsync(item.Record);
@@ -334,6 +335,9 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void Main_VisibleChanged(object sender, EventArgs e)
     {
+        if (!Visible)
+            return;
+
         UpdateInventoryList();
     }
 
@@ -606,7 +610,7 @@ public partial class Main : DoubleBufferedControl
         }
         else
         {
-            lvItem.Font = new Font(lvItem.Font, FontStyle.Bold);
+            lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
             itemsToUse.Add(selectedItem.Record.CodeName);
         }
 
@@ -636,7 +640,7 @@ public partial class Main : DoubleBufferedControl
         }
         else
         {
-            lvItem.Font = new Font(lvItem.Font, FontStyle.Bold);
+            lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
             itemsToUse.Add(selectedItem.Record.CodeName);
         }
 

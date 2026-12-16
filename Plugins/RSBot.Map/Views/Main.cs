@@ -242,12 +242,13 @@ public partial class Main : DoubleBufferedControl
             var y = GetMapY(position);
 
             using var brush = new SolidBrush(color);
+            using var pen = new Pen(color);
 
             var diameterF = diameter * _scale;
             var point = new PointF(x - diameterF / 2, y - diameterF / 2);
 
             gfx.FillEllipse(brush, new RectangleF(point, new SizeF(diameterF, diameterF)));
-            gfx.DrawEllipse(new Pen(color), new RectangleF(point, new SizeF(diameterF, diameterF)));
+            gfx.DrawEllipse(pen, new RectangleF(point, new SizeF(diameterF, diameterF)));
         }
         catch { }
     }

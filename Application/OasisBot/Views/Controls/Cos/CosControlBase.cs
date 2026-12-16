@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using RSBot.Core.UI;
 using SDUI.Controls;
 using Label = SDUI.Controls.Label;
 using ProgressBar = SDUI.Controls.ProgressBar;
@@ -18,7 +19,6 @@ public class CosControlBase : DoubleBufferedControl
 
     public CosControlBase()
     {
-        SetStyle(System.Windows.Forms.ControlStyles.Opaque, true);
         MiniCosControl = new MiniCosControl();
         MiniCosControl.Dock = System.Windows.Forms.DockStyle.Left;
         InitializeComponent();
@@ -33,12 +33,15 @@ public class CosControlBase : DoubleBufferedControl
         progressHP.Value = 0;
         MiniCosControl.Hp.Value = 0;
 
-        progressHP.Maximum = 0;
-        MiniCosControl.Hp.Maximum = 0;
+        progressHP.Maximum = 1;
+        MiniCosControl.Hp.Maximum = 1;
     }
 
     private void InitializeComponent()
     {
+        var palette = UiThemeManager.Current;
+        var boldFont = UiDesignTokens.GetFont(UiFontRole.BodyBold);
+
         label1 = new Label();
         lblPetName = new Label();
         progressHP = new ProgressBar();
@@ -51,7 +54,7 @@ public class CosControlBase : DoubleBufferedControl
         //
         label1.ApplyGradient = false;
         label1.AutoSize = true;
-        label1.ForeColor = Color.FromArgb(0, 0, 0);
+        label1.ForeColor = palette.TextSecondary;
         label1.Gradient = new Color[] { Color.Gray, Color.Black };
         label1.GradientAnimation = false;
         label1.Location = new Point(14, 44);
@@ -65,8 +68,8 @@ public class CosControlBase : DoubleBufferedControl
         lblPetName.ApplyGradient = false;
         lblPetName.AutoSize = true;
         lblPetName.Dock = System.Windows.Forms.DockStyle.Left;
-        lblPetName.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-        lblPetName.ForeColor = Color.FromArgb(0, 0, 0);
+        lblPetName.Font = boldFont;
+        lblPetName.ForeColor = palette.TextPrimary;
         lblPetName.Gradient = new Color[] { Color.Gray, Color.Black };
         lblPetName.GradientAnimation = false;
         lblPetName.Location = new Point(0, 0);
@@ -79,7 +82,7 @@ public class CosControlBase : DoubleBufferedControl
         //
         progressHP.BackColor = Color.Transparent;
         progressHP.DrawHatch = false;
-        progressHP.ForeColor = Color.Firebrick;
+        progressHP.ForeColor = palette.Error;
         progressHP.Gradient = new Color[] { Color.Empty, Color.Empty };
         progressHP.HatchType = HatchStyle.Percent10;
         progressHP.Location = new Point(48, 45);
@@ -87,7 +90,7 @@ public class CosControlBase : DoubleBufferedControl
         progressHP.MaxPercentShowValue = 100F;
         progressHP.Name = "progressHP";
         progressHP.PercentIndices = 2;
-        progressHP.Radius = 1;
+        progressHP.Radius = UiDesignTokens.RadiusSmall;
         progressHP.ShowAsPercent = false;
         progressHP.ShowValue = true;
         progressHP.Size = new Size(180, 16);
@@ -104,8 +107,8 @@ public class CosControlBase : DoubleBufferedControl
         panel1.Controls.Add(lblPetName);
         panel1.Location = new Point(48, 18);
         panel1.Name = "panel1";
-        panel1.Radius = 10;
-        panel1.ShadowDepth = 4F;
+        panel1.Radius = UiDesignTokens.RadiusMedium;
+        panel1.ShadowDepth = 0F;
         panel1.Size = new Size(180, 21);
         panel1.TabIndex = 21;
         //
@@ -114,8 +117,8 @@ public class CosControlBase : DoubleBufferedControl
         labelLevel.ApplyGradient = false;
         labelLevel.AutoSize = true;
         labelLevel.Dock = System.Windows.Forms.DockStyle.Left;
-        labelLevel.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-        labelLevel.ForeColor = Color.FromArgb(0, 0, 0);
+        labelLevel.Font = boldFont;
+        labelLevel.ForeColor = palette.TextPrimary;
         labelLevel.Gradient = new Color[] { Color.Gray, Color.Black };
         labelLevel.GradientAnimation = false;
         labelLevel.Location = new Point(103, 0);

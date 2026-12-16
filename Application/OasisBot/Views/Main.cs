@@ -13,6 +13,7 @@ using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.Plugins;
+using RSBot.Core.UI;
 using RSBot.Views.Dialog;
 using SDUI;
 using SDUI.Controls;
@@ -22,8 +23,8 @@ namespace RSBot.Views;
 
 public partial class Main : UIWindow
 {
-    public static readonly Color LightThemeColor = Color.FromArgb(255, 255, 255);
-    public static readonly Color DarkThemeColor = Color.FromArgb(16, 16, 16);
+    public static readonly Color LightThemeColor = UiDesignTokens.DefaultLightBase;
+    public static readonly Color DarkThemeColor = UiDesignTokens.DefaultDarkBase;
 
     #region Members
 
@@ -33,6 +34,8 @@ public partial class Main : UIWindow
     private string _playerName;
     private readonly Dictionary<string, UIWindow> _pluginWindows = new(8);
     private bool _isWindowLoaded;
+    private bool _isSwitchingBotbase;
+    private bool _isShuttingDown;
     private SDUI.Controls.Button btnStartSetArea;
 
     #endregion Members
@@ -45,7 +48,12 @@ public partial class Main : UIWindow
     public Main()
     {
         InitializeComponent();
-        CheckForIllegalCrossThreadCalls = false;
+        FullDrawHatch = false;
+        MinimumSize = new Size(
+            this.ScaleLogical(UiDesignTokens.MinMainWindowWidth),
+            this.ScaleLogical(UiDesignTokens.MinMainWindowHeight)
+        );
+        stripStatus.Height = this.ScaleLogical(UiDesignTokens.StatusBarHeight);
         SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         RegisterEvents();
 
@@ -57,6 +65,7 @@ public partial class Main : UIWindow
 
         Shown += Main_Shown;
         InitializeCustomButtons();
+        ApplyShellTypography();
     }
 
     #endregion Constructor
@@ -68,6 +77,35 @@ public partial class Main : UIWindow
     #endregion
 
     #region Methods
+
+    private void ApplyShellTypography()
+    {
+        btnSave.Font = UiDesignTokens.GetFont(UiFontRole.Button);
+        btnStartStop.Font = UiDesignTokens.GetFont(UiFontRole.Button);
+        if (btnStartSetArea != null)
+            btnStartSetArea.Font = UiDesignTokens.GetFont(UiFontRole.Button);
+
+        buttonConfig.Font = UiDesignTokens.GetFont(UiFontRole.Body);
+        lblIngameStatus.Font = UiDesignTokens.GetFont(UiFontRole.Secondary);
+        menuCurrentProfile.Font = UiDesignTokens.GetFont(UiFontRole.Secondary);
+    }
+
+    private void UpdateRunButtonAppearance(bool isRunning)
+    {
+        var palette = UiThemeManager.Current;
+        var accent = isRunning ? palette.Danger : palette.PrimaryAccent;
+        btnStartStop.BackColor = accent;
+        btnStartStop.Color = accent;
+        btnStartStop.ForeColor = Color.White;
+
+        if (btnStartSetArea != null)
+        {
+            btnStartSetArea.Enabled = !isRunning;
+            btnStartSetArea.BackColor = palette.SecondaryAccent;
+            btnStartSetArea.Color = palette.SecondaryAccent;
+            btnStartSetArea.ForeColor = Color.White;
+        }
+    }
 
     // TODO
     private void donateButton_Click(object sender, EventArgs e)
@@ -95,10 +133,7 @@ public partial class Main : UIWindow
         if (!detectDarkLight)
             return;
 
-        if (WindowsHelper.IsDark())
-            SetThemeColor(DarkThemeColor);
-        else
-            SetThemeColor(LightThemeColor);
+        this.SafeUi(() => SetThemeColor(WindowsHelper.IsDark() ? DarkThemeColor : LightThemeColor));
     }
 
     /// <summary>
@@ -107,8 +142,9 @@ public partial class Main : UIWindow
     /// <param name="color">The color</param>
     private void SetThemeColor(Color color)
     {
-        GlobalConfig.Profile.ThemeColor = color.ToArgb();
-        ColorScheme.BackColor = color;
+        var safeColor = UiThemeManager.ResolveSafeThemeColor(color.ToArgb(), WindowsHelper.IsDark());
+        GlobalConfig.Profile.ThemeColor = safeColor.ToArgb();
+        ColorScheme.BackColor = safeColor;
         RefreshTheme();
     }
 
@@ -117,9 +153,52 @@ public partial class Main : UIWindow
     /// </summary>
     public void RefreshTheme(bool save = true)
     {
-        BackColor = ColorScheme.BackColor;
-        stripStatus.BackColor = BackColor.IsDark() ? ColorScheme.BorderColor : Color.FromArgb(33, 150, 243);
-        stripStatus.ForeColor = ColorScheme.ForeColor;
+        using var scope = UiDiagnostics.MeasureScope("Main.RefreshTheme");
+
+        var safeColor = UiThemeManager.ResolveSafeThemeColor(ColorScheme.BackColor.ToArgb(), WindowsHelper.IsDark());
+        var palette = UiThemeManager.ApplyTheme(safeColor);
+
+        ColorScheme.BackColor = palette.AppBackground;
+
+        SuspendLayout();
+        try
+        {
+            BackColor = palette.AppBackground;
+            ForeColor = palette.TextPrimary;
+
+            stripStatus.BackColor = palette.StatusBarBackground;
+            stripStatus.ForeColor = palette.StatusBarForeground;
+            lblIngameStatus.ForeColor = palette.StatusBarForeground;
+            menuCurrentProfile.ForeColor = palette.StatusBarForeground;
+
+            btnSave.BackColor = palette.Success;
+            btnSave.Color = palette.Success;
+            btnSave.ForeColor = Color.White;
+            UpdateRunButtonAppearance(Kernel.Bot?.Running == true);
+
+            UiThemeManager.ApplyToControlTree(bottomPanel, palette);
+            UiThemeManager.ApplyToControlTree(pSidebar, palette);
+            UiThemeManager.ApplyToControlTree(topCharacter, palette);
+            UiThemeManager.ApplyToControlTree(menuStrip, palette);
+            bottomPanel.BackColor = palette.NavigationBackground;
+            bottomPanel.BorderColor = palette.Divider;
+            pSidebar.BackColor = palette.NavigationBackground;
+            pSidebar.BorderColor = palette.Divider;
+            topCharacter.BackColor = palette.Surface;
+
+            foreach (var window in _pluginWindows.Values)
+            {
+                if (window == null || window.IsDisposed)
+                    continue;
+
+                window.BackColor = palette.AppBackground;
+                UiThemeManager.ApplyToControlTree(window, palette);
+            }
+        }
+        finally
+        {
+            ResumeLayout(performLayout: false);
+        }
 
         if (save)
             GlobalConfig.Save();
@@ -146,13 +225,23 @@ public partial class Main : UIWindow
 
     private void OnAddSidebarElement(Control obj)
     {
-        pSidebarCustom.Controls.Add(obj);
+        if (obj == null)
+            return;
+
+        this.SafeUi(() =>
+        {
+            pSidebarCustom.Controls.Add(obj);
+            UiThemeManager.ApplyToControlTree(obj, UiThemeManager.Current);
+        });
     }
 
     private void OnShowScriptRecorder(int ownerId, bool startRecording)
     {
-        var recorder = new ScriptRecorder(ownerId, startRecording);
-        recorder.Show();
+        this.SafeUi(() =>
+        {
+            var recorder = new ScriptRecorder(ownerId, startRecording);
+            recorder.Show();
+        });
     }
 
     /// <summary>
@@ -160,84 +249,108 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnShowBotWindow()
     {
-        if (WindowState == FormWindowState.Minimized)
-            WindowState = FormWindowState.Normal;
+        this.SafeUi(() =>
+        {
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
 
-        TopMost = true;
+            TopMost = true;
 
-        BringToFront();
-        Activate();
+            BringToFront();
+            Activate();
 
-        TopMost = false;
+            TopMost = false;
+        });
     }
 
     /// <summary>
-    ///     Selects the botbase.
+    ///     Selects the botbase immediately without artificial delay or flicker.
     /// </summary>
-    /// <param name="index">The index.</param>
-    private async Task SelectBotbase(string name)
+    /// <param name="name">The botbase name.</param>
+    private Task SelectBotbase(string name)
     {
-        if (Kernel.Bot.Running)
-            return;
+        if (string.IsNullOrWhiteSpace(name) || Kernel.Bot?.Running == true || _isSwitchingBotbase)
+            return Task.CompletedTask;
 
-        var oldBotbaseName = Kernel.Bot?.Botbase?.Name;
-        var previousSelectedIndex = windowPageControl.SelectedIndex;
-
-        var newBotbase = Kernel.BotbaseManager.Bots.FirstOrDefault(bot => bot.Value.Name == name);
-        var newBotbaseView = Kernel.BotbaseManager.BotsViews.FirstOrDefault(bot => bot.Value.Name == name);
-        if (newBotbase.Value == null)
+        _isSwitchingBotbase = true;
+        try
         {
-            Log.Error($"Botbase [{name}] could not be found!");
+            using var scope = UiDiagnostics.MeasureScope($"Main.SelectBotbase({name})");
 
-            return;
-        }
+            var oldBotbaseName = Kernel.Bot?.Botbase?.Name;
+            if (string.Equals(oldBotbaseName, name, StringComparison.Ordinal))
+                return Task.CompletedTask;
 
-        newBotbaseView.Value.Translate();
-
-        var control = newBotbaseView.Value.View;
-        control.Name = newBotbaseView.Value.Name;
-        control.Text = LanguageManager.GetLangBySpecificKey(
-            newBotbaseView.Value.Name,
-            "TabText",
-            newBotbaseView.Value.TabText
-        );
-        control.Enabled = Game.Ready;
-        windowPageControl.Controls.Add(control);
-
-        var botbaseIndex = 1;
-
-        windowPageControl.Controls.SetChildIndex(control, botbaseIndex);
-
-        if (_isWindowLoaded)
-        {
-            if (!string.IsNullOrWhiteSpace(oldBotbaseName) && previousSelectedIndex == botbaseIndex)
+            var newBotbase = Kernel.BotbaseManager.Bots.FirstOrDefault(bot => bot.Value.Name == name);
+            var newBotbaseView = Kernel.BotbaseManager.BotsViews.FirstOrDefault(bot => bot.Value.Name == name);
+            if (newBotbase.Value == null || newBotbaseView.Value == null)
             {
-                // If a botbase was previously selected and the new one replaces it at the same index,
-                // move to the next tab if available.
-                if (botbaseIndex + 1 < windowPageControl.Controls.Count)
+                Log.Error($"Botbase [{name}] could not be found!");
+                return Task.CompletedTask;
+            }
+
+            newBotbaseView.Value.Translate();
+
+            var control = newBotbaseView.Value.View;
+            control.Name = newBotbaseView.Value.Name;
+            control.Text = LanguageManager.GetLangBySpecificKey(
+                newBotbaseView.Value.Name,
+                "TabText",
+                newBotbaseView.Value.TabText
+            );
+            control.Enabled = Game.Ready;
+
+            const int botbaseIndex = 1;
+            var previousSelectedIndex = windowPageControl.SelectedIndex;
+
+            windowPageControl.SuspendLayout();
+            try
+            {
+                if (
+                    !string.IsNullOrWhiteSpace(oldBotbaseName)
+                    && windowPageControl.Controls.ContainsKey(oldBotbaseName)
+                )
+                    windowPageControl.Controls.RemoveByKey(oldBotbaseName);
+
+                if (!windowPageControl.Controls.Contains(control))
+                    windowPageControl.Controls.Add(control);
+
+                var clampedIndex = Math.Min(botbaseIndex, Math.Max(0, windowPageControl.Controls.Count - 1));
+                windowPageControl.Controls.SetChildIndex(control, clampedIndex);
+
+                if (_isWindowLoaded)
                 {
-                    windowPageControl.SelectedIndex = botbaseIndex + 1;
-                    await Task.Delay(100);
-                    windowPageControl.SelectedIndex = botbaseIndex;
+                    if (previousSelectedIndex == clampedIndex)
+                    {
+                        for (var i = 0; i < windowPageControl.Controls.Count; i++)
+                            windowPageControl.Controls[i].Visible = i == clampedIndex;
+                    }
+                    else
+                    {
+                        windowPageControl.SelectedIndex = clampedIndex;
+                    }
                 }
             }
-            else
+            finally
             {
-                windowPageControl.SelectedIndex = botbaseIndex;
+                windowPageControl.ResumeLayout(performLayout: true);
             }
+
+            Kernel.Bot?.SetBotbase(newBotbase.Value);
+            GlobalConfig.Profile.Bot.BotbaseName = newBotbase.Value.Name;
+
+            if (Game.Player != null)
+                EventManager.FireEvent("OnLoadCharacter");
+
+            foreach (ToolStripMenuItem item in botsToolStripMenuItem.DropDown.Items)
+                item.Checked = newBotbase.Value.Name == item.Name;
+        }
+        finally
+        {
+            _isSwitchingBotbase = false;
         }
 
-        Kernel.Bot?.SetBotbase(newBotbase.Value);
-        GlobalConfig.Profile.Bot.BotbaseName = newBotbase.Value.Name;
-
-        if (Game.Player != null)
-            EventManager.FireEvent("OnLoadCharacter");
-
-        foreach (ToolStripMenuItem item in botsToolStripMenuItem.DropDown.Items)
-            item.Checked = newBotbase.Value.Name == item.Name;
-
-        if (!string.IsNullOrWhiteSpace(oldBotbaseName) && windowPageControl.Controls.ContainsKey(oldBotbaseName))
-            windowPageControl.Controls.RemoveByKey(oldBotbaseName);
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -301,14 +414,30 @@ public partial class Main : UIWindow
     /// <param name="info">The information.</param>
     private void PopulateServerCombobox(DivisionInfo info)
     {
-        comboServer.Items.Clear();
-        foreach (var item in info.Divisions[comboDivision.SelectedIndex].GatewayServers)
-            comboServer.Items.Add(item);
+        if (info?.Divisions == null || info.Divisions.Count == 0)
+            return;
 
-        var gatewayIndex = GlobalConfig.Profile.GatewayIndex;
+        var divisionIndex = comboDivision.SelectedIndex;
+        if (divisionIndex < 0 || divisionIndex >= info.Divisions.Count)
+            return;
 
-        if (comboServer.Items.Count > 0)
-            comboServer.SelectedIndex = comboServer.Items.Count - 1 >= gatewayIndex ? gatewayIndex : 0;
+        comboServer.BeginUpdate();
+        try
+        {
+            comboServer.Items.Clear();
+            foreach (var item in info.Divisions[divisionIndex].GatewayServers)
+                comboServer.Items.Add(item);
+
+            var gatewayIndex = GlobalConfig.Profile.GatewayIndex;
+            if (comboServer.Items.Count > 0)
+                comboServer.SelectedIndex = gatewayIndex >= 0 && gatewayIndex < comboServer.Items.Count
+                    ? gatewayIndex
+                    : 0;
+        }
+        finally
+        {
+            comboServer.EndUpdate();
+        }
 
         GlobalConfig.Profile.GatewayIndex = comboServer.SelectedIndex;
     }
@@ -357,8 +486,13 @@ public partial class Main : UIWindow
 
             plugin.Translate();
 
-            pluginWindow.Size = new Size(content.Size.Width + 16, content.Size.Height + 32);
+            pluginWindow.Size = new Size(
+                content.Size.Width + pluginWindow.ScaleLogical(16),
+                content.Size.Height + pluginWindow.ScaleLogical(36)
+            );
             pluginWindow.Controls.Add(content);
+            pluginWindow.BackColor = UiThemeManager.Current.AppBackground;
+            UiThemeManager.ApplyToControlTree(pluginWindow, UiThemeManager.Current);
 
             _pluginWindows[plugin.InternalName] = pluginWindow;
         }
@@ -437,12 +571,12 @@ public partial class Main : UIWindow
             dropdown.Tag = item.Key;
             languageToolStripMenuItem.DropDownItems.Add(dropdown);
 
-            if (Kernel.Language == dropdown.Text)
+            if (string.Equals(Kernel.Language, item.Key, StringComparison.OrdinalIgnoreCase))
                 dropdown.Checked = true;
         }
 
         ConfigureSidebar();
-        BackColor = ColorScheme.BackColor;
+        RefreshTheme(save: false);
         menuCurrentProfile.Text = "Profile: " + ProfileManager.SelectedProfile;
 
         EventManager.FireEvent("OnInitialized");
@@ -496,15 +630,9 @@ public partial class Main : UIWindow
         GlobalConfig.Save();
     }
 
-    /// <summary>
-    ///     Handles the Click event of the btnStartStop control.
-    /// </summary>
-    private void btnStartStop_Click(object sender, EventArgs e)
+    private void ToggleBotRunning(bool setTrainingArea)
     {
-        if (Kernel.Proxy == null)
-            return;
-
-        if (!Kernel.Proxy.IsConnectedToAgentserver)
+        if (Kernel.Proxy == null || !Kernel.Proxy.IsConnectedToAgentserver)
             return;
 
         if (Kernel.Bot == null)
@@ -521,17 +649,43 @@ public partial class Main : UIWindow
 
         if (!Kernel.Bot.Running)
         {
-            Kernel.Bot.Start();
+            if (setTrainingArea)
+            {
+                var pos = Game.Player.Position;
+                var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
 
+                if (currentArea == null)
+                {
+                    currentArea = new TrainingAreaConfig { IsActive = true };
+                    PlayerConfig.Profile.Training.Areas.Add(currentArea);
+                }
+
+                currentArea.Region = pos.Region.Id;
+                currentArea.X = pos.XOffset;
+                currentArea.Y = pos.YOffset;
+                currentArea.Z = pos.ZOffset;
+
+                PlayerConfig.Save();
+                EventManager.FireEvent("OnSetTrainingArea");
+            }
+
+            Kernel.Bot.Start();
             Log.StatusLang("Running");
         }
         else
         {
             Log.NotifyLang("StopingBot", Kernel.Bot.BotbaseView?.DisplayName);
-
             Kernel.Bot.Stop();
             Log.StatusLang("Ready");
         }
+    }
+
+    /// <summary>
+    ///     Handles the Click event of the btnStartStop control.
+    /// </summary>
+    private void btnStartStop_Click(object sender, EventArgs e)
+    {
+        ToggleBotRunning(setTrainingArea: false);
     }
 
     /// <summary>
@@ -539,15 +693,16 @@ public partial class Main : UIWindow
     /// </summary>
     private void InitializeCustomButtons()
     {
+        var palette = UiThemeManager.Current;
         btnStartSetArea = new SDUI.Controls.Button
         {
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = Color.FromArgb(90, 75, 215),
-            Color = Color.FromArgb(90, 75, 215),
-            Font = btnSave.Font,
+            BackColor = palette.SecondaryAccent,
+            Color = palette.SecondaryAccent,
+            Font = UiDesignTokens.GetFont(UiFontRole.Button),
             ForeColor = Color.White,
-            Size = new Size((int)(btnSave.Width * 1.28), btnSave.Height),
+            Size = new Size(Math.Max(btnSave.Width, this.ScaleLogical(150)), btnSave.Height),
             TabIndex = 2,
             TabStop = false,
             Tag = "private",
@@ -557,7 +712,7 @@ public partial class Main : UIWindow
 
         var gap = btnStartStop.Left - (btnSave.Left + btnSave.Width);
         if (gap <= 0)
-            gap = 6;
+            gap = this.ScaleLogical(UiDesignTokens.Space8);
 
         btnStartSetArea.Location = new Point(btnSave.Left - btnStartSetArea.Width - gap, btnSave.Top);
 
@@ -570,56 +725,51 @@ public partial class Main : UIWindow
     /// </summary>
     private void btnStartSetArea_Click(object sender, EventArgs e)
     {
-        if (Kernel.Proxy == null)
+        ToggleBotRunning(setTrainingArea: true);
+    }
+
+    private void ShutdownApplication(bool killClient)
+    {
+        if (_isShuttingDown)
             return;
 
-        if (!Kernel.Proxy.IsConnectedToAgentserver)
-            return;
+        _isShuttingDown = true;
+        SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
 
-        if (Kernel.Bot == null)
+        foreach (var window in _pluginWindows.Values)
         {
-            Log.NotifyLang("NotifyPleaseSelectProperBotBase");
-            return;
+            if (window != null && !window.IsDisposed)
+                window.Dispose();
+        }
+        _pluginWindows.Clear();
+
+        if (notifyIcon != null)
+        {
+            notifyIcon.Visible = false;
+            notifyIcon.Dispose();
         }
 
-        if (Game.Player == null)
-        {
-            Log.WarnLang("NotifyPlayerWasNull");
-            return;
-        }
+        GlobalConfig.Save();
+        PlayerConfig.Save();
 
-        if (!Kernel.Bot.Running)
-        {
-            var pos = Game.Player.Position;
+        if (killClient)
+            ClientManager.Kill();
 
-            var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
+        Environment.Exit(0);
+    }
 
-            if (currentArea == null)
-            {
-                currentArea = new TrainingAreaConfig { IsActive = true };
-                PlayerConfig.Profile.Training.Areas.Add(currentArea);
-            }
+    private bool ConfirmExitIfConnected(out bool killClient)
+    {
+        killClient = false;
+        if (Kernel.Proxy == null || !Kernel.Proxy.ClientConnected || !GeneralConfig.Profile.ShowExitDialog)
+            return true;
 
-            currentArea.Region = pos.Region.Id;
-            currentArea.X = pos.XOffset;
-            currentArea.Y = pos.YOffset;
-            currentArea.Z = pos.ZOffset;
+        using var exitDialog = new ExitDialog();
+        if (exitDialog.ShowDialog(this) != DialogResult.Yes)
+            return false;
 
-            PlayerConfig.Save();
-
-            EventManager.FireEvent("OnSetTrainingArea");
-
-            Kernel.Bot.Start();
-
-            Log.StatusLang("Running");
-        }
-        else
-        {
-            Log.NotifyLang("StopingBot", Kernel.Bot.BotbaseView?.DisplayName);
-
-            Kernel.Bot.Stop();
-            Log.StatusLang("Ready");
-        }
+        killClient = true;
+        return true;
     }
 
     /// <summary>
@@ -629,26 +779,13 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="FormClosingEventArgs" /> instance containing the event data.</param>
     private void Main_FormClosing(object sender, FormClosingEventArgs e)
     {
-        if (Kernel.Proxy == null || !Kernel.Proxy.ClientConnected || !GeneralConfig.Profile.ShowExitDialog)
-        {
-            GlobalConfig.Save();
-            PlayerConfig.Save();
-
-            Environment.Exit(0);
-        }
-
-        var exitDialog = new ExitDialog();
-        if (exitDialog.ShowDialog(this) != DialogResult.Yes)
+        if (!ConfirmExitIfConnected(out var killClient))
         {
             e.Cancel = true;
             return;
         }
 
-        GlobalConfig.Save();
-        PlayerConfig.Save();
-        ClientManager.Kill();
-
-        Environment.Exit(0);
+        ShutdownApplication(killClient);
     }
 
     /// <summary>
@@ -675,23 +812,10 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void menuItemExit_Click(object sender, EventArgs e)
     {
-        if (Kernel.Proxy == null || !Kernel.Proxy.ClientConnected || !GeneralConfig.Profile.ShowExitDialog)
-        {
-            GlobalConfig.Save();
-            PlayerConfig.Save();
-
-            Environment.Exit(0);
-        }
-
-        var exitDialog = new ExitDialog();
-        if (exitDialog.ShowDialog(this) != DialogResult.Yes)
+        if (!ConfirmExitIfConnected(out var killClient))
             return;
 
-        GlobalConfig.Save();
-        PlayerConfig.Save();
-        ClientManager.Kill();
-
-        Environment.Exit(0);
+        ShutdownApplication(killClient);
     }
 
     /// <summary>
@@ -720,7 +844,8 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void menuItemThis_Click(object sender, EventArgs e)
     {
-        new AboutDialog().ShowDialog();
+        using var aboutDialog = new AboutDialog();
+        aboutDialog.ShowDialog(this);
     }
 
     /// <summary>
@@ -789,10 +914,12 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void coloredToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        var colorDialog = new ColorDialog { CustomColors = GlobalConfig.Profile.CustomColors };
+        using var colorDialog = new ColorDialog { CustomColors = GlobalConfig.Profile.CustomColors };
 
-        if (colorDialog.ShowDialog() == DialogResult.OK)
+        if (colorDialog.ShowDialog(this) == DialogResult.OK)
         {
+            GeneralConfig.Profile.AutoTheme = false;
+            GeneralConfig.Save();
             GlobalConfig.Profile.CustomColors = colorDialog.CustomColors;
             SetThemeColor(colorDialog.Color);
         }
@@ -805,39 +932,47 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void menuSelectProfile_Click(object sender, EventArgs e)
     {
-        var dialog = new ProfileSelectionDialog();
-        dialog.StartPosition = FormStartPosition.CenterParent;
-        dialog.ShowInTaskbar = false;
-        if (dialog.ShowDialog() != DialogResult.OK)
+        using var dialog = new ProfileSelectionDialog
+        {
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (dialog.SelectedProfile == ProfileManager.SelectedProfile)
+        if (
+            string.IsNullOrWhiteSpace(dialog.SelectedProfile)
+            || dialog.SelectedProfile == ProfileManager.SelectedProfile
+        )
             return;
 
         var oldSroPath = GlobalConfig.Profile.SilkroadDirectory;
 
-        //We need this to check if the sro directories are different
-        var tempNewSroPath = GlobalConfig.GetSilkroadDirectoryFromProfile(
-            ProfileManager.GetProfileFile(dialog.SelectedProfile)
-        );
+        // Pass the profile name (not full path) so GlobalConfig can validate and read the target profile.
+        var tempNewSroPath = GlobalConfig.GetSilkroadDirectoryFromProfile(dialog.SelectedProfile);
 
-        if (oldSroPath != tempNewSroPath)
-            if (
-                MessageBox.Show(
-                    "This profile references to a different client, do you want to restart the bot?",
-                    "Restart bot?",
-                    MessageBoxButtons.OKCancel,
-                    MessageBoxIcon.Warning
-                ) == DialogResult.OK
-            )
-                Application.Restart();
+        if (
+            !string.Equals(oldSroPath, tempNewSroPath, StringComparison.OrdinalIgnoreCase)
+            && MessageBox.Show(
+                this,
+                "This profile references to a different client, do you want to restart the bot?",
+                "Restart bot?",
+                MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Warning
+            ) == DialogResult.OK
+        )
+        {
+            ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
+            Application.Restart();
+            return;
+        }
 
         ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
         GeneralConfig.Load();
         GlobalConfig.Load();
 
         EventManager.FireEvent("OnProfileChanged");
-        menuCurrentProfile.Text = dialog.SelectedProfile;
+        menuCurrentProfile.Text = "Profile: " + dialog.SelectedProfile;
 
         if (Game.Player == null)
             return;
@@ -863,14 +998,14 @@ public partial class Main : UIWindow
         const string message =
             "Use your custom interface ip for connect to game.\nEnter your interface Ip:\t(default: 0.0.0.0)";
 
-        var dialog = new InputDialog(title, title, message, defaultValue: currentBind);
-        if (dialog.ShowDialog() != DialogResult.OK)
+        using var dialog = new InputDialog(title, title, message, defaultValue: currentBind);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (!IPAddress.TryParse(dialog.Value.ToString(), out var ipAddress))
+        if (!IPAddress.TryParse(dialog.Value?.ToString(), out var ipAddress))
         {
             const string errorMessage = "The IP address is incorrect or cannot be verified.You can try like '0.0.0.0'.";
-            MessageBox.Show(errorMessage);
+            MessageBox.Show(this, errorMessage, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             return;
         }
@@ -912,9 +1047,11 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnStartBot()
     {
-        btnStartStop.Text = LanguageManager.GetLang("StopBot");
-        if (btnStartSetArea != null)
-            btnStartSetArea.Enabled = false;
+        this.SafeUi(() =>
+        {
+            btnStartStop.Text = LanguageManager.GetLang("StopBot");
+            UpdateRunButtonAppearance(isRunning: true);
+        });
     }
 
     /// <summary>
@@ -922,9 +1059,11 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnStopBot()
     {
-        btnStartStop.Text = LanguageManager.GetLang("StartBot");
-        if (btnStartSetArea != null)
-            btnStartSetArea.Enabled = true;
+        this.SafeUi(() =>
+        {
+            btnStartStop.Text = LanguageManager.GetLang("StartBot");
+            UpdateRunButtonAppearance(isRunning: false);
+        });
     }
 
     /// <summary>
@@ -932,31 +1071,35 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnLoadBotbases()
     {
-        if (Kernel.BotbaseManager.Bots == null || Kernel.BotbaseManager.Bots.Count == 0)
+        this.SafeUi(() =>
         {
-            var title = LanguageManager.GetLang("NoBotbaseDetected");
-            var message = LanguageManager.GetLang("NoBotbaseDetectedDesc");
-            var messageResult = MessageBox.Show(
-                message,
-                title,
-                MessageBoxButtons.AbortRetryIgnore,
-                MessageBoxIcon.Error
-            );
+            if (Kernel.BotbaseManager.Bots == null || Kernel.BotbaseManager.Bots.Count == 0)
+            {
+                var title = LanguageManager.GetLang("NoBotbaseDetected");
+                var message = LanguageManager.GetLang("NoBotbaseDetectedDesc");
+                var messageResult = MessageBox.Show(
+                    this,
+                    message,
+                    title,
+                    MessageBoxButtons.AbortRetryIgnore,
+                    MessageBoxIcon.Error
+                );
 
-            if (messageResult == DialogResult.Retry)
-                Kernel.BotbaseManager.LoadAssemblies();
-            else if (messageResult == DialogResult.Abort)
-                Environment.Exit(-1);
-        }
+                if (messageResult == DialogResult.Retry)
+                    Kernel.BotbaseManager.LoadAssemblies();
+                else if (messageResult == DialogResult.Abort)
+                    ShutdownApplication(killClient: false);
+            }
 
-        foreach (var bot in Kernel.BotbaseManager.BotsViews)
-        {
-            var item = new ToolStripMenuItem { Name = bot.Value.Name, Text = bot.Value.DisplayName };
-            item.Click += Item_Click;
-            botsToolStripMenuItem.DropDown.Items.Add(item);
-        }
+            foreach (var bot in Kernel.BotbaseManager.BotsViews)
+            {
+                var item = new ToolStripMenuItem { Name = bot.Value.Name, Text = bot.Value.DisplayName };
+                item.Click += Item_Click;
+                botsToolStripMenuItem.DropDown.Items.Add(item);
+            }
 
-        SelectBotbase(GlobalConfig.Profile.Bot.BotbaseName);
+            _ = SelectBotbase(GlobalConfig.Profile.Bot.BotbaseName);
+        });
     }
 
     /// <summary>
@@ -964,11 +1107,17 @@ public partial class Main : UIWindow
     /// </summary>
     /// <param name="sender">The source of the event.</param>
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
-    /// <exception cref="System.NotImplementedException"></exception>
-    private async void Item_Click(object? sender, EventArgs e)
+    private async void Item_Click(object sender, EventArgs e)
     {
-        var item = sender as ToolStripMenuItem;
-        await SelectBotbase(item.Name);
+        try
+        {
+            if (sender is ToolStripMenuItem item)
+                await SelectBotbase(item.Name);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to switch botbase: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -976,28 +1125,24 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnAgentServerDisconnected()
     {
-        if (IsDisposed || Disposing)
-            return;
-        if (InvokeRequired)
+        this.SafeUi(() =>
         {
-            BeginInvoke(new Action(OnAgentServerDisconnected));
-            return;
-        }
-        foreach (Control control in windowPageControl.Controls)
-        {
-            if (!control.Controls.ContainsKey("overlay"))
-                continue;
+            foreach (Control control in windowPageControl.Controls)
+            {
+                if (!control.Controls.ContainsKey("overlay"))
+                    continue;
 
-            control.Enabled = false;
-            control.Controls["overlay"].Show();
-        }
+                control.Enabled = false;
+                control.Controls["overlay"].Show();
+            }
 
-        var disconnectedText = LanguageManager.GetLang("Disconnected");
-        if (!Text.EndsWith(disconnectedText))
-        {
-            Text = $@"OasisBot - {_playerName} - {disconnectedText}";
-            notifyIcon.Text = Text;
-        }
+            var disconnectedText = LanguageManager.GetLang("Disconnected");
+            if (!Text.EndsWith(disconnectedText))
+            {
+                Text = $@"OasisBot - {_playerName} - {disconnectedText}";
+                notifyIcon.Text = Text;
+            }
+        });
     }
 
     /// <summary>
@@ -1006,7 +1151,7 @@ public partial class Main : UIWindow
     /// <param name="text">The text.</param>
     private void OnChangeStatusText(string text)
     {
-        lblIngameStatus.Text = text;
+        this.SafeUi(() => lblIngameStatus.Text = text);
     }
 
     /// <summary>
@@ -1014,7 +1159,7 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnLoadPlugins()
     {
-        LoadExtensions();
+        this.SafeUi(LoadExtensions);
     }
 
     /// <summary>
@@ -1023,17 +1168,30 @@ public partial class Main : UIWindow
     /// <param name="info">The information.</param>
     private void OnLoadDivisionInfo(DivisionInfo info)
     {
-        comboDivision.Items.Clear();
-        foreach (var divInfo in info.Divisions)
-            comboDivision.Items.Add(divInfo.Name);
+        if (info?.Divisions == null)
+            return;
 
-        var divisionIndex = GlobalConfig.Profile.DivisionIndex;
+        this.SafeUi(() =>
+        {
+            comboDivision.BeginUpdate();
+            try
+            {
+                comboDivision.Items.Clear();
+                foreach (var divInfo in info.Divisions)
+                    comboDivision.Items.Add(divInfo.Name);
 
-        if (comboDivision.Items.Count >= info.Divisions.Count)
-            comboDivision.SelectedIndex = comboDivision.SelectedIndex =
-                comboDivision.Items.Count - 1 >= divisionIndex ? divisionIndex : 0;
+                var divisionIndex = GlobalConfig.Profile.DivisionIndex;
+                if (comboDivision.Items.Count > 0)
+                    comboDivision.SelectedIndex =
+                        divisionIndex >= 0 && divisionIndex < comboDivision.Items.Count ? divisionIndex : 0;
+            }
+            finally
+            {
+                comboDivision.EndUpdate();
+            }
 
-        PopulateServerCombobox(info);
+            PopulateServerCombobox(info);
+        });
     }
 
     /// <summary>
@@ -1041,27 +1199,33 @@ public partial class Main : UIWindow
     /// </summary>
     private void OnLoadCharacter()
     {
-        foreach (Control control in windowPageControl.Controls)
+        this.SafeUi(() =>
         {
-            control.Enabled = true;
+            if (Game.Player == null)
+                return;
 
-            control.Controls["overlay"]?.Hide();
-        }
+            foreach (Control control in windowPageControl.Controls)
+            {
+                control.Enabled = true;
 
-        foreach (ToolStripItem item in menuPlugins.DropDownItems)
-            item.Enabled = true;
+                control.Controls["overlay"]?.Hide();
+            }
 
-        _playerName = Game.Player.Name;
-        Text = $@"OasisBot - {_playerName}";
-        notifyIcon.Text = Text;
+            foreach (ToolStripItem item in menuPlugins.DropDownItems)
+                item.Enabled = true;
 
-        if (Game.Clientless)
-            Text += " [Clientless]";
+            _playerName = Game.Player.Name;
+            Text = $@"OasisBot - {_playerName}";
+            notifyIcon.Text = Text;
 
-        if (Kernel.Debug)
-            Text += $@" [JID = {Game.Player.JID}]";
+            if (Game.Clientless)
+                Text += " [Clientless]";
 
-        ApplyPlayerConfig();
+            if (Kernel.Debug)
+                Text += $@" [JID = {Game.Player.JID}]";
+
+            ApplyPlayerConfig();
+        });
     }
 
     /// <summary>

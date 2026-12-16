@@ -1,9 +1,8 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core.Components;
-using SDUI;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Views.Dialog;
@@ -16,7 +15,8 @@ public partial class ProfileSelectionDialog : UIWindowBase
 
         LoadProfiles();
         checkSaveSelection.Checked = !ProfileManager.ShowProfileDialog;
-        BackColor = ColorScheme.BackColor;
+        UiThemeManager.ApplyToControlTree(this);
+        UpdateDeleteButtonState();
     }
 
     /// <summary>
@@ -31,24 +31,42 @@ public partial class ProfileSelectionDialog : UIWindowBase
 
     private void LoadProfiles()
     {
-        comboProfiles.Items.Clear();
-        // ProfileManager now ensures "Default" exists
+        comboProfiles.BeginUpdate();
+        try
+        {
+            comboProfiles.Items.Clear();
+            comboProfiles.Items.AddRange(ProfileManager.Profiles);
+            comboProfiles.SelectedItem = ProfileManager.SelectedProfile;
+        }
+        finally
+        {
+            comboProfiles.EndUpdate();
+        }
 
-        comboProfiles.Items.AddRange(ProfileManager.Profiles);
-        comboProfiles.SelectedItem = ProfileManager.SelectedProfile;
+        UpdateDeleteButtonState();
+    }
+
+    private void UpdateDeleteButtonState()
+    {
+        var selected = comboProfiles.SelectedItem as string;
+        buttonDeleteProfile.Enabled =
+            !string.IsNullOrWhiteSpace(selected)
+            && !string.Equals(selected, "Default", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(selected, ProfileManager.SelectedProfile, StringComparison.OrdinalIgnoreCase);
     }
 
     private string CreateNewProfile()
     {
-        var inputDialog = new InputDialog("New profile", "New profile", "Please enter a profile name");
-        if (inputDialog.ShowDialog() != DialogResult.OK)
+        using var inputDialog = new InputDialog("New profile", "New profile", "Please enter a profile name");
+        if (inputDialog.ShowDialog(this) != DialogResult.OK)
             return string.Empty;
 
-        var profile = (string)inputDialog.Value;
+        var profile = (inputDialog.Value as string)?.Trim() ?? string.Empty;
 
-        if (profile.LastIndexOfAny(Path.GetInvalidFileNameChars(), 0) != -1)
+        if (!ProfileManager.IsValidProfileName(profile))
         {
             MessageBox.Show(
+                this,
                 "The profile name contains invalid characters!",
                 "Invalid name",
                 MessageBoxButtons.OK,
@@ -61,6 +79,7 @@ public partial class ProfileSelectionDialog : UIWindowBase
         if (ProfileManager.ProfileExists(profile))
         {
             MessageBox.Show(
+                this,
                 $"The profile name '{profile}' already exists!",
                 "Invalid name",
                 MessageBoxButtons.OK,
@@ -74,6 +93,7 @@ public partial class ProfileSelectionDialog : UIWindowBase
         if (reservedNames.Any(n => n.Equals(profile, StringComparison.InvariantCultureIgnoreCase)))
         {
             MessageBox.Show(
+                this,
                 $"The name '{profile}' is reserved and cannot be used!",
                 "Reserved name",
                 MessageBoxButtons.OK,
@@ -96,9 +116,13 @@ public partial class ProfileSelectionDialog : UIWindowBase
     private void comboProfiles_SelectedIndexChanged(object sender, EventArgs e)
     {
         if (comboProfiles.SelectedItem == null)
+        {
+            UpdateDeleteButtonState();
             return;
+        }
 
         SelectedProfile = (string)comboProfiles.SelectedItem;
+        UpdateDeleteButtonState();
     }
 
     private void checkSaveSelection_CheckedChanged(object sender, EventArgs e)

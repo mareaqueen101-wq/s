@@ -1,6 +1,8 @@
-﻿using System.ComponentModel;
+﻿using System;
+using System.ComponentModel;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 
 namespace RSBot.Views.Controls.Cos;
 
@@ -13,7 +15,6 @@ public partial class Transport : CosControlBase
     public Transport()
     {
         InitializeComponent();
-        CheckForIllegalCrossThreadCalls = false;
 
         SubscribeEvents();
         MiniCosControl.Satiety.Visible = false;
@@ -24,11 +25,14 @@ public partial class Transport : CosControlBase
     {
         base.Initialize();
 
-        progressHP.Value = Game.Player.Transport.Health;
-        progressHP.Maximum = Game.Player.Transport.MaxHealth;
+        if (Game.Player?.Transport == null)
+            return;
 
+        progressHP.Maximum = Math.Max(1, Game.Player.Transport.MaxHealth);
+        progressHP.Value = Game.Player.Transport.Health;
+
+        MiniCosControl.Hp.Maximum = Math.Max(1, Game.Player.Transport.MaxHealth);
         MiniCosControl.Hp.Value = Game.Player.Transport.Health;
-        MiniCosControl.Hp.Maximum = Game.Player.Transport.MaxHealth;
 
         var record = Game.Player.Transport.Record;
         if (record == null)
@@ -37,7 +41,7 @@ public partial class Transport : CosControlBase
         lblPetName.Text = record.GetRealName();
         MiniCosControl.Level.Text = "Lv." + record.ReqLevel1;
 
-        var icon = Game.Player.Transport.Record?.GetIcon();
+        var icon = record.GetIcon();
         if (icon != null)
             MiniCosControl.Icon.BackgroundImage = icon;
     }
@@ -55,13 +59,17 @@ public partial class Transport : CosControlBase
     /// </summary>
     private void OnUpdateTransportHealth()
     {
-        if (Game.Player.Transport == null)
-            return;
+        this.SafeUi(() =>
+        {
+            var transport = Game.Player?.Transport;
+            if (transport == null)
+                return;
 
-        progressHP.Value = Game.Player.Transport.Health;
-        progressHP.Maximum = Game.Player.Transport.MaxHealth;
+            progressHP.Maximum = Math.Max(1, transport.MaxHealth);
+            progressHP.Value = transport.Health;
 
-        MiniCosControl.Hp.Value = Game.Player.Transport.Health;
-        MiniCosControl.Hp.Maximum = Game.Player.Transport.MaxHealth;
+            MiniCosControl.Hp.Maximum = Math.Max(1, transport.MaxHealth);
+            MiniCosControl.Hp.Value = transport.Health;
+        });
     }
 }

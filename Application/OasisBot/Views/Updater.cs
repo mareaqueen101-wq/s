@@ -8,12 +8,15 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Views;
 
 public partial class Updater : UIWindow
 {
+    private readonly System.Collections.Generic.Dictionary<(float, FontStyle), Font> _cachedFonts = new();
+
     /// <summary>
     ///     GitHub update address
     /// </summary>
@@ -44,6 +47,9 @@ public partial class Updater : UIWindow
     public Updater()
     {
         InitializeComponent();
+        FullDrawHatch = false;
+        Disposed += OnUpdaterDisposed;
+        UiThemeManager.ApplyToControlTree(this);
     }
 
     /// <summary>
@@ -70,18 +76,41 @@ public partial class Updater : UIWindow
             || uri.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
     }
 
+    private Font GetOrCreateFont(float emSize, FontStyle fontStyle)
+    {
+        var size = emSize == 0 ? rtbUpdateInfo.Font.Size : emSize;
+        var key = (size, fontStyle);
+        if (!_cachedFonts.TryGetValue(key, out var font))
+        {
+            font = new Font(Font.FontFamily, size, fontStyle);
+            _cachedFonts[key] = font;
+        }
+
+        return font;
+    }
+
     private void Append(string text, Color color, FontStyle fontStyle = FontStyle.Regular, float emSize = 0)
     {
         rtbUpdateInfo.SuspendLayout();
-        rtbUpdateInfo.Select(rtbUpdateInfo.TextLength, text.Length);
-        rtbUpdateInfo.SelectionColor = color;
-        rtbUpdateInfo.SelectionFont = new Font(
-            Font.FontFamily,
-            emSize == 0 ? rtbUpdateInfo.Font.Size : emSize,
-            fontStyle
-        );
-        rtbUpdateInfo.Write(text);
-        rtbUpdateInfo.ResumeLayout();
+        try
+        {
+            rtbUpdateInfo.Select(rtbUpdateInfo.TextLength, text.Length);
+            rtbUpdateInfo.SelectionColor = color;
+            rtbUpdateInfo.SelectionFont = GetOrCreateFont(emSize, fontStyle);
+            rtbUpdateInfo.Write(text);
+        }
+        finally
+        {
+            rtbUpdateInfo.ResumeLayout();
+        }
+    }
+
+    private void OnUpdaterDisposed(object sender, EventArgs e)
+    {
+        CleanupWebClient();
+        foreach (var font in _cachedFonts.Values)
+            font.Dispose();
+        _cachedFonts.Clear();
     }
 
     private void CleanupWebClient()
@@ -277,13 +306,14 @@ public partial class Updater : UIWindow
                 _downloadUrl = candidateUrl;
                 var body = (string)latest.body;
 
-                Append("Build " + version, Color.FromArgb(99, 33, 99), FontStyle.Regular, 13);
-                Append("\n", Color.DarkGray);
+                var palette = UiThemeManager.Current;
+                Append("Build " + version, palette.PrimaryAccent, FontStyle.Bold, 13);
+                Append("\n", palette.TextMuted);
 
                 if (!string.IsNullOrEmpty(body))
                 {
                     foreach (var line in body.Split('\n'))
-                        Append(line + "\n", Color.DarkSlateGray);
+                        Append(line + "\n", palette.TextSecondary);
                 }
 
                 rtbUpdateInfo.SelectionStart = 0;

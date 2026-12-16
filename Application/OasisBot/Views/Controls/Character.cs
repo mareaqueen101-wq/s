@@ -2,6 +2,7 @@
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Views.Controls;
@@ -36,22 +37,34 @@ public partial class Character : DoubleBufferedControl
 
     private void OnLevelUp(byte oldLevel)
     {
-        lblLevel.Text = $"lv.{Game.Player.Level}";
+        this.SafeUi(() =>
+        {
+            if (Game.Player != null)
+                lblLevel.Text = $"lv.{Game.Player.Level}";
+        });
     }
 
     private void OnInitialized()
     {
-        lblPlayerName.Text = LanguageManager.GetLang("LabelPlayerName");
+        this.SafeUi(() => lblPlayerName.Text = LanguageManager.GetLang("LabelPlayerName"));
     }
 
     private void OnUpdateSP()
     {
-        lblSP.Text = Game.Player.SkillPoints.ToString("#,#0");
+        this.SafeUi(() =>
+        {
+            if (Game.Player != null)
+                lblSP.Text = Game.Player.SkillPoints.ToString("#,#0");
+        });
     }
 
     private void OnUpdateGold()
     {
-        lblGold.Text = Game.Player.Gold.ToString("#,#0");
+        this.SafeUi(() =>
+        {
+            if (Game.Player != null)
+                lblGold.Text = Game.Player.Gold.ToString("#,#0");
+        });
     }
 
     /// <summary>
@@ -59,43 +72,83 @@ public partial class Character : DoubleBufferedControl
     /// </summary>
     private void OnLoadCharacterStats()
     {
-        lblInt.Text = Game.Player.Intelligence.ToString();
-        lblStr.Text = Game.Player.Strength.ToString();
+        this.SafeUi(() =>
+        {
+            if (Game.Player == null)
+                return;
 
-        if (Game.Player.MaximumHealth == 0)
-            return;
+            lblInt.Text = Game.Player.Intelligence.ToString();
+            lblStr.Text = Game.Player.Strength.ToString();
 
-        if (Game.Player.MaximumMana == 0)
-            return;
+            if (Game.Player.MaximumHealth > 0)
+            {
+                progressHP.Maximum = Game.Player.MaximumHealth;
+                progressHP.Value = Game.Player.Health;
+            }
 
-        progressHP.Maximum = Game.Player.MaximumHealth;
-        progressMP.Maximum = Game.Player.MaximumMana;
-        progressHP.Value = Game.Player.Health;
-        progressMP.Value = Game.Player.Mana;
+            if (Game.Player.MaximumMana > 0)
+            {
+                progressMP.Maximum = Game.Player.MaximumMana;
+                progressMP.Value = Game.Player.Mana;
+            }
+        });
     }
 
     /// <summary>
     ///     On Exp update
     /// </summary>
-    /// <exception cref="System.NotImplementedException"></exception>
     private void OnExpUpdate()
     {
-        progressEXP.Value = Game.Player.Experience;
-        progressEXP.Maximum = Game.ReferenceManager.GetRefLevel(Game.Player.Level).Exp_C;
+        this.SafeUi(() =>
+        {
+            if (Game.Player == null)
+                return;
+
+            var levelInfo = Game.ReferenceManager?.GetRefLevel(Game.Player.Level);
+            if (levelInfo == null || levelInfo.Exp_C <= 0)
+                return;
+
+            progressEXP.Maximum = levelInfo.Exp_C;
+            progressEXP.Value = Game.Player.Experience;
+        });
     }
 
     /// <summary>
-    ///     s the on load character.
+    ///     Handles character load updates.
     /// </summary>
     private void OnLoadCharacter()
     {
-        lblPlayerName.Text = Game.Player.Name;
+        this.SafeUi(() =>
+        {
+            if (Game.Player == null)
+                return;
 
-        OnLevelUp(Game.Player.Level);
-        OnLoadCharacterStats();
-        OnExpUpdate();
-        OnUpdateSP();
-        OnUpdateGold();
+            lblPlayerName.Text = Game.Player.Name;
+            lblLevel.Text = $"lv.{Game.Player.Level}";
+            lblInt.Text = Game.Player.Intelligence.ToString();
+            lblStr.Text = Game.Player.Strength.ToString();
+            lblSP.Text = Game.Player.SkillPoints.ToString("#,#0");
+            lblGold.Text = Game.Player.Gold.ToString("#,#0");
+
+            if (Game.Player.MaximumHealth > 0)
+            {
+                progressHP.Maximum = Game.Player.MaximumHealth;
+                progressHP.Value = Game.Player.Health;
+            }
+
+            if (Game.Player.MaximumMana > 0)
+            {
+                progressMP.Maximum = Game.Player.MaximumMana;
+                progressMP.Value = Game.Player.Mana;
+            }
+
+            var levelInfo = Game.ReferenceManager?.GetRefLevel(Game.Player.Level);
+            if (levelInfo != null && levelInfo.Exp_C > 0)
+            {
+                progressEXP.Maximum = levelInfo.Exp_C;
+                progressEXP.Value = Game.Player.Experience;
+            }
+        });
     }
 
     /// <summary>
@@ -103,17 +156,20 @@ public partial class Character : DoubleBufferedControl
     /// </summary>
     private void OnAgentServerDisconnected()
     {
-        lblPlayerName.Text = LanguageManager.GetLang("LabelPlayerName");
-        lblLevel.Text = "0";
-        lblStr.Text = "0";
-        lblInt.Text = "0";
-        lblGold.Text = "0";
-        lblSP.Text = "0";
-        progressHP.Value = 0;
-        progressMP.Value = 0;
-        progressEXP.Value = 0;
-        progressHP.Maximum = 0;
-        progressMP.Maximum = 0;
-        progressEXP.Maximum = 0;
+        this.SafeUi(() =>
+        {
+            lblPlayerName.Text = LanguageManager.GetLang("LabelPlayerName");
+            lblLevel.Text = "0";
+            lblStr.Text = "0";
+            lblInt.Text = "0";
+            lblGold.Text = "0";
+            lblSP.Text = "0";
+            progressHP.Value = 0;
+            progressMP.Value = 0;
+            progressEXP.Value = 0;
+            progressHP.Maximum = 1;
+            progressMP.Maximum = 1;
+            progressEXP.Maximum = 1;
+        });
     }
 }

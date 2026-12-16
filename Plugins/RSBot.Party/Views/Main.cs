@@ -12,6 +12,7 @@ using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.UI;
 using RSBot.Party.Bundle.PartyMatching.Objects;
 using SDUI;
 using SDUI.Controls;
@@ -305,7 +306,7 @@ public partial class Main : DoubleBufferedControl
                 || party.Leader == Game.Party?.Leader?.Name
             )
             {
-                listItem.Font = new Font(Font, FontStyle.Bold);
+                listItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
                 listItem.BackColor = ControlPaint.Light(ColorScheme.BackColor, .15f);
                 listViewItems.Insert(0, listItem);
             }
@@ -474,11 +475,11 @@ public partial class Main : DoubleBufferedControl
             item.UseItemStyleForSubItems = false;
 
             if (limit == 0)
-                subItem.ForeColor = Color.DarkGreen;
+                subItem.ForeColor = UiThemeManager.Current.Success;
             else
-                subItem.ForeColor = Color.DarkRed;
+                subItem.ForeColor = UiThemeManager.Current.Error;
 
-            subItem.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            subItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
 
             foreach (
                 var group in listPartyBuffSkills

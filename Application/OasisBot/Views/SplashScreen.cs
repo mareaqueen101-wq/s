@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
+using RSBot.Core.UI;
 using RSBot.Views.Dialog;
 using SDUI;
 using SDUI.Controls;
@@ -23,9 +24,13 @@ public partial class SplashScreen : UIWindow
     {
         InitializeComponent();
 
-        ColorScheme.BackColor = Main.DarkThemeColor;
-        BackColor = Main.DarkThemeColor;
-        CheckForIllegalCrossThreadCalls = false;
+        FullDrawHatch = false;
+        var palette = UiThemeManager.ApplyTheme(Main.DarkThemeColor, forceDark: true);
+        ColorScheme.BackColor = palette.AppBackground;
+        BackColor = palette.AppBackground;
+        ForeColor = palette.TextPrimary;
+        labelVersion.ForeColor = palette.TextSecondary;
+        lblLoading.ForeColor = palette.TextSecondary;
 
         _mainForm = mainForm;
 
@@ -40,76 +45,98 @@ public partial class SplashScreen : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private async void SplashScreen_Load(object sender, EventArgs e)
     {
-        if (!LoadProfileConfig())
+        try
         {
-            Environment.Exit(0);
-            return;
-        }
+            using var startupScope = UiDiagnostics.MeasureScope("SplashScreen.Startup");
 
-        Kernel.Language = GeneralConfig.Profile.Language;
-
-        LanguageManager.Translate(_mainForm, Kernel.Language);
-
-        var updater = new Updater();
-        if (await updater.Check())
-        {
-            updater.ShowDialog();
-        }
-
-        if (
-            GlobalConfig.Profile.SilkroadDirectory == string.Empty
-            || !File.Exists(GlobalConfig.Profile.SilkroadDirectory + "\\media.pk2")
-        )
-        {
-            var dialog = new OpenFileDialog
+            if (!LoadProfileConfig())
             {
-                Title = LanguageManager.GetLang("OpenFileDialogTitle"),
-                Filter = "Executable (*.exe)|*.exe",
-                FileName = "sro_client.exe",
-            };
+                Environment.Exit(0);
+                return;
+            }
 
-            var result = dialog.ShowDialog(this);
+            Kernel.Language = GeneralConfig.Profile.Language;
+            LanguageManager.Translate(_mainForm, Kernel.Language);
 
-            var silkroadDirectory = Path.GetDirectoryName(dialog.FileName);
-
-            if (result == DialogResult.OK && File.Exists(Path.Combine(silkroadDirectory, "media.pk2")))
+            lblLoading.Text = "Checking for updates...";
+            using (var updater = new Updater())
             {
-                GlobalConfig.Profile.SilkroadDirectory = silkroadDirectory;
-                GlobalConfig.Profile.SilkroadExecutable = Path.GetFileName(dialog.FileName);
+                if (await updater.Check())
+                    updater.ShowDialog(this);
+            }
 
-                var title = LanguageManager.GetLang("ClientTypeInputDialogTitle");
-                var content = LanguageManager.GetLang("ClientTypeInputDialogContent");
-
-                var clientTypeDialog = new InputDialog(title, title, content, InputDialog.InputType.Combobox);
-                clientTypeDialog.ShowInTaskbar = true;
-                clientTypeDialog.StartPosition = FormStartPosition.CenterScreen;
-                clientTypeDialog.Selector.Items.AddRange(Enum.GetNames(typeof(GameClientType)));
-                clientTypeDialog.Selector.SelectedIndex = 2;
-                clientTypeDialog.TopMost = true;
-                clientTypeDialog.StartPosition = FormStartPosition.CenterScreen;
-
-                if (clientTypeDialog.ShowDialog() == DialogResult.OK)
+            if (
+                string.IsNullOrWhiteSpace(GlobalConfig.Profile.SilkroadDirectory)
+                || !File.Exists(Path.Combine(GlobalConfig.Profile.SilkroadDirectory, "media.pk2"))
+            )
+            {
+                using var dialog = new OpenFileDialog
                 {
-                    if (Enum.TryParse<GameClientType>(clientTypeDialog.Value.ToString(), out var clientType))
-                        GlobalConfig.Profile.Bot.ClientType = clientType;
+                    Title = LanguageManager.GetLang("OpenFileDialogTitle"),
+                    Filter = "Executable (*.exe)|*.exe",
+                    FileName = "sro_client.exe",
+                };
+
+                var result = dialog.ShowDialog(this);
+                var silkroadDirectory = Path.GetDirectoryName(dialog.FileName);
+
+                if (
+                    result == DialogResult.OK
+                    && !string.IsNullOrWhiteSpace(silkroadDirectory)
+                    && File.Exists(Path.Combine(silkroadDirectory, "media.pk2"))
+                )
+                {
+                    GlobalConfig.Profile.SilkroadDirectory = silkroadDirectory;
+                    GlobalConfig.Profile.SilkroadExecutable = Path.GetFileName(dialog.FileName);
+
+                    var title = LanguageManager.GetLang("ClientTypeInputDialogTitle");
+                    var content = LanguageManager.GetLang("ClientTypeInputDialogContent");
+
+                    using var clientTypeDialog = new InputDialog(title, title, content, InputDialog.InputType.Combobox);
+                    clientTypeDialog.ShowInTaskbar = true;
+                    clientTypeDialog.StartPosition = FormStartPosition.CenterScreen;
+                    clientTypeDialog.Selector.Items.AddRange(Enum.GetNames(typeof(GameClientType)));
+                    clientTypeDialog.Selector.SelectedIndex = 2;
+                    clientTypeDialog.TopMost = true;
+
+                    if (clientTypeDialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        if (Enum.TryParse<GameClientType>(clientTypeDialog.Value?.ToString(), out var clientType))
+                            GlobalConfig.Profile.Bot.ClientType = clientType;
+                    }
+                    else
+                    {
+                        MessageBox.Show(this, LanguageManager.GetLang("ClientTypeNotSelected"));
+                        GlobalConfig.Profile.Bot.ClientType = GameClientType.Vietnam;
+                    }
+
+                    GlobalConfig.Save();
                 }
                 else
                 {
-                    MessageBox.Show(LanguageManager.GetLang("ClientTypeNotSelected"));
-                    GlobalConfig.Profile.Bot.ClientType = GameClientType.Vietnam;
+                    MessageBox.Show(this, LanguageManager.GetLang("SelectSroDirWarn"));
+                    Environment.Exit(0);
+                    return;
                 }
-                GlobalConfig.Save();
             }
-            else
-            {
-                MessageBox.Show(LanguageManager.GetLang("SelectSroDirWarn"));
-                Environment.Exit(0);
-            }
+
+            lblLoading.Text = "Loading plugins and botbases...";
+            InitializeBot();
+
+            referenceDataLoader.RunWorkerAsync();
         }
-
-        InitializeBot();
-
-        referenceDataLoader.RunWorkerAsync();
+        catch (Exception ex)
+        {
+            Log.Error($"[SplashScreen] Startup failed: {ex.Message}");
+            MessageBox.Show(
+                this,
+                $"Startup failed:\n{ex.Message}",
+                "OasisBot - Startup Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+            Environment.Exit(1);
+        }
     }
 
     /// <summary>
@@ -122,20 +149,41 @@ public partial class SplashScreen : UIWindow
     /// </param>
     private void ReferenceDataLoaderCompleted(object sender, RunWorkerCompletedEventArgs e)
     {
-        var detectDarkLight = GeneralConfig.Profile.AutoTheme;
-        if (detectDarkLight)
+        if (e.Error != null)
         {
-            if (WindowsHelper.IsDark())
-                ColorScheme.BackColor = Main.DarkThemeColor;
-            else
-                ColorScheme.BackColor = Main.LightThemeColor;
+            Log.Error($"[SplashScreen] Reference data load failed: {e.Error.Message}");
+            MessageBox.Show(
+                this,
+                $"Failed to load game data:\n{e.Error.Message}",
+                "Initialize Application - Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+        }
+        else if (!e.Cancelled && e.Result is false)
+        {
+            MessageBox.Show(
+                this,
+                @"Failed to load game data. Boot process canceled!",
+                @"Initialize Application - Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+        }
+
+        var preferDark = WindowsHelper.IsDark();
+        Color resolvedColor;
+        if (GeneralConfig.Profile.AutoTheme)
+        {
+            resolvedColor = preferDark ? Main.DarkThemeColor : Main.LightThemeColor;
         }
         else
         {
-            ColorScheme.BackColor = Color.FromArgb(GlobalConfig.Profile.ThemeColor);
+            resolvedColor = UiThemeManager.ResolveSafeThemeColor(GlobalConfig.Profile.ThemeColor, preferDark);
         }
 
-        _mainForm.RefreshTheme();
+        ColorScheme.BackColor = resolvedColor;
+        _mainForm.RefreshTheme(save: false);
 
         Close();
     }
@@ -149,8 +197,8 @@ public partial class SplashScreen : UIWindow
         {
             if (ProfileManager.ShowProfileDialog)
             {
-                var dialog = new ProfileSelectionDialog();
-                if (dialog.ShowDialog() != DialogResult.Cancel)
+                using var dialog = new ProfileSelectionDialog();
+                if (dialog.ShowDialog(this) != DialogResult.Cancel)
                     ProfileManager.SetSelectedProfile(dialog.SelectedProfile);
                 else
                     return false;
@@ -180,30 +228,40 @@ public partial class SplashScreen : UIWindow
     /// </summary>
     private void InitializeBot()
     {
+        using var scope = UiDiagnostics.MeasureScope("SplashScreen.InitializeBot");
+
         //---- Boot kernel -----
         Kernel.Initialize();
         Game.Initialize();
 
-        //---- Load Plugins ----
-        if (!Kernel.PluginManager.LoadAssemblies())
+        //---- Load Plugins (STA UI thread required: plugin views instantiate WinForms controls) ----
+        using (UiDiagnostics.MeasureScope("SplashScreen.LoadPlugins"))
         {
-            MessageBox.Show(
-                @"Failed to load plugins. Process canceled!",
-                @"Initialize Application - Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
-            return;
+            if (!Kernel.PluginManager.LoadAssemblies())
+            {
+                MessageBox.Show(
+                    this,
+                    @"Failed to load plugins. Process canceled!",
+                    @"Initialize Application - Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                return;
+            }
         }
 
-        //---- Load Botbases ----
-        if (!Kernel.BotbaseManager.LoadAssemblies())
-            MessageBox.Show(
-                @"Failed to load botbases. Process canceled!",
-                @"Initialize Application - Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
+        //---- Load Botbases (STA UI thread required: botbase views instantiate WinForms controls) ----
+        using (UiDiagnostics.MeasureScope("SplashScreen.LoadBotbases"))
+        {
+            if (!Kernel.BotbaseManager.LoadAssemblies())
+                MessageBox.Show(
+                    this,
+                    @"Failed to load botbases. Process canceled!",
+                    @"Initialize Application - Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+        }
 
         CommandManager.Initialize();
     }
@@ -217,21 +275,20 @@ public partial class SplashScreen : UIWindow
     {
         if (!Game.InitializeArchiveFiles())
         {
-            MessageBox.Show(
-                @"Failed to load game data. Boot process canceled!",
-                @"Initialize Application - Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
+            e.Result = false;
             return;
         }
 
         Game.ReferenceManager.Load(GlobalConfig.Profile.TranslationIndex, referenceDataLoader);
+        e.Result = true;
     }
 
     private void referenceDataLoader_ProgressChanged(object sender, ProgressChangedEventArgs e)
     {
-        lblLoading.Text = $"Loading: {e.UserState}";
-        progressLoading.Value = e.ProgressPercentage;
+        this.SafeUi(() =>
+        {
+            lblLoading.Text = $"Loading: {e.UserState}";
+            progressLoading.Value = Math.Clamp(e.ProgressPercentage, 0, (int)progressLoading.Maximum);
+        });
     }
 }

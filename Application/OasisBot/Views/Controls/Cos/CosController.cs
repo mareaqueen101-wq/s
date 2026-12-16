@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows.Forms;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 using SDUI.Controls;
 using CosAbility = RSBot.Core.Objects.Cos.Ability;
 using CosBase = RSBot.Core.Objects.Cos.Cos;
@@ -24,7 +25,6 @@ public partial class CosController : DoubleBufferedControl
         SetStyle(ControlStyles.AllPaintingInWmPaint, true);
         InitializeComponent();
 
-        CheckForIllegalCrossThreadCalls = false;
         Visible = false;
 
         _cachedControls = new Dictionary<string, CosControlBase>();
@@ -43,11 +43,31 @@ public partial class CosController : DoubleBufferedControl
 
     private void OnAgentServerDisconnected()
     {
-        panel.Controls.Clear();
-        panelTopCenter.Controls.Clear();
-        _cachedControls.Clear();
-        _selectedIndex = 0;
-        Visible = false;
+        this.SafeUi(() =>
+        {
+            panel.SuspendLayout();
+            panelTopCenter.SuspendLayout();
+            try
+            {
+                panel.Controls.Clear();
+                panelTopCenter.Controls.Clear();
+
+                foreach (var cached in _cachedControls.Values)
+                {
+                    cached.MiniCosControl.Click -= MiniCosControl_Click;
+                    cached.Dispose();
+                }
+
+                _cachedControls.Clear();
+                _selectedIndex = 0;
+                Visible = false;
+            }
+            finally
+            {
+                panelTopCenter.ResumeLayout(performLayout: false);
+                panel.ResumeLayout(performLayout: false);
+            }
+        });
     }
 
     private void OnSummonCos(CosBase obj)
@@ -126,33 +146,29 @@ public partial class CosController : DoubleBufferedControl
     private void TryAddControlToPanel<T>()
         where T : CosControlBase, new()
     {
-        if (!TryGetCachedControl<T>(out var control))
-            return;
-
-        var action = new Action(() =>
+        this.SafeUi(() =>
         {
+            if (!TryGetCachedControl<T>(out var control))
+                return;
+
             panel.Controls.Add(control);
             panelTopCenter.Controls.Add(control.MiniCosControl);
             control.MiniCosControl.TabIndex = panel.Controls.Count - 1;
             control.Initialize();
+            UiThemeManager.ApplyToControlTree(control, UiThemeManager.Current);
 
             ReOrder();
         });
-
-        if (panel.InvokeRequired)
-            panel.Invoke(action);
-        else
-            action();
     }
 
     private void TryRemoveControlFromPanel<T>()
         where T : CosControlBase, new()
     {
-        if (!TryGetCachedControl<T>(out var control))
-            return;
-
-        var action = new Action(() =>
+        this.SafeUi(() =>
         {
+            if (!_cachedControls.TryGetValue(typeof(T).Name, out var control))
+                return;
+
             panel.Controls.Remove(control);
             panelTopCenter.Controls.Remove(control.MiniCosControl);
             control.Reset();
@@ -161,14 +177,9 @@ public partial class CosController : DoubleBufferedControl
             for (var i = 0; i < panel.Controls.Count; i++)
                 ((CosControlBase)panel.Controls[i]).MiniCosControl.TabIndex = i;
 
-            _selectedIndex = panel.Controls.Count - 1;
+            _selectedIndex = Math.Max(0, panel.Controls.Count - 1);
             ReOrder();
         });
-
-        if (InvokeRequired)
-            panel.Invoke(action);
-        else
-            action();
     }
 
     private void ReOrder()

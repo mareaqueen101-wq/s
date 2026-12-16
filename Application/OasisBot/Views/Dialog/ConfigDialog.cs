@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Views;
@@ -18,6 +19,7 @@ public partial class ConfigDialog : UIWindowBase
     private void ExitDialog_Load(object sender, EventArgs e)
     {
         LanguageManager.Translate(this, Kernel.Language);
+        UiThemeManager.ApplyToControlTree(this);
 
         var proxy = GlobalConfig.Profile.Bot.Proxy;
         if (proxy == null)

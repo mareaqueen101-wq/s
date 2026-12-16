@@ -57,6 +57,11 @@ public partial class NavMeshRenderer : DoubleBufferedControl
         _smallFont = new Font("Arial", 32f);
         _transform = new NavMeshTransform(Vector3.Zero);
         _mouseTransform = new NavMeshTransform(Vector3.Zero);
+        Disposed += (_, _) =>
+        {
+            _font.Dispose();
+            _smallFont.Dispose();
+        };
     }
 
     public void Update(NavMeshTransform transform)
@@ -133,7 +138,7 @@ public partial class NavMeshRenderer : DoubleBufferedControl
         matrix.Invert();
         g.MultiplyTransform(matrix);
 
-        var textBrush = new SolidBrush(SDUI.ColorScheme.ForeColor);
+        using var textBrush = new SolidBrush(SDUI.ColorScheme.ForeColor);
 
         g.DrawString($"Player: {_transform}", DefaultFont, textBrush, 0, 0);
         g.DrawString($"Cursor: {_mouseTransform}", DefaultFont, textBrush, 0, 12);
@@ -148,7 +153,7 @@ public partial class NavMeshRenderer : DoubleBufferedControl
 
         foreach (var block in dungeon.Blocks.Where(b => b.FloorIndex == currentBlock.FloorIndex))
         {
-            var blockMatrix = new Matrix();
+            using var blockMatrix = new Matrix();
             blockMatrix.RotateAt(block.Yaw * (180.0f / MathF.PI), block.LocalPosition.ToPointF());
             blockMatrix.Translate(block.LocalPosition.X, block.LocalPosition.Z);
 
@@ -171,7 +176,7 @@ public partial class NavMeshRenderer : DoubleBufferedControl
         var dx = (terrain.Region.X - _transform.Region.X) * RID.Width;
         var dz = (terrain.Region.Z - _transform.Region.Z) * RID.Length;
 
-        var matrix = new Matrix();
+        using var matrix = new Matrix();
         matrix.Translate(dx, dz);
 
         g.MultiplyTransform(matrix);
@@ -214,7 +219,7 @@ public partial class NavMeshRenderer : DoubleBufferedControl
             if (set.Contains(obj.WorldUID))
                 continue;
 
-            var objMatrix = new Matrix();
+            using var objMatrix = new Matrix();
             objMatrix.RotateAt(obj.Yaw * (180.0f / MathF.PI), obj.LocalPosition.ToPointF());
             objMatrix.Translate(obj.LocalPosition.X, obj.LocalPosition.Z);
 
@@ -239,7 +244,7 @@ public partial class NavMeshRenderer : DoubleBufferedControl
     {
         if (_drawObjectGround)
         {
-            var brush = new SolidBrush(id.ToColor());
+            using var brush = new SolidBrush(id.ToColor());
             foreach (var cell in obj.Cells)
             {
                 g.FillTriangleF(brush, cell.Triangle);
