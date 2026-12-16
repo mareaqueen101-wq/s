@@ -9,7 +9,9 @@ public class LocalFolder : IFolder
         Path = path;
         FileSystem = fileSystem;
 
-        _directoryInfo = new DirectoryInfo(path);
+        _directoryInfo = new DirectoryInfo(
+            string.IsNullOrEmpty(path) ? fileSystem.BasePath : System.IO.Path.Combine(fileSystem.BasePath, path)
+        );
     }
 
     public IFileSystem FileSystem { get; }

@@ -20,6 +20,8 @@ public class HardeningRegressionTests
     [Fact]
     public void Packet_WriteObjectOverloads_HandleNullAndOverflow()
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
         using var packet = new Packet(0x1010);
         packet.WriteString((object)null);
         packet.WriteUnicode((object)null);
