@@ -45,6 +45,7 @@ jobs:
           & $installScript -Runtime windowsdesktop -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "DOTNET_ROOT(x86)=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DOTNET_ROOT_X86=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup MSBuild.exe
         uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
@@ -73,6 +74,9 @@ jobs:
       - name: Run Core tests
         shell: pwsh
         run: |
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          $env:DOTNET_ROOT = $x86Root
+          $env:DOTNET_ROOT_X86 = $x86Root
           $testExe = 'tests\RSBot.Core.Tests\bin\x86\Release\net10.0-windows\RSBot.Core.Tests.exe'
           if (-not (Test-Path $testExe)) { throw "Expected Release x86 test executable not found at $testExe" }
           & $testExe
