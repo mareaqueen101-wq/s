@@ -9,6 +9,7 @@ using RSBot.Alchemy.Helper;
 using RSBot.Core;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Alchemy.Views.Settings;
@@ -16,13 +17,12 @@ namespace RSBot.Alchemy.Views.Settings;
 [ToolboxItem(false)]
 public partial class AttributesSettingsView : DoubleBufferedControl
 {
-    private List<AttributeInfoPanel> _attributePanels;
+    private List<AttributeInfoPanel> _attributePanels = new();
+    private bool _eventsSubscribed;
 
     public AttributesSettingsView()
     {
         InitializeComponent();
-
-        CheckForIllegalCrossThreadCalls = false;
 
         EventManager.SubscribeEvent("OnEnterGame", SubscribeMainFormEvents);
     }
@@ -35,20 +35,23 @@ public partial class AttributesSettingsView : DoubleBufferedControl
 
             var attributes = new List<AttributeBundleConfig.AttributeBundleConfigItem>(10);
 
-            foreach (var attributePanel in _attributePanels)
+            if (_attributePanels != null)
             {
-                if (!attributePanel.Checked)
-                    continue;
+                foreach (var attributePanel in _attributePanels)
+                {
+                    if (!attributePanel.Checked)
+                        continue;
 
-                if (attributePanel.Stones != null && attributePanel.Stones.Any())
-                    attributes.Add(
-                        new AttributeBundleConfig.AttributeBundleConfigItem
-                        {
-                            Group = attributePanel.AttributeGroup,
-                            MaxValue = attributePanel.MaxValue,
-                            Stone = attributePanel.Stones.First(),
-                        }
-                    );
+                    if (attributePanel.Stones != null && attributePanel.Stones.Any())
+                        attributes.Add(
+                            new AttributeBundleConfig.AttributeBundleConfigItem
+                            {
+                                Group = attributePanel.AttributeGroup,
+                                MaxValue = attributePanel.MaxValue,
+                                Stone = attributePanel.Stones.First(),
+                            }
+                        );
+                }
             }
 
             result.Attributes = attributes;
@@ -60,85 +63,103 @@ public partial class AttributesSettingsView : DoubleBufferedControl
     private InventoryItem? SelectedItem { get; set; }
 
     /// <summary>
-    ///     Subscribes to the ItemChanged event
+    ///     Subscribes to the ItemChanged event once.
     /// </summary>
     private void SubscribeMainFormEvents()
     {
-        if (Globals.View != null)
+        if (_eventsSubscribed || Globals.View == null)
+            return;
+
+        Globals.View.ItemChanged += View_ItemChanged;
+        Globals.View.EngineChanged += View_EngineChanged;
+        _eventsSubscribed = true;
+    }
+
+    private void DisposeExistingPanels()
+    {
+        foreach (Control existing in Controls.Cast<Control>().ToArray())
         {
-            Globals.View.ItemChanged += View_ItemChanged;
-            Globals.View.EngineChanged += View_EngineChanged;
+            if (existing is AttributeInfoPanel panel)
+                panel.OnChange -= PanelOnChange;
+
+            Controls.Remove(existing);
+            existing.Dispose();
         }
     }
 
     public void PopulateView()
     {
-        try
+        this.SafeUi(() =>
         {
-            _attributePanels = new List<AttributeInfoPanel>(6);
-            var selectedItem = Globals.View.SelectedItem;
-
-            if (selectedItem == null)
-                return;
-
-            var availableItemAttributes = ItemAttributesInfo.GetAvailableAttributeGroupsForItem(selectedItem.Record);
-
-            if (availableItemAttributes == null)
+            try
             {
-                Log.Error(
-                    $"[Alchemy] Could not identify the selected item's attribute information. [ItemId = {selectedItem.ItemId}]"
+                var selectedItem = Globals.View?.SelectedItem;
+                if (selectedItem == null)
+                    return;
+
+                var availableItemAttributes = ItemAttributesInfo.GetAvailableAttributeGroupsForItem(
+                    selectedItem.Record
                 );
 
-                return;
-            }
-
-            if (Globals.Botbase.AttributeBundleConfig == null)
-                Globals.Botbase.AttributeBundleConfig = BundleConfig;
-
-            foreach (var attributeGroup in availableItemAttributes)
-            {
-                var matchingStones = AlchemyItemHelper.GetAttributeStones(selectedItem, attributeGroup);
-
-                var config = Globals.Botbase.AttributeBundleConfig.Attributes.FirstOrDefault(x =>
-                    x.Group == attributeGroup
-                );
-
-                var panel = new AttributeInfoPanel(
-                    attributeGroup,
-                    matchingStones,
-                    selectedItem,
-                    config == null ? 0 : config.MaxValue
-                )
+                if (availableItemAttributes == null)
                 {
-                    Dock = DockStyle.Top,
-                };
-                _attributePanels.Add(panel);
+                    Log.Error(
+                        $"[Alchemy] Could not identify the selected item's attribute information. [ItemId = {selectedItem.ItemId}]"
+                    );
 
-                if (config == null || !matchingStones.Any())
-                {
-                    panel.OnChange += PanelOnChange;
-
-                    continue;
+                    return;
                 }
 
-                panel.Checked = true;
-                panel.OnChange += PanelOnChange;
+                if (Globals.Botbase.AttributeBundleConfig == null)
+                    Globals.Botbase.AttributeBundleConfig = BundleConfig;
+
+                var newPanels = new List<AttributeInfoPanel>(6);
+                foreach (var attributeGroup in availableItemAttributes)
+                {
+                    var matchingStones = AlchemyItemHelper.GetAttributeStones(selectedItem, attributeGroup);
+
+                    var config = Globals.Botbase.AttributeBundleConfig.Attributes.FirstOrDefault(x =>
+                        x.Group == attributeGroup
+                    );
+
+                    var panel = new AttributeInfoPanel(
+                        attributeGroup,
+                        matchingStones,
+                        selectedItem,
+                        config == null ? 0 : config.MaxValue
+                    )
+                    {
+                        Dock = DockStyle.Top,
+                    };
+                    newPanels.Add(panel);
+
+                    if (config != null && matchingStones.Any())
+                        panel.Checked = true;
+
+                    panel.OnChange += PanelOnChange;
+                }
+
+                _attributePanels = newPanels;
+
+                SuspendLayout();
+                try
+                {
+                    DisposeExistingPanels();
+                    Controls.AddRange(_attributePanels.ToArray());
+                    UiThemeManager.ApplyToControlTree(this);
+                }
+                finally
+                {
+                    ResumeLayout(performLayout: true);
+                }
+
+                Globals.Botbase.AttributeBundleConfig = BundleConfig;
             }
-
-            BeginInvoke(() =>
+            catch (Exception ex)
             {
-                Hide();
-                Controls.Clear();
-                Controls.AddRange(_attributePanels.ToArray());
-                Show();
-            });
-
-            Globals.Botbase.AttributeBundleConfig = BundleConfig;
-        }
-        catch (Exception ex)
-        {
-            Log.Debug($"[Alchemy] Error refreshing attributes view: {ex.Message}");
-        }
+                Log.Debug($"[Alchemy] Error refreshing attributes view: {ex.Message}");
+            }
+        });
     }
 
     private void PanelOnChange(bool @checked, int maxValue)

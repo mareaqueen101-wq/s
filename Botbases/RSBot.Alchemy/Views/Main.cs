@@ -10,6 +10,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Alchemy.Views;
@@ -24,8 +25,6 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     public Main()
     {
-        CheckForIllegalCrossThreadCalls = false;
-
         InitializeComponent();
         SetStyle(
             ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer,
@@ -52,6 +51,15 @@ public partial class Main : DoubleBufferedControl
         panelSettings.Controls.Add(_enhanceSettingsView);
         panelSettings.Controls.Add(_magicOptionsSettingsView);
         panelSettings.Controls.Add(_attributeSettingsView);
+
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     #endregion Constructor
@@ -134,19 +142,20 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void ReloadItemList()
     {
-        IsRefreshing = true;
-
-        comboItem.Items.Clear();
-
-        var items = Game
-            .Player.Inventory.Where(i => i.Record.IsEquip && !i.Record.IsAvatar && !i.Record.IsJobOutfit)
-            .ToList();
-
-        try
+        this.SafeUi(() =>
         {
-            foreach (var item in items)
+            if (Game.Player?.Inventory == null)
+                return;
+
+            IsRefreshing = true;
+            comboItem.BeginUpdate();
+            try
             {
-                var newComboItem = new InventoryItemComboboxItem(item);
+                comboItem.Items.Clear();
+
+                var items = Game
+                    .Player.Inventory.Where(i => i.Record.IsEquip && !i.Record.IsAvatar && !i.Record.IsJobOutfit)
+                    .ToList();
 
                 int firstSlot = 13;
                 if (
@@ -160,24 +169,30 @@ public partial class Main : DoubleBufferedControl
                 )
                     firstSlot = 17; //4 slots for relics
 
-                if (item.Slot >= firstSlot)
-                    comboItem.Items.Add(newComboItem);
+                foreach (var item in items)
+                {
+                    var newComboItem = new InventoryItemComboboxItem(item);
 
-                if (SelectedItem != null && item.Slot == SelectedItem.Slot)
-                    comboItem.SelectedItem = newComboItem;
+                    if (item.Slot >= firstSlot)
+                        comboItem.Items.Add(newComboItem);
+
+                    if (SelectedItem != null && item.Slot == SelectedItem.Slot)
+                        comboItem.SelectedItem = newComboItem;
+                }
             }
-        }
-        catch (Exception e)
-        {
-            Log.Debug($"[Alchemy] Unknown error while reloading item list: {e.Message}");
-        }
-        finally
-        {
-            IsRefreshing = false;
-        }
+            catch (Exception e)
+            {
+                Log.Debug($"[Alchemy] Unknown error while reloading item list: {e.Message}");
+            }
+            finally
+            {
+                comboItem.EndUpdate();
+                IsRefreshing = false;
+            }
 
-        if (comboItem.SelectedItem == null)
-            SelectedItem = null;
+            if (comboItem.SelectedItem == null)
+                SelectedItem = null;
+        });
     }
 
     /// <summary>
@@ -232,16 +247,16 @@ public partial class Main : DoubleBufferedControl
     /// <param name="message"></param>
     public void AddLog(string itemName, string message)
     {
-        var item = new ListViewItem(itemName);
-
-        item.SubItems.Add(message);
-
-        lvLog.Items.Add(item);
-
-        //Scroll to bottom of the list
-        lvLog.Items[lvLog.Items.Count - 1].EnsureVisible();
-
         Log.Notify($"[Alchemy] [{itemName}]: {message}");
+
+        this.SafeUi(() =>
+        {
+            var item = new ListViewItem(itemName);
+            item.SubItems.Add(message);
+
+            lvLog.Items.Add(item);
+            lvLog.Items[lvLog.Items.Count - 1].EnsureVisible();
+        });
     }
 
     #endregion Methods
@@ -255,7 +270,7 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e"></param>
     private void linkRefreshItemList_Click(object sender, EventArgs e)
     {
-        Invoke(ReloadItemList);
+        ReloadItemList();
     }
 
     /// <summary>
@@ -266,23 +281,28 @@ public partial class Main : DoubleBufferedControl
     private void comboItem_SelectedIndexChanged(object sender, EventArgs e)
     {
         IsRefreshing = true;
+        try
+        {
+            if (comboItem.SelectedIndex < 0)
+                return;
 
-        if (comboItem.SelectedIndex < 0)
-            return;
-        var selectedItem = (InventoryItemComboboxItem)comboItem.Items[comboItem.SelectedIndex];
-        SelectedItem = selectedItem.InventoryItem;
+            var selectedItem = (InventoryItemComboboxItem)comboItem.Items[comboItem.SelectedIndex];
+            SelectedItem = selectedItem.InventoryItem;
 
-        if (SelectedItem == null)
-            return;
+            if (SelectedItem == null)
+                return;
 
-        Invoke(() => PopulateAttributes(SelectedItem));
-        Invoke(() => PopulateMagicOptions(SelectedItem));
+            PopulateAttributes(SelectedItem);
+            PopulateMagicOptions(SelectedItem);
 
-        lblDegree.Text = SelectedItem.Record.Degree.ToString();
-        lblOptLevel.Text = $"+{SelectedItem.OptLevel}";
-        ItemChanged?.Invoke(SelectedItem);
-
-        IsRefreshing = false;
+            lblDegree.Text = SelectedItem.Record.Degree.ToString();
+            lblOptLevel.Text = $"+{SelectedItem.OptLevel}";
+            ItemChanged?.Invoke(SelectedItem);
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
     }
 
     /// <summary>

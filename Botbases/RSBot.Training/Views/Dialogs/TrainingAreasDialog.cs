@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Objects;
 using RSBot.Core.PlayerConfigProfile;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Training.Views.Dialogs;
@@ -16,6 +17,7 @@ public partial class TrainingAreasDialog : UIWindowBase
     public TrainingAreasDialog()
     {
         InitializeComponent();
+        UiThemeManager.ApplyToControlTree(this);
     }
 
     private void buttonAccept_Click(object sender, EventArgs e)
@@ -129,9 +131,9 @@ public partial class TrainingAreasDialog : UIWindowBase
 
     private void createToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        var dialog = new CreateTrainingAreaDialog();
+        using var dialog = new CreateTrainingAreaDialog();
 
-        if (dialog.ShowDialog() == DialogResult.OK)
+        if (dialog.ShowDialog(this) == DialogResult.OK)
         {
             var position = Game.Player.Position;
 

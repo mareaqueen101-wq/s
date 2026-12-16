@@ -40,8 +40,6 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
         int maxValue = 22
     )
     {
-        CheckForIllegalCrossThreadCalls = false;
-
         InitializeComponent();
 
         AttributeGroup = group;
@@ -51,7 +49,8 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
 
         SetMaxValue(maxValue);
 
-        var totalAmount = stones == null || !stones.Any() ? 0 : stones.Sum(i => i.Amount);
+        var hasStones = stones != null && stones.Any();
+        var totalAmount = !hasStones ? 0 : stones.Sum(i => i.Amount);
 
         if (totalAmount == 0)
         {
@@ -71,8 +70,8 @@ public partial class AttributeInfoPanel : DoubleBufferedControl
         checkSelected.CheckedChanged += CheckSelected_CheckedChanged;
         comboMaxValue.SelectedIndexChanged += ComboMaxValue_SelectedIndexChanged;
 
-        if (Stones.Any())
-            tipStone.SetToolTip(checkSelected, $"{Stones.First().Record.GetRealName()}x{totalAmount}");
+        if (hasStones)
+            tipStone.SetToolTip(checkSelected, $"{stones.First().Record.GetRealName()}x{totalAmount}");
 
         if (GetMaxValue() <= _currentAttribute.GetPercentage(_currentAttributeSlot))
             lblFinished.Show();

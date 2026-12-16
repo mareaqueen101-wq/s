@@ -13,6 +13,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Item;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Alchemy.Views.Settings;
@@ -23,6 +24,7 @@ public partial class MagicOptionsSettingsView : DoubleBufferedControl
     #region Members
 
     private bool _reloadConfig;
+    private bool _eventsSubscribed;
 
     #endregion Members
 
@@ -33,8 +35,6 @@ public partial class MagicOptionsSettingsView : DoubleBufferedControl
     /// </summary>
     public MagicOptionsSettingsView()
     {
-        CheckForIllegalCrossThreadCalls = false;
-
         InitializeComponent();
 
         EventManager.SubscribeEvent("OnEnterGame", SubscribeMainFormEvents);
@@ -53,15 +53,16 @@ public partial class MagicOptionsSettingsView : DoubleBufferedControl
     #region Events
 
     /// <summary>
-    ///     Subscribes to the ItemChanged event
+    ///     Subscribes to the ItemChanged event once.
     /// </summary>
     private void SubscribeMainFormEvents()
     {
-        if (Globals.View != null)
-        {
-            Globals.View.ItemChanged += View_ItemChanged;
-            Globals.View.EngineChanged += View_EngineChanged;
-        }
+        if (_eventsSubscribed || Globals.View == null)
+            return;
+
+        Globals.View.ItemChanged += View_ItemChanged;
+        Globals.View.EngineChanged += View_EngineChanged;
+        _eventsSubscribed = true;
     }
 
     private void View_EngineChanged(InventoryItem item, AlchemyEngine alchemyEngine)
@@ -109,124 +110,122 @@ public partial class MagicOptionsSettingsView : DoubleBufferedControl
     /// </summary>
     public void PopulateListView()
     {
-        if (Globals.View.SelectedItem == null)
-            return;
-
-        try
+        this.SafeUi(() =>
         {
-            lvMagicOptions.BeginUpdate();
-            lvMagicOptions.Items.Clear();
-            _reloadConfig = false;
-
-            var selectedItem = Globals.View.SelectedItem;
+            var selectedItem = Globals.View?.SelectedItem;
             if (selectedItem == null)
-            {
-                lvMagicOptions.EndUpdate();
                 return;
-            }
 
-            var assignments = Game.ReferenceManager.GetAssignments(
-                selectedItem.Record.TypeID3,
-                selectedItem.Record.TypeID4
-            );
-            foreach (var assignment in assignments)
+            lvMagicOptions.BeginUpdate();
+            try
             {
-                if (assignment == null)
-                    continue;
+                lvMagicOptions.Items.Clear();
+                _reloadConfig = false;
 
-                var matchingMagicStones = AlchemyItemHelper.GetStonesByGroup(selectedItem, assignment.Group);
+                var assignments = Game.ReferenceManager.GetAssignments(
+                    selectedItem.Record.TypeID3,
+                    selectedItem.Record.TypeID4
+                );
+                var palette = UiThemeManager.Current;
+                var boldFont = UiDesignTokens.GetFont(UiFontRole.BodyBold);
 
-                MagicOptionInfo currentMagicOptionInfo = null;
-                if (selectedItem.MagicOptions != null)
-                    foreach (var magicOption in selectedItem.MagicOptions)
+                foreach (var assignment in assignments)
+                {
+                    if (assignment == null)
+                        continue;
+
+                    var matchingMagicStones = AlchemyItemHelper.GetStonesByGroup(selectedItem, assignment.Group);
+
+                    MagicOptionInfo currentMagicOptionInfo = null;
+                    if (selectedItem.MagicOptions != null)
                     {
-                        ;
-                        if (magicOption.Record?.Group != assignment.Group)
-                            continue;
-
-                        if (magicOption.Record.Level != selectedItem.Record.Degree)
+                        foreach (var magicOption in selectedItem.MagicOptions)
                         {
-                            //Fix in case the server sends a lower magic option id than expected (dunno why this happens)
-                            var actualMagicOption = Game.ReferenceManager.GetMagicOption(
-                                assignment.Group,
-                                (byte)selectedItem.Record.Degree
-                            );
+                            if (magicOption.Record?.Group != assignment.Group)
+                                continue;
 
-                            matchingMagicStones = AlchemyItemHelper.GetStonesByGroup(
-                                magicOption.Record.Level,
-                                assignment.Group
-                            );
-
-                            currentMagicOptionInfo = new MagicOptionInfo
+                            if (magicOption.Record.Level != selectedItem.Record.Degree)
                             {
-                                Id = actualMagicOption.Id,
-                                Value = magicOption.Value,
-                            };
-                        }
-                        else
-                        {
-                            currentMagicOptionInfo = magicOption;
-                        }
+                                var actualMagicOption = Game.ReferenceManager.GetMagicOption(
+                                    assignment.Group,
+                                    (byte)selectedItem.Record.Degree
+                                );
 
-                        break;
+                                matchingMagicStones = AlchemyItemHelper.GetStonesByGroup(
+                                    magicOption.Record.Level,
+                                    assignment.Group
+                                );
+
+                                currentMagicOptionInfo = new MagicOptionInfo
+                                {
+                                    Id = actualMagicOption.Id,
+                                    Value = magicOption.Value,
+                                };
+                            }
+                            else
+                            {
+                                currentMagicOptionInfo = magicOption;
+                            }
+
+                            break;
+                        }
                     }
 
-                var canBeIncreased = !!matchingMagicStones.Any();
+                    var canBeIncreased = matchingMagicStones.Any();
 
-                //Max option
-                if (
-                    currentMagicOptionInfo != null
-                    && currentMagicOptionInfo.Value >= currentMagicOptionInfo.Record.GetMaxValue()
-                )
-                    canBeIncreased = false;
+                    if (
+                        currentMagicOptionInfo != null
+                        && currentMagicOptionInfo.Value >= currentMagicOptionInfo.Record.GetMaxValue()
+                    )
+                        canBeIncreased = false;
 
-                var refMagicOption = Game.ReferenceManager.GetMagicOption(
-                    assignment.Group,
-                    (byte)selectedItem.Record.Degree
-                );
-                if (refMagicOption == null)
-                    continue;
+                    var refMagicOption = Game.ReferenceManager.GetMagicOption(
+                        assignment.Group,
+                        (byte)selectedItem.Record.Degree
+                    );
+                    if (refMagicOption == null)
+                        continue;
 
-                var item = new ListViewItem(assignment.GetGroupTranslation())
-                {
-                    Tag = new MagicStoneListViewItemTag
+                    var item = new ListViewItem(assignment.GetGroupTranslation())
                     {
-                        Item = matchingMagicStones.FirstOrDefault(),
-                        MagicOption = assignment,
-                        MagicOptionInfo = currentMagicOptionInfo,
-                    },
-                    ForeColor = canBeIncreased ? Color.Green : Color.Red,
-                };
+                        Tag = new MagicStoneListViewItemTag
+                        {
+                            Item = matchingMagicStones.FirstOrDefault(),
+                            MagicOption = assignment,
+                            MagicOptionInfo = currentMagicOptionInfo,
+                        },
+                        ForeColor = canBeIncreased ? palette.Success : palette.Error,
+                        Font = boldFont,
+                    };
 
-                item.SubItems.Add(currentMagicOptionInfo == null ? "0" : currentMagicOptionInfo.Value.ToString());
-                item.SubItems.Add(refMagicOption.GetMaxValue().ToString());
-                item.SubItems.Add(!matchingMagicStones.Any() ? "x0" : $"x{matchingMagicStones.Sum(i => i.Amount)}");
+                    item.SubItems.Add(currentMagicOptionInfo == null ? "0" : currentMagicOptionInfo.Value.ToString());
+                    item.SubItems.Add(refMagicOption.GetMaxValue().ToString());
+                    item.SubItems.Add(
+                        !matchingMagicStones.Any() ? "x0" : $"x{matchingMagicStones.Sum(i => i.Amount)}"
+                    );
 
-                if (
-                    Globals.Botbase.MagicBundleConfig != null
-                    && Globals.Botbase.MagicBundleConfig.MagicStones.Keys.FirstOrDefault(i =>
-                        i.Record.ID == matchingMagicStones.FirstOrDefault()?.ItemId
-                    ) != null
-                    && canBeIncreased
-                )
-                    item.Checked = true;
-                else
-                    item.Checked = false;
+                    item.Checked =
+                        Globals.Botbase.MagicBundleConfig != null
+                        && Globals.Botbase.MagicBundleConfig.MagicStones.Keys.FirstOrDefault(i =>
+                            i.Record.ID == matchingMagicStones.FirstOrDefault()?.ItemId
+                        ) != null
+                        && canBeIncreased;
 
-                item.Font = new Font(Font, FontStyle.Bold);
+                    lvMagicOptions.Items.Add(item);
+                }
 
-                lvMagicOptions.Items.Add(item);
+                _reloadConfig = true;
+                ReloadConfig();
             }
-
-            lvMagicOptions.EndUpdate();
-            _reloadConfig = true;
-
-            ReloadConfig();
-        }
-        catch (Exception ex)
-        {
-            Log.Debug($"[Alchemy] Unknown error while populating magic options settings list: {ex.Message}");
-        }
+            catch (Exception ex)
+            {
+                Log.Debug($"[Alchemy] Unknown error while populating magic options settings list: {ex.Message}");
+            }
+            finally
+            {
+                lvMagicOptions.EndUpdate();
+            }
+        });
     }
 
     /// <summary>

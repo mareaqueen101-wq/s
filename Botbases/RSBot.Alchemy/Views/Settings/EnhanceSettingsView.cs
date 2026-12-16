@@ -8,6 +8,7 @@ using RSBot.Alchemy.Bundle.Enhance;
 using RSBot.Alchemy.Helper;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Alchemy.Views.Settings;
@@ -18,6 +19,7 @@ public partial class EnhanceSettingsView : DoubleBufferedControl
     #region Member
 
     private InventoryItem _selectedItem;
+    private bool _eventsSubscribed;
 
     #endregion Member
 
@@ -28,7 +30,6 @@ public partial class EnhanceSettingsView : DoubleBufferedControl
     /// </summary>
     public EnhanceSettingsView()
     {
-        CheckForIllegalCrossThreadCalls = false;
         InitializeComponent();
         SetStyle(
             ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer,
@@ -68,11 +69,12 @@ public partial class EnhanceSettingsView : DoubleBufferedControl
     /// </summary>
     private void SubscribeMainFormEvents()
     {
-        if (Globals.View == null)
+        if (_eventsSubscribed || Globals.View == null)
             return;
 
         Globals.View.EngineChanged += View_EngineChanged;
         Globals.View.ItemChanged += View_ItemChanged;
+        _eventsSubscribed = true;
     }
 
     /// <summary>
@@ -80,80 +82,90 @@ public partial class EnhanceSettingsView : DoubleBufferedControl
     /// </summary>
     private void PopulateView()
     {
-        if (Globals.View == null || Globals.View.SelectedItem == null)
+        this.SafeUi(() =>
         {
-            Enabled = false;
+            if (Globals.View == null || Globals.View.SelectedItem == null)
+            {
+                Enabled = false;
+                return;
+            }
 
-            return;
-        }
+            _selectedItem = Globals.View.SelectedItem;
 
-        _selectedItem = Globals.View.SelectedItem;
+            lblCurrentOptLevel.Text = _selectedItem == null ? "+0" : $"+{Globals.View.SelectedItem.OptLevel}";
 
-        lblCurrentOptLevel.Text = _selectedItem == null ? "+0" : $"+{Globals.View.SelectedItem.OptLevel}";
+            var type = AlchemyItemHelper.ElixirType.Unspecified;
 
-        var type = AlchemyItemHelper.ElixirType.Unspecified;
+            var accessorryTypeId3 = new byte[] { 5, 12 };
+            var armorTypeId3 = new byte[] { 1, 2, 3, 9, 10, 11 };
 
-        var accessorryTypeId3 = new byte[] { 5, 12 };
-        var armorTypeId3 = new byte[] { 1, 2, 3, 9, 10, 11 };
+            if (_selectedItem.Record.TypeID3 == 4 && _selectedItem.Record.TypeID2 == 1)
+                type = AlchemyItemHelper.ElixirType.Shield;
 
-        if (_selectedItem.Record.TypeID3 == 4 && _selectedItem.Record.TypeID2 == 1)
-            type = AlchemyItemHelper.ElixirType.Shield;
+            if (_selectedItem.Record.TypeID3 == 6 && _selectedItem.Record.TypeID2 == 1)
+                type = AlchemyItemHelper.ElixirType.Weapon;
 
-        if (_selectedItem.Record.TypeID3 == 6 && _selectedItem.Record.TypeID2 == 1)
-            type = AlchemyItemHelper.ElixirType.Weapon;
+            if (accessorryTypeId3.Contains(_selectedItem.Record.TypeID3) && _selectedItem.Record.TypeID2 == 1)
+                type = AlchemyItemHelper.ElixirType.Accessory;
 
-        if (accessorryTypeId3.Contains(_selectedItem.Record.TypeID3) && _selectedItem.Record.TypeID2 == 1)
-            type = AlchemyItemHelper.ElixirType.Accessory;
+            if (armorTypeId3.Contains(_selectedItem.Record.TypeID3) && _selectedItem.Record.TypeID2 == 1)
+                type = AlchemyItemHelper.ElixirType.Protector;
 
-        if (armorTypeId3.Contains(_selectedItem.Record.TypeID3) && _selectedItem.Record.TypeID2 == 1)
-            type = AlchemyItemHelper.ElixirType.Protector;
+            var matchingElixirs = AlchemyItemHelper.GetElixirItems(_selectedItem.Record.Degree, type);
 
-        var matchingElixirs = AlchemyItemHelper.GetElixirItems(_selectedItem.Record.Degree, type);
+            comboElixir.BeginUpdate();
+            try
+            {
+                comboElixir.Items.Clear();
 
-        comboElixir.Items.Clear();
+                var index = 0;
+                foreach (var items in matchingElixirs.GroupBy(i => i.ItemId))
+                {
+                    comboElixir.Items.Add(new ElixirComboboxItem(items));
 
-        var index = 0;
-        foreach (var items in matchingElixirs.GroupBy(i => i.ItemId))
-        {
-            comboElixir.Items.Add(new ElixirComboboxItem(items));
+                    if (items.Key == Globals.Botbase.EnhanceBundleConfig?.Elixirs?.FirstOrDefault()?.ItemId)
+                        comboElixir.SelectedIndex = index;
 
-            if (items.Key == Globals.Botbase.EnhanceBundleConfig?.Elixirs?.FirstOrDefault()?.ItemId)
-                comboElixir.SelectedIndex = index;
+                    index++;
+                }
 
-            index++;
-        }
+                if (comboElixir.Items.Count > 0 && comboElixir.SelectedItem == null)
+                    comboElixir.SelectedIndex = 0;
+            }
+            finally
+            {
+                comboElixir.EndUpdate();
+            }
 
-        if (comboElixir.Items.Count > 0 && comboElixir.SelectedItem == null)
-            comboElixir.SelectedIndex = 0;
+            var luckyPowders = AlchemyItemHelper.GetLuckyPowders(_selectedItem);
+            lblLuckyPowderCount.Text = $"x{luckyPowders.Sum(i => i.Amount)}";
 
-        var luckyPowders = AlchemyItemHelper.GetLuckyPowders(_selectedItem);
-        lblLuckyPowderCount.Text = $"x{luckyPowders.Sum(i => i.Amount)}";
+            var luckyStones = AlchemyItemHelper.GetLuckyStone(_selectedItem);
+            checkUseLuckyStones.Enabled = luckyStones != null && luckyStones.Amount > 0;
 
-        var luckyStones = AlchemyItemHelper.GetLuckyStone(_selectedItem);
-        checkUseLuckyStones.Enabled = luckyStones != null && luckyStones.Amount > 0;
+            if (luckyStones == null)
+                checkUseLuckyStones.Checked = false;
+            lblLuckyCount.Text = luckyStones == null ? "x0" : $"x{luckyStones.Amount}";
 
-        if (luckyStones == null)
-            checkUseLuckyStones.Checked = false;
-        lblLuckyCount.Text = luckyStones == null ? "x0" : $"x{luckyStones.Amount}";
+            var astralStones = AlchemyItemHelper.GetAstralStone(_selectedItem);
+            if (astralStones == null)
+                checkUseAstralStones.Checked = false;
+            checkUseAstralStones.Enabled = astralStones != null && astralStones.Amount > 0;
+            lblAstralCount.Text = astralStones == null ? "x0" : $"x{astralStones.Amount}";
 
-        var astralStones = AlchemyItemHelper.GetAstralStone(_selectedItem);
-        if (astralStones == null)
-            checkUseAstralStones.Checked = false;
-        checkUseAstralStones.Enabled = astralStones != null && astralStones.Amount > 0;
-        lblAstralCount.Text = astralStones == null ? "x0" : $"x{astralStones.Amount}";
+            var immortalStones = AlchemyItemHelper.GetImmortalStone(_selectedItem);
+            if (immortalStones == null)
+                checkUseImmortalStones.Checked = false;
+            checkUseImmortalStones.Enabled = immortalStones != null && immortalStones.Amount > 0;
 
-        var immortalStones = AlchemyItemHelper.GetImmortalStone(_selectedItem);
-        if (immortalStones == null)
-            checkUseAstralStones.Checked = false;
-        checkUseImmortalStones.Enabled = immortalStones != null && immortalStones.Amount > 0;
+            lblImmortalCount.Text = immortalStones == null ? "x0" : $"x{immortalStones.Amount}";
 
-        lblImmortalCount.Text = immortalStones == null ? "x0" : $"x{immortalStones.Amount}";
+            var steadyStones = AlchemyItemHelper.GetSteadyStone(_selectedItem);
+            checkUseSteadyStones.Enabled = steadyStones != null && steadyStones.Amount > 0;
+            lblSteadyStonesCount.Text = steadyStones == null ? "x0" : $"x{steadyStones.Amount}";
 
-        var steadyStones = AlchemyItemHelper.GetSteadyStone(_selectedItem);
-        checkUseSteadyStones.Enabled = steadyStones != null && steadyStones.Amount > 0;
-        lblSteadyStonesCount.Text = steadyStones == null ? "x0" : $"x{steadyStones.Amount}";
-
-        Enabled = true;
+            Enabled = true;
+        });
     }
 
     #endregion Methods
