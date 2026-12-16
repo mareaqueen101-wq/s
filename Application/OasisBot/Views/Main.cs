@@ -902,7 +902,7 @@ public partial class Main : UIWindow
         if (WindowState != FormWindowState.Minimized)
             return;
 
-        if (!GlobalConfig.Profile.TrayWhenMinimize)
+        if (!GlobalConfig.Profile.Bot.TrayWhenMinimize)
             return;
 
         notifyIcon.Visible = true;

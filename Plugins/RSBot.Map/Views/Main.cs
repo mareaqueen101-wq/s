@@ -123,6 +123,69 @@ public partial class Main : DoubleBufferedControl
             panelNavMeshRendererCanvas.Controls.Add(_navMeshRenderer);
             labelSectorInfo.Visible = true;
         }
+
+        panel1.Resize += (_, _) => LayoutSidePanel();
+        label3.TextChanged += (_, _) => LayoutSidePanel();
+        HandleCreated += (_, _) => LayoutSidePanel();
+        DpiChangedAfterParent += (_, _) => LayoutSidePanel();
+        LayoutSidePanel();
+    }
+
+    private void LayoutSidePanel()
+    {
+        if (IsDisposed || panel1 == null || lvMonster == null || label3 == null)
+            return;
+
+        var padX = this.ScaleLogical(16);
+        var bottomPad = this.ScaleLogical(12);
+        var cbH = this.ScaleLogical(24);
+        var cbGap = this.ScaleLogical(2);
+        var innerW = Math.Max(this.ScaleLogical(180), panel1.ClientSize.Width - padX * 2);
+
+        label3.AutoSize = false;
+        label3.MaximumSize = Size.Empty;
+        var noteH = MeasureWrappedLabelHeight(label3, innerW);
+
+        var minListH = this.ScaleLogical(80);
+        var listGap = this.ScaleLogical(8);
+        var noteGap = this.ScaleLogical(4);
+        var minNoteTop = panel3.Bottom + minListH + listGap + cbH * 2 + cbGap + noteGap;
+        var noteTop = Math.Max(minNoteTop, panel1.ClientSize.Height - bottomPad - noteH);
+        label3.Bounds = new Rectangle(padX, noteTop, innerW, noteH);
+
+        checkBoxAutoSelectUniques.AutoSize = false;
+        var uniqueTop = noteTop - noteGap - cbH;
+        checkBoxAutoSelectUniques.Bounds = new Rectangle(padX, uniqueTop, innerW, cbH);
+
+        checkEnableCollisions.AutoSize = false;
+        var collisionTop = uniqueTop - cbGap - cbH;
+        checkEnableCollisions.Bounds = new Rectangle(padX, collisionTop, innerW, cbH);
+
+        var listBottom = collisionTop - listGap;
+        lvMonster.Height = Math.Max(minListH, listBottom - panel3.Bottom);
+    }
+
+    private int MeasureWrappedLabelHeight(Control label, int width)
+    {
+        var text = label.Text ?? string.Empty;
+        var font = label.Font;
+        var minH = this.ScaleLogical(60);
+        if (string.IsNullOrEmpty(text))
+            return minH;
+
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl;
+        var gdiHeight = TextRenderer.MeasureText(text, font, new Size(width, int.MaxValue), flags).Height;
+
+        var gdiPlusHeight = 0;
+        if (label.IsHandleCreated)
+        {
+            using var g = label.CreateGraphics();
+            using var sf = new StringFormat();
+            gdiPlusHeight = (int)Math.Ceiling(g.MeasureString(text, font, new SizeF(width, 10000f), sf).Height);
+        }
+
+        var measured = Math.Max(gdiHeight, gdiPlusHeight > 0 ? gdiPlusHeight : (int)Math.Ceiling(gdiHeight * 1.25f));
+        return Math.Max(minH, measured + this.ScaleLogical(10));
     }
 
     private void ClearCachedImages()
@@ -703,6 +766,7 @@ public partial class Main : DoubleBufferedControl
 
         checkBoxAutoSelectUniques.Enabled = Game.Player != null;
         timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null;
+        LayoutSidePanel();
     }
 
     private void btnNvmResetToPlayer_Click(object sender, EventArgs e)

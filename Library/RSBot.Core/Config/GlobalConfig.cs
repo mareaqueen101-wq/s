@@ -95,7 +95,7 @@ public static class GlobalConfig
 
         public bool EnableCollisionDetection { get; set; } = false;
         public bool DebugEnvironment { get; set; } = false;
-        public bool TrayWhenMinimize { get; set; } = true;
+        public bool TrayWhenMinimize { get; set; } = false;
         public bool ShowSidebar { get; set; } = true;
         public bool ShowPythonPlugins { get; set; } = true;
         public bool LoaderDebugMode { get; set; } = false;

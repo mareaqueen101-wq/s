@@ -30,9 +30,9 @@ public partial class Main : DoubleBufferedControl
     private CheckBox _chkAssistantMode;
     private CheckBox _chkAssistantCombat;
     private System.Windows.Forms.Label _lblFollow;
-    private NumericUpDown _numFollowDistance;
+    private NumUpDown _numFollowDistance;
     private System.Windows.Forms.Label _lblCombat;
-    private NumericUpDown _numCombatRadius;
+    private NumUpDown _numCombatRadius;
     private System.Windows.Forms.Label _lblMaster;
     private SDUI.Controls.ComboBox _comboMasterName;
     private System.Windows.Forms.Label _lblAssistantState;
@@ -680,10 +680,15 @@ public partial class Main : DoubleBufferedControl
             BackColor = System.Drawing.Color.Transparent,
         };
 
-        _numFollowDistance = new NumericUpDown
+        var initialNumSize = new System.Drawing.Size(this.ScaleLogical(80), this.ScaleLogical(25));
+        _numFollowDistance = new NumUpDown
         {
+            BackColor = System.Drawing.Color.Transparent,
+            Font = numBerzerkMonsterAmount.Font,
             Minimum = 1,
             Maximum = 30,
+            MinimumSize = initialNumSize,
+            Size = initialNumSize,
             Value = 7,
             Name = "numFollowDistance",
         };
@@ -696,10 +701,14 @@ public partial class Main : DoubleBufferedControl
             BackColor = System.Drawing.Color.Transparent,
         };
 
-        _numCombatRadius = new NumericUpDown
+        _numCombatRadius = new NumUpDown
         {
+            BackColor = System.Drawing.Color.Transparent,
+            Font = numBerzerkMonsterAmount.Font,
             Minimum = 1,
             Maximum = 50,
+            MinimumSize = initialNumSize,
+            Size = initialNumSize,
             Value = 15,
             Name = "numCombatRadius",
         };
@@ -824,7 +833,7 @@ public partial class Main : DoubleBufferedControl
 
         // Dock Assistant Mode directly beneath Advanced matching its exact scaled X/Width.
         var assistantTop = groupBoxAdvanced.Bottom + this.ScaleLogical(8);
-        var assistantH = this.ScaleLogical(92);
+        var assistantH = this.ScaleLogical(94);
         _groupBoxAssistant.Bounds = new System.Drawing.Rectangle(
             groupBoxAdvanced.Left,
             assistantTop,
@@ -835,45 +844,42 @@ public partial class Main : DoubleBufferedControl
         var pad = this.ScaleLogical(12);
         var innerW = Math.Max(this.ScaleLogical(300), _groupBoxAssistant.ClientSize.Width - pad * 2);
         var y1 = this.ScaleLogical(24);
-        var y2 = this.ScaleLogical(56);
-        var ctrlH = this.ScaleLogical(24);
-        var gap = this.ScaleLogical(4);
+        var y2 = this.ScaleLogical(57);
+        var ctrlH = this.ScaleLogical(25);
+        var numW = this.ScaleLogical(80);
+        var numH = this.ScaleLogical(25);
+        var numSize = new System.Drawing.Size(numW, numH);
 
-        // Row 1: Assistant Mode | Enable combat | Follow [n] | Combat [n]
-        var chkW = this.ScaleLogical(112);
-        var combatChkW = this.ScaleLogical(106);
-        var numW = this.ScaleLogical(48);
+        // Row 1: Assistant Mode | Enable combat | Master [dropdown]
+        var chkW = this.ScaleLogical(116);
+        var combatChkW = this.ScaleLogical(110);
         _chkAssistantMode.Bounds = new System.Drawing.Rectangle(pad, y1, chkW, ctrlH);
-        var x = pad + chkW + gap;
+        var x = pad + chkW + this.ScaleLogical(6);
 
         _chkAssistantCombat.Bounds = new System.Drawing.Rectangle(x, y1, combatChkW, ctrlH);
-        x += combatChkW + this.ScaleLogical(8);
+        x += combatChkW + this.ScaleLogical(10);
 
-        _lblFollow.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
-        x += _lblFollow.PreferredWidth + this.ScaleLogical(4);
-        _numFollowDistance.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
-        x += numW + this.ScaleLogical(8);
+        _lblMaster.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
+        x += _lblMaster.PreferredWidth + this.ScaleLogical(6);
+        var masterW = Math.Max(this.ScaleLogical(90), pad + innerW - x);
+        _comboMasterName.Bounds = new System.Drawing.Rectangle(x, y1 + this.ScaleLogical(1), masterW, ctrlH);
 
-        _lblCombat.Location = new System.Drawing.Point(x, y1 + this.ScaleLogical(4));
-        x += _lblCombat.PreferredWidth + this.ScaleLogical(4);
-        _numCombatRadius.Bounds = new System.Drawing.Rectangle(x, y1, numW, ctrlH);
+        // Row 2: Follow [n] | Combat [n] | State: Following
+        x = pad;
+        _lblFollow.Location = new System.Drawing.Point(x, y2 + this.ScaleLogical(4));
+        x += _lblFollow.PreferredWidth + this.ScaleLogical(6);
+        _numFollowDistance.MinimumSize = numSize;
+        _numFollowDistance.Bounds = new System.Drawing.Rectangle(x, y2, numW, numH);
+        x += numW + this.ScaleLogical(12);
 
-        // Row 2: Master [name] | State: Following
-        _lblMaster.Location = new System.Drawing.Point(pad, y2 + this.ScaleLogical(4));
-        var masterX = pad + _lblMaster.PreferredWidth + this.ScaleLogical(6);
-        var stateW = this.ScaleLogical(150);
-        var masterW = Math.Clamp(
-            pad + innerW - stateW - masterX - this.ScaleLogical(12),
-            this.ScaleLogical(140),
-            this.ScaleLogical(260)
-        );
-        _comboMasterName.Bounds = new System.Drawing.Rectangle(masterX, y2, masterW, ctrlH);
-        _lblAssistantState.Bounds = new System.Drawing.Rectangle(
-            pad + innerW - stateW,
-            y2 + this.ScaleLogical(2),
-            stateW,
-            ctrlH
-        );
+        _lblCombat.Location = new System.Drawing.Point(x, y2 + this.ScaleLogical(4));
+        x += _lblCombat.PreferredWidth + this.ScaleLogical(6);
+        _numCombatRadius.MinimumSize = numSize;
+        _numCombatRadius.Bounds = new System.Drawing.Rectangle(x, y2, numW, numH);
+        x += numW + this.ScaleLogical(10);
+
+        var stateW = Math.Max(this.ScaleLogical(90), pad + innerW - x);
+        _lblAssistantState.Bounds = new System.Drawing.Rectangle(x, y2 + this.ScaleLogical(1), stateW, ctrlH);
     }
 
     private void OnAssistantThemeChanged(object sender, UiPalette palette)
