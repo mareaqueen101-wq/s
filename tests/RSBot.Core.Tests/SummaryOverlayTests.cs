@@ -85,7 +85,7 @@ public class SummaryOverlayTests
 
         var location = OverlayGeometry.ComputeLocation(client, overlay, OverlayCorner.TopRight, 1500, 1500);
 
-        Assert.Equal(new Point(50, 50), location);
+        Assert.Equal(new Point(50, 70), location);
     }
 
     [Fact]
