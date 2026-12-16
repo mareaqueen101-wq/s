@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -17,6 +17,7 @@ namespace RSBot.Protection
         public void Translate()
         {
             LanguageManager.Translate(View, Kernel.Language);
+            (View as Views.Main)?.RefreshRepairHammerLocalization();
         }
     }
 }

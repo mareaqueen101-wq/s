@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.UI;
 using RSBot.Protection.Components.Player;
 using SDUI.Controls;
 using CheckBox = SDUI.Controls.CheckBox;
@@ -17,6 +19,7 @@ public partial class Main : DoubleBufferedControl
     public Main()
     {
         InitializeComponent();
+        InitializeRepairHammerGroup();
         SubscribeEvents();
     }
 
@@ -80,6 +83,9 @@ public partial class Main : DoubleBufferedControl
         numDeadTimeout.Value = config.DeadTimeoutSeconds;
 
         checkDurability.Checked = config.CheckDurability;
+        if (_checkAutoRepairWeapon != null)
+            _checkAutoRepairWeapon.Checked = config.AutoRepairWeaponWithHammer;
+
         checkInventory.Checked = config.CheckInventoryFull;
         checkNoArrows.Checked = config.CheckNoArrows;
 
@@ -155,6 +161,9 @@ public partial class Main : DoubleBufferedControl
         config.DeadTimeoutSeconds = (int)numDeadTimeout.Value;
 
         config.CheckDurability = checkDurability.Checked;
+        if (_checkAutoRepairWeapon != null)
+            config.AutoRepairWeaponWithHammer = _checkAutoRepairWeapon.Checked;
+
         config.CheckInventoryFull = checkInventory.Checked;
         config.CheckNoArrows = checkNoArrows.Checked;
 
@@ -186,6 +195,221 @@ public partial class Main : DoubleBufferedControl
         }
 
         PlayerConfig.Save();
+    }
+
+    private void InitializeRepairHammerGroup()
+    {
+        AutoScroll = true;
+
+        _groupRepairHammer = new SDUI.Controls.GroupBox
+        {
+            Name = "groupRepairHammer",
+            Text = "Weapon Repair Hammer",
+            Location = new System.Drawing.Point(7, 608),
+            Size = new System.Drawing.Size(922, 92),
+        };
+
+        _checkAutoRepairWeapon = new CheckBox
+        {
+            Name = "checkAutoRepairWeapon",
+            Text = "Automatically use Repair Hammer when weapon durability is below 10%",
+            AutoSize = true,
+            BackColor = System.Drawing.Color.Transparent,
+            Location = new System.Drawing.Point(15, 27),
+            Ripple = true,
+            UseVisualStyleBackColor = false,
+        };
+        _checkAutoRepairWeapon.CheckedChanged += checkAutoRepairWeapon_CheckedChanged;
+
+        _lblWeaponDurability = new SDUI.Controls.Label
+        {
+            Name = "lblWeaponDurability",
+            Text = "Weapon Durability: N/A",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(15, 62),
+        };
+
+        _lblRepairHammerAvailability = new SDUI.Controls.Label
+        {
+            Name = "lblRepairHammerAvailability",
+            Text = "Repair Hammers: Unavailable",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(310, 62),
+        };
+
+        _lblRepairHammerStatus = new SDUI.Controls.Label
+        {
+            Name = "lblRepairHammerStatus",
+            Text = "Status: Disabled",
+            AutoSize = true,
+            ApplyGradient = false,
+            Location = new System.Drawing.Point(575, 62),
+            Tag = "private",
+        };
+
+        _groupRepairHammer.Controls.Add(_checkAutoRepairWeapon);
+        _groupRepairHammer.Controls.Add(_lblWeaponDurability);
+        _groupRepairHammer.Controls.Add(_lblRepairHammerAvailability);
+        _groupRepairHammer.Controls.Add(_lblRepairHammerStatus);
+        Controls.Add(_groupRepairHammer);
+
+        ApplyRepairHammerTheme(UiThemeManager.Current);
+        RefreshRepairHammerLocalization();
+
+        UiThemeManager.ThemeChanged += OnRepairHammerThemeChanged;
+        RepairHammerHandler.SnapshotChanged += OnRepairHammerSnapshotChanged;
+
+        Disposed += (_, _) =>
+        {
+            UiThemeManager.ThemeChanged -= OnRepairHammerThemeChanged;
+            RepairHammerHandler.SnapshotChanged -= OnRepairHammerSnapshotChanged;
+        };
+    }
+
+    private void checkAutoRepairWeapon_CheckedChanged(object sender, EventArgs e)
+    {
+        if (!_settingsLoaded)
+            return;
+
+        ApplySettings();
+        RepairHammerHandler.OnSettingChanged();
+    }
+
+    internal void RefreshRepairHammerLocalization()
+    {
+        this.SafeUi(() =>
+        {
+            if (_groupRepairHammer == null || _groupRepairHammer.IsDisposed)
+                return;
+
+            var isRtl =
+                RightToLeft == System.Windows.Forms.RightToLeft.Yes
+                || string.Equals(Kernel.Language, "ar_AR", StringComparison.OrdinalIgnoreCase);
+
+            _groupRepairHammer.RightToLeft = isRtl
+                ? System.Windows.Forms.RightToLeft.Yes
+                : System.Windows.Forms.RightToLeft.No;
+
+            _groupRepairHammer.Text = RepairHammerHandler.Localize(
+                "RSBot.Protection.Main.groupRepairHammer",
+                "Weapon Repair Hammer"
+            );
+            _checkAutoRepairWeapon.Text = RepairHammerHandler.Localize(
+                "RSBot.Protection.Main.GroupBox.checkAutoRepairWeapon",
+                "Automatically use Repair Hammer when weapon durability is below 10%"
+            );
+
+            var tooltipText = RepairHammerHandler.Localize(
+                "RepairHammerTooltip",
+                "Uses one Repair Hammer from inventory when equipped weapon durability drops strictly below 10%."
+            );
+            toolTip1.SetToolTip(_checkAutoRepairWeapon, tooltipText);
+
+            var groupWidth = _groupRepairHammer.ClientSize.Width;
+            if (isRtl)
+            {
+                _checkAutoRepairWeapon.Location = new System.Drawing.Point(
+                    Math.Max(15, groupWidth - _checkAutoRepairWeapon.PreferredSize.Width - 15),
+                    27
+                );
+                _lblWeaponDurability.Location = new System.Drawing.Point(610, 62);
+                _lblRepairHammerAvailability.Location = new System.Drawing.Point(320, 62);
+                _lblRepairHammerStatus.Location = new System.Drawing.Point(15, 62);
+            }
+            else
+            {
+                _checkAutoRepairWeapon.Location = new System.Drawing.Point(15, 27);
+                _lblWeaponDurability.Location = new System.Drawing.Point(15, 62);
+                _lblRepairHammerAvailability.Location = new System.Drawing.Point(310, 62);
+                _lblRepairHammerStatus.Location = new System.Drawing.Point(575, 62);
+            }
+
+            ApplyRepairHammerSnapshot(RepairHammerHandler.CurrentSnapshot);
+        });
+    }
+
+    private void OnRepairHammerThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => ApplyRepairHammerTheme(palette));
+    }
+
+    private void ApplyRepairHammerTheme(UiPalette palette)
+    {
+        if (_groupRepairHammer == null || _groupRepairHammer.IsDisposed || palette == null)
+            return;
+
+        UiThemeManager.ApplyToControlTree(_groupRepairHammer, palette);
+        ApplyRepairHammerStatusColor(RepairHammerHandler.CurrentSnapshot.Status, palette);
+    }
+
+    private void OnRepairHammerSnapshotChanged(RepairHammerUiSnapshot snapshot)
+    {
+        this.SafeUi(() => ApplyRepairHammerSnapshot(snapshot));
+    }
+
+    private void ApplyRepairHammerSnapshot(RepairHammerUiSnapshot snapshot)
+    {
+        if (_groupRepairHammer == null || _groupRepairHammer.IsDisposed)
+            return;
+
+        if (snapshot.HasWeapon && snapshot.Durability.IsValid)
+        {
+            _lblWeaponDurability.Text = RepairHammerHandler.Localize(
+                "RepairHammerWeaponDurabilityFormat",
+                "Weapon Durability: {0:0.#}% ({1}/{2:0})",
+                snapshot.Durability.DisplayPercentage,
+                snapshot.Durability.Current,
+                snapshot.Durability.Maximum
+            );
+        }
+        else
+        {
+            _lblWeaponDurability.Text = RepairHammerHandler.Localize(
+                "RepairHammerWeaponDurabilityUnavailable",
+                "Weapon Durability: N/A"
+            );
+        }
+
+        if (snapshot.HammerCount > 0)
+        {
+            _lblRepairHammerAvailability.Text = RepairHammerHandler.Localize(
+                "RepairHammerAvailabilityFormat",
+                "Repair Hammers: {0} available",
+                snapshot.HammerCount
+            );
+        }
+        else
+        {
+            _lblRepairHammerAvailability.Text = RepairHammerHandler.Localize(
+                "RepairHammerAvailabilityNone",
+                "Repair Hammers: Unavailable"
+            );
+        }
+
+        _lblRepairHammerStatus.Text = RepairHammerHandler.Localize(
+            "RepairHammerStatusLabelFormat",
+            "Status: {0}",
+            snapshot.StatusText
+        );
+
+        ApplyRepairHammerStatusColor(snapshot.Status, UiThemeManager.Current);
+    }
+
+    private void ApplyRepairHammerStatusColor(RepairHammerStatus status, UiPalette palette)
+    {
+        if (_lblRepairHammerStatus == null || _lblRepairHammerStatus.IsDisposed || palette == null)
+            return;
+
+        _lblRepairHammerStatus.ForeColor = status switch
+        {
+            RepairHammerStatus.Succeeded => palette.Success,
+            RepairHammerStatus.BelowThreshold or RepairHammerStatus.HammerUnavailable => palette.Warning,
+            RepairHammerStatus.Failed => palette.Danger,
+            RepairHammerStatus.InProgress => palette.PrimaryAccent,
+            _ => palette.TextPrimary,
+        };
     }
 
     /// <summary>
@@ -346,6 +570,7 @@ public partial class Main : DoubleBufferedControl
         _settingsLoaded = true;
 
         RefreshSkills();
+        RepairHammerHandler.RefreshSnapshot();
     }
 
     /// <summary>
@@ -441,6 +666,11 @@ public partial class Main : DoubleBufferedControl
     private bool _settingsLoaded;
     private bool _skillSettingsLoaded;
     private bool _statIncreaseRunning;
+    private SDUI.Controls.GroupBox _groupRepairHammer;
+    private CheckBox _checkAutoRepairWeapon;
+    private SDUI.Controls.Label _lblWeaponDurability;
+    private SDUI.Controls.Label _lblRepairHammerAvailability;
+    private SDUI.Controls.Label _lblRepairHammerStatus;
 
     #endregion Fields
 }

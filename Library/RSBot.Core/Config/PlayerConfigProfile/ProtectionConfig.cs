@@ -46,6 +46,7 @@
         public bool CheckDead { get; set; } = false;
         public int DeadTimeoutSeconds { get; set; } = 30;
         public bool CheckDurability { get; set; } = false;
+        public bool AutoRepairWeaponWithHammer { get; set; } = false;
         public bool CheckInventoryFull { get; set; } = false;
         public bool CheckNoArrows { get; set; } = false;
         public bool CheckNoHpPotions { get; set; } = false;

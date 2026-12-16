@@ -315,8 +315,8 @@ public class RefObjItem : RefObjCommon
             //var durabilityValue = Min + durabilityOffsetPercent; //= 65,14
         }
 
-        //parser.TryParse(63, out Dur_L);
-        //parser.TryParse(64, out Dur_U);
+        parser.TryParse(63, out Dur_L);
+        parser.TryParse(64, out Dur_U);
         //parser.TryParse(65, out PD_L);
         //parser.TryParse(66, out PD_U);
         //parser.TryParse(67, out PDInc);

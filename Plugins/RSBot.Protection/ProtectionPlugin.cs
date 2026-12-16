@@ -21,6 +21,7 @@ namespace RSBot.Protection
             UniversalPillHandler.Initialize();
             VigorRecoveryHandler.Initialize();
             StatPointsHandler.Initialize();
+            RepairHammerHandler.Initialize();
 
             //Pet handlers
             CosHealthRecoveryHandler.Initialize();
@@ -42,5 +43,10 @@ namespace RSBot.Protection
         }
 
         public void OnLoadCharacter() { }
+
+        public void Shutdown()
+        {
+            RepairHammerHandler.Shutdown();
+        }
     }
 }
