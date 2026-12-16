@@ -3,6 +3,7 @@ using System.Drawing;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Skills.Views;
@@ -14,6 +15,7 @@ public partial class BuffProperties : UIWindowBase
         InitializeComponent();
 
         propItem.SelectedObject = new BuffDebugInformation(skillInfo);
+        UiThemeManager.ApplyToControlTree(this);
     }
 
     public BuffProperties(ItemPerk itemPerk)
@@ -21,6 +23,7 @@ public partial class BuffProperties : UIWindowBase
         InitializeComponent();
 
         propItem.SelectedObject = new PerkDebugInformation(itemPerk);
+        UiThemeManager.ApplyToControlTree(this);
     }
 
     internal class BuffDebugInformation : SkillDebugInformation

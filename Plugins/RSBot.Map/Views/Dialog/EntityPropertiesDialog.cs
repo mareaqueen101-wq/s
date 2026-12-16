@@ -1,4 +1,5 @@
 ﻿using RSBot.Core.Objects.Spawn;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Map.Views.Dialog;
@@ -10,6 +11,7 @@ public partial class EntityDetailsDialog : UIWindowBase
         InitializeComponent();
 
         propEntity.SelectedObject = entity;
+        UiThemeManager.ApplyToControlTree(this);
     }
 }
 

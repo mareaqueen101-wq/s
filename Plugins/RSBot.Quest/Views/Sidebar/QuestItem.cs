@@ -4,6 +4,7 @@ using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects.Quests;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Quest.Views.Sidebar;
@@ -12,7 +13,6 @@ public partial class QuestItem : DoubleBufferedControl
 {
     public QuestItem(uint questId)
     {
-        CheckForIllegalCrossThreadCalls = false;
         QuestId = questId;
 
         InitializeComponent();
@@ -23,34 +23,32 @@ public partial class QuestItem : DoubleBufferedControl
 
     private void RefreshQuest()
     {
-        if (!Game.Player.QuestLog.ActiveQuests.TryGetValue(QuestId, out var playerQuest))
-            return;
-
-        lblQuestName.Text = playerQuest.Quest.GetTranslatedName();
-
-        if (playerQuest.Objectives == null || playerQuest.Objectives.Length == 0)
+        this.SafeUi(() =>
         {
-            lblObjective.Text = "All objectives completed";
+            if (Game.Player?.QuestLog == null)
+                return;
 
-            return;
-        }
+            if (!Game.Player.QuestLog.ActiveQuests.TryGetValue(QuestId, out var playerQuest))
+                return;
 
-        var objectiveText = "";
-        var objective = playerQuest.Objectives.First();
+            lblQuestName.Text = playerQuest.Quest.GetTranslatedName();
 
-        objectiveText += GetObjectiveText(objective);
+            if (playerQuest.Objectives == null || playerQuest.Objectives.Length == 0)
+            {
+                lblObjective.Text = "All objectives completed";
+                return;
+            }
 
-        if (objective.InProgress)
-            objectiveText += " (in progress)\n";
-        else
-            objectiveText += " (done)\n";
+            var objective = playerQuest.Objectives.First();
+            var objectiveText = GetObjectiveText(objective);
+            objectiveText += objective.InProgress ? " (in progress)\n" : " (done)\n";
 
-        lblObjective.Text = objectiveText;
+            lblObjective.Text = objectiveText;
 
-        var rewardText = GetRewardText(playerQuest.Quest);
-
-        toolTipHide.SetToolTip(lblObjective, rewardText);
-        toolTipHide.SetToolTip(lblQuestName, rewardText);
+            var rewardText = GetRewardText(playerQuest.Quest);
+            toolTipHide.SetToolTip(lblObjective, rewardText);
+            toolTipHide.SetToolTip(lblQuestName, rewardText);
+        });
     }
 
     private string GetRewardText(RefQuest quest)
@@ -69,14 +67,14 @@ public partial class QuestItem : DoubleBufferedControl
             if (quest.Reward.SP > 0)
                 rewardText += $"\n  Skill points: {quest.Reward.SP}";
 
-            if (quest.Reward.SP > 0)
+            if (quest.Reward.SPExp > 0)
                 rewardText += $"\n  Skill exp: {quest.Reward.SPExp}";
 
             if (quest.Reward.InventorySlots > 0)
                 rewardText += $"\n  Inv. slots: {quest.Reward.InventorySlots}";
 
             if (quest.Reward.Hwan > 0)
-                rewardText += $"\n  Hwan: {quest.Reward.InventorySlots}";
+                rewardText += $"\n  Hwan: {quest.Reward.Hwan}";
         }
 
         if (quest.RewardItems != null && quest.RewardItems.Any())

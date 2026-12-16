@@ -56,7 +56,6 @@ public partial class Main : DoubleBufferedControl
 
         _selectedBuffingGroup = new ListViewItem();
         _buffings = new List<BuffingPartyMember>();
-        CheckForIllegalCrossThreadCalls = false;
         cbPartySearchPurpose.SelectedIndex = 0;
 
         SubscribeEvents();
@@ -375,37 +374,40 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnLoadCharacter()
     {
-        listViewGroups.Items.Clear();
-
-        var selectedGroup = PartyManager.GetSelectedGroup();
-
-        LoadBuffingMembers();
-        var groups = LoadBuffingGroups();
-        if (groups.Length == 0)
+        RunOnUiThread(() =>
         {
-            var item = listViewGroups.Items.Add("Default", "Default", 0);
-            item.SubItems.Add("0");
-            item.Selected = true;
-            _selectedBuffingGroup = item;
+            listViewGroups.Items.Clear();
 
-            SaveBuffingGroups();
-        }
-        else
-        {
-            foreach (var group in groups)
+            var selectedGroup = PartyManager.GetSelectedGroup();
+
+            LoadBuffingMembers();
+            var groups = LoadBuffingGroups();
+            if (groups.Length == 0)
             {
-                var item = listViewGroups.Items.Add(group, group, 0);
+                var item = listViewGroups.Items.Add("Default", "Default", 0);
                 item.SubItems.Add("0");
+                item.Selected = true;
+                _selectedBuffingGroup = item;
 
-                if (group == selectedGroup)
+                SaveBuffingGroups();
+            }
+            else
+            {
+                foreach (var group in groups)
                 {
-                    item.Selected = true;
-                    _selectedBuffingGroup = item;
+                    var item = listViewGroups.Items.Add(group, group, 0);
+                    item.SubItems.Add("0");
+
+                    if (group == selectedGroup)
+                    {
+                        item.Selected = true;
+                        _selectedBuffingGroup = item;
+                    }
                 }
             }
-        }
 
-        RefreshGroupMembers();
+            RefreshGroupMembers();
+        });
     }
 
     /// <summary>

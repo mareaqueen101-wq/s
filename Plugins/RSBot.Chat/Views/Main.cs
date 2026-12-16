@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows.Forms;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Chat.Views;
@@ -42,60 +43,48 @@ public partial class Main : DoubleBufferedControl
     /// <param name="type">The type.</param>
     public void AppendMessage(string message, string sender, ChatType type)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<string, string, ChatType>(AppendMessage), message, sender, type);
-            return;
-        }
+            var formatted = $"({sender}): {message}";
 
-        message = $"({sender}): {message}";
+            switch (type)
+            {
+                case ChatType.Academy:
+                    txtAcademy.Write(formatted);
+                    break;
 
-        switch (type)
-        {
-            case ChatType.Academy:
-                txtAcademy.Write(message);
-                break;
+                case ChatType.All:
+                case ChatType.AllGM:
+                case ChatType.Npc:
+                    txtAll.Write(formatted);
+                    break;
 
-            case ChatType.All:
-                txtAll.Write(message);
-                break;
+                case ChatType.Global:
+                case ChatType.Notice:
+                    txtGlobal.Write(formatted);
+                    break;
 
-            case ChatType.AllGM:
-                txtAll.Write(message);
-                break;
+                case ChatType.Guild:
+                    txtGuild.Write(formatted);
+                    break;
 
-            case ChatType.Global:
-                txtGlobal.Write(message);
-                break;
+                case ChatType.Party:
+                    txtParty.Write(formatted);
+                    break;
 
-            case ChatType.Guild:
-                txtGuild.Write(message);
-                break;
+                case ChatType.Private:
+                    txtPrivate.Write(formatted);
+                    break;
 
-            case ChatType.Notice:
-                txtGlobal.Write(message);
-                break;
+                case ChatType.Union:
+                    txtUnion.Write(formatted);
+                    break;
 
-            case ChatType.Npc:
-                txtAll.Write(message);
-                break;
-
-            case ChatType.Party:
-                txtParty.Write(message);
-                break;
-
-            case ChatType.Private:
-                txtPrivate.Write(message);
-                break;
-
-            case ChatType.Union:
-                txtUnion.Write(message);
-                break;
-
-            case ChatType.Stall:
-                txtStall.Write(message);
-                break;
-        }
+                case ChatType.Stall:
+                    txtStall.Write(formatted);
+                    break;
+            }
+        });
     }
 
     /// <summary>

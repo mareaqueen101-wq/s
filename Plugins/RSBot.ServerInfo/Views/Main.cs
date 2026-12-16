@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Windows.Forms;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.ServerInfo.Views;
@@ -23,22 +24,27 @@ public partial class Main : DoubleBufferedControl
 
     private void UpdateServerInfo()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(UpdateServerInfo));
-            return;
-        }
-        lvServerInfo.Items.Clear();
+            lvServerInfo.BeginUpdate();
+            try
+            {
+                lvServerInfo.Items.Clear();
 
-        var servers = ServerInfoManager.GetServers();
+                var servers = ServerInfoManager.GetServers();
+                if (servers == null)
+                    return;
 
-        if (servers == null)
-            return;
-
-        foreach (var server in servers)
-        {
-            var toInsert = new ListViewItem(new[] { server.Name, server.State });
-            lvServerInfo.Items.Add(toInsert);
-        }
+                foreach (var server in servers)
+                {
+                    var toInsert = new ListViewItem(new[] { server.Name, server.State });
+                    lvServerInfo.Items.Add(toInsert);
+                }
+            }
+            finally
+            {
+                lvServerInfo.EndUpdate();
+            }
+        });
     }
 }

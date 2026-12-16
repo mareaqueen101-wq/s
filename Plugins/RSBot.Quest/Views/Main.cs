@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Quests;
+using RSBot.Core.UI;
 using RSBot.Quest.Views.Sidebar;
 using SDUI;
 using SDUI.Controls;
@@ -24,12 +25,21 @@ public partial class Main : DoubleBufferedControl
         EventManager.FireEvent("OnAddSidebarElement", View.SidebarElement);
         SubscribeEvents();
         ApplyTheme();
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
-    private void ApplyTheme()
+    private void OnThemeChanged(object sender, UiPalette palette)
     {
-        treeQuests.BackColor = ColorScheme.BackColor;
-        treeQuests.ForeColor = ColorScheme.ForeColor;
+        this.SafeUi(() => ApplyTheme(palette));
+    }
+
+    private void ApplyTheme(UiPalette palette = null)
+    {
+        var activePalette = palette ?? UiThemeManager.Current;
+        treeQuests.BackColor = activePalette.Surface;
+        treeQuests.ForeColor = activePalette.TextPrimary;
+        UiThemeManager.ApplyToControlTree(this, activePalette);
     }
 
     private void SubscribeEvents()
@@ -40,21 +50,20 @@ public partial class Main : DoubleBufferedControl
 
     private void RefreshQuestList()
     {
-        try
+        treeQuests.SafeUi(() =>
         {
-            if (!treeQuests.Created)
+            if (Game.Player?.QuestLog == null)
                 return;
 
-            treeQuests.Invoke(() =>
+            treeQuests.BeginUpdate();
+            try
             {
                 treeQuests.Nodes.Clear();
                 foreach (var activeQuest in Game.Player.QuestLog.ActiveQuests)
                 {
                     var node = CreateNode(activeQuest.Value);
                     node.Tag = activeQuest.Key;
-
                     node.ContextMenuStrip = contextQuest;
-
                     treeQuests.Nodes.Add(node);
                 }
 
@@ -65,18 +74,21 @@ public partial class Main : DoubleBufferedControl
                 foreach (var questId in Game.Player.QuestLog.CompletedQuests)
                 {
                     var quest = Game.ReferenceManager.GetRefQuest(questId);
-
                     var node = new TreeNode($"{quest.GetTranslatedName()} (lv. {quest.Level})");
                     completedNode.Nodes.Add(node);
                 }
 
                 treeQuests.Nodes.Add(completedNode);
-            });
-        }
-        catch (Exception e)
-        {
-            // ignored
-        }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[Quest] Error refreshing quest list: {ex.Message}");
+            }
+            finally
+            {
+                treeQuests.EndUpdate();
+            }
+        });
     }
 
     private TreeNode CreateNode(ActiveQuest quest)

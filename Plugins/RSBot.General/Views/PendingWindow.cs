@@ -8,6 +8,7 @@ using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Network;
+using RSBot.Core.UI;
 using RSBot.General.Components;
 using SDUI.Controls;
 using Label = SDUI.Controls.Label;
@@ -39,10 +40,18 @@ public partial class PendingWindow : UIWindowBase
     public PendingWindow()
     {
         InitializeComponent();
-        CheckForIllegalCrossThreadCalls = false;
         Text = "Pending";
 
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+
         EventManager.SubscribeEvent("OnClock", OnClock);
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     public void ShowAtTop(IWin32Window owner)
@@ -105,19 +114,7 @@ public partial class PendingWindow : UIWindowBase
 
     private static void RunOnUi(Action action)
     {
-        var view = View.Instance;
-        if (view.IsDisposed || view.Disposing)
-            return;
-        if (view.InvokeRequired)
-        {
-            try
-            {
-                view.BeginInvoke(action);
-            }
-            catch (InvalidOperationException) when (view.IsDisposed || view.Disposing || !view.IsHandleCreated) { }
-        }
-        else
-            action();
+        View.Instance?.SafeUi(action);
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Item;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Inventory.Views;
@@ -25,10 +26,17 @@ public partial class ItemProperties : UIWindowBase
         try
         {
             var iconImage = InventoryItem.Record.GetIcon();
-            var iconBitmap = new Bitmap(iconImage);
+            using var iconBitmap = new Bitmap(iconImage);
             var iconHandle = iconBitmap.GetHicon();
-
-            Icon = Icon.FromHandle(iconHandle);
+            try
+            {
+                using var tempIcon = Icon.FromHandle(iconHandle);
+                Icon = (Icon)tempIcon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(iconHandle);
+            }
         }
         catch
         {
@@ -36,7 +44,12 @@ public partial class ItemProperties : UIWindowBase
         }
 
         propItem.SelectedObject = new ItemDebugInformation(InventoryItem);
+        UiThemeManager.ApplyToControlTree(this);
+        Disposed += (_, _) => Icon?.Dispose();
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern bool DestroyIcon(System.IntPtr handle);
 
     #endregion Constructor
 

@@ -13,6 +13,7 @@ using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Spawn;
+using RSBot.Core.UI;
 using RSBot.Map.Renderer;
 using RSBot.NavMeshApi.Dungeon;
 using SDUI;
@@ -106,7 +107,12 @@ public partial class Main : DoubleBufferedControl
 
         bufferedGraphicsContext = BufferedGraphicsManager.Current;
         bufferedGraphicsContext.MaximumBuffer = new Size(mapCanvas.Width + 1, mapCanvas.Height + 1);
-        bufferedGraphics = bufferedGraphicsContext.Allocate(mapCanvas.CreateGraphics(), mapCanvas.ClientRectangle);
+        using (var canvasGraphics = mapCanvas.CreateGraphics())
+        {
+            bufferedGraphics = bufferedGraphicsContext.Allocate(canvasGraphics, mapCanvas.ClientRectangle);
+        }
+
+        Disposed += OnViewDisposed;
 
         // All
         comboViewType.SelectedIndex = 6;
@@ -122,23 +128,53 @@ public partial class Main : DoubleBufferedControl
         }
     }
 
+    private void ClearCachedImages()
+    {
+        foreach (var image in _cachedImages.Values)
+            image?.Dispose();
+
+        _cachedImages.Clear();
+    }
+
+    private void OnViewDisposed(object sender, EventArgs e)
+    {
+        ClearCachedImages();
+
+        _currentSectorGraphic?.Dispose();
+        _currentSectorGraphic = null;
+
+        if (_mapEntityImages != null)
+        {
+            foreach (var image in _mapEntityImages)
+                image?.Dispose();
+
+            _mapEntityImages = null;
+        }
+
+        bufferedGraphics?.Dispose();
+        bufferedGraphics = null;
+    }
+
     #region Core Handlers
 
     private void OnEnterGame()
     {
-        _cachedImages.Clear();
-        if (_mapEntityImages == null)
-            _mapEntityImages = new[]
-            {
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_character.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_animal.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_npc.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_otherplayer.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_monster.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_party.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
-            };
+        this.SafeUi(() =>
+        {
+            ClearCachedImages();
+            if (_mapEntityImages == null)
+                _mapEntityImages = new[]
+                {
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_character.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_animal.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_npc.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_otherplayer.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_monster.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_party.ddj").ToImage(),
+                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
+                };
+        });
     }
 
     #endregion Core Handlers
@@ -152,20 +188,17 @@ public partial class Main : DoubleBufferedControl
     /// <param name="position"></param>
     private void AddGridItem(string name, string type, byte level, Position position)
     {
-        if (lvMonster.InvokeRequired)
+        lvMonster.SafeUi(() =>
         {
-            lvMonster.Invoke(() => AddGridItem(name, type, level, position));
-            return;
-        }
+            if (string.IsNullOrWhiteSpace(name))
+                name = LanguageManager.GetLang("NoName");
 
-        if (string.IsNullOrWhiteSpace(name))
-            name = LanguageManager.GetLang("NoName");
-
-        var item = new ListViewItem(name);
-        item.SubItems.Add(type);
-        item.SubItems.Add(level.ToString());
-        item.SubItems.Add(position.ToString());
-        lvMonster.Items.Add(item);
+            var item = new ListViewItem(name);
+            item.SubItems.Add(type);
+            item.SubItems.Add(level.ToString());
+            item.SubItems.Add(position.ToString());
+            lvMonster.Items.Add(item);
+        });
     }
 
     /// <summary>
@@ -185,13 +218,14 @@ public partial class Main : DoubleBufferedControl
             using var img = (Image)_mapEntityImages[entityIndex].Clone();
 
             if (entityIndex == 0)
-                gfx.DrawImage(
-                    RotateImage(img, Geometry.RadianToDegree(Game.Player.Movement.Angle)),
-                    x - img.Width / 2,
-                    y - img.Height / 2
-                );
+            {
+                using var rotated = RotateImage(img, Geometry.RadianToDegree(Game.Player.Movement.Angle));
+                gfx.DrawImage(rotated, x - img.Width / 2, y - img.Height / 2);
+            }
             else
+            {
                 gfx.DrawImage(img, x - img.Width / 2, y - img.Height / 2);
+            }
         }
         catch { }
     }
@@ -439,7 +473,8 @@ public partial class Main : DoubleBufferedControl
         )
         {
             bufferedGraphics?.Dispose();
-            bufferedGraphics = bufferedGraphicsContext.Allocate(mapCanvas.CreateGraphics(), mapCanvas.ClientRectangle);
+            using var canvasGraphics = mapCanvas.CreateGraphics();
+            bufferedGraphics = bufferedGraphicsContext.Allocate(canvasGraphics, mapCanvas.ClientRectangle);
         }
 
         // Set layer path & sectors
@@ -461,10 +496,11 @@ public partial class Main : DoubleBufferedControl
         _currentYSec = tempY;
 
         if (_cachedImages.Count >= 25)
-            _cachedImages.Clear();
+            ClearCachedImages();
 
         try
         {
+            _currentSectorGraphic?.Dispose();
             _currentSectorGraphic = new Bitmap(SectorSize * 3, SectorSize * 3, PixelFormat.Format32bppArgb);
 
             using var gfx = Graphics.FromImage(_currentSectorGraphic);
@@ -597,7 +633,7 @@ public partial class Main : DoubleBufferedControl
         RedrawMap();
         DrawObjects(bufferedGraphics.Graphics);
 
-        using var font = new Font(Font, FontStyle.Bold);
+        var font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
 
         var text = Game.Player.Position.ToString();
         var measuredText = bufferedGraphics.Graphics.MeasureString(text, font);

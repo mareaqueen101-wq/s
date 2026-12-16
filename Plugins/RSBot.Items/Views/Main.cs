@@ -10,6 +10,7 @@ using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 using CheckBox = SDUI.Controls.CheckBox;
 using GroupBox = SDUI.Controls.GroupBox;
@@ -32,8 +33,6 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     public Main()
     {
-        CheckForIllegalCrossThreadCalls = false;
-
         InitializeComponent();
         SubscribeEvents();
 
@@ -265,7 +264,11 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private async Task QuerySellItemsAsync()
     {
-        await Task.Delay(1).ConfigureAwait(false);
+        if (InvokeRequired)
+        {
+            this.SafeUi(() => _ = QuerySellItemsAsync());
+            return;
+        }
 
         listFilter.Visible = false;
         listFilter.BeginUpdate();
@@ -471,14 +474,17 @@ public partial class Main : DoubleBufferedControl
             gender = ObjectGender.Female;
         }
 
-        var items = Game.ReferenceManager.GetFilteredItems(
-            filters,
-            Convert.ToByte(numDegreeFrom.Value),
-            Convert.ToByte(numDegreeTo.Value),
-            gender,
-            checkBoxRareItems.Checked,
-            txtSellSearch.Text
+        var degreeFrom = Convert.ToByte(numDegreeFrom.Value);
+        var degreeTo = Convert.ToByte(numDegreeTo.Value);
+        var rareOnly = checkBoxRareItems.Checked;
+        var searchText = txtSellSearch.Text;
+
+        var items = await Task.Run(() =>
+            Game.ReferenceManager.GetFilteredItems(filters, degreeFrom, degreeTo, gender, rareOnly, searchText)
         );
+        if (IsDisposed || Disposing)
+            return;
+
         if (items.Count == 0)
         {
             listFilter.Visible = true;
@@ -486,7 +492,7 @@ public partial class Main : DoubleBufferedControl
             return;
         }
 
-        await PopulateSellListAsync(items);
+        PopulateSellList(items);
         labelResult.Text = $"{items.Count}";
     }
 
@@ -494,52 +500,53 @@ public partial class Main : DoubleBufferedControl
     ///     Populates the sell list.
     /// </summary>
     /// <param name="items">The items.</param>
-    private async Task PopulateSellListAsync(List<RefObjItem> items)
+    private void PopulateSellList(List<RefObjItem> items)
     {
         listFilter.BeginUpdate();
-
-        string getSubItemString(RefObjItem item)
+        try
         {
-            var filter = PickupManager.PickupFilter.Find(p => p.CodeName == item.CodeName);
-            if (string.IsNullOrWhiteSpace(filter.CodeName))
-                return "•";
-
-            if (filter.PickOnlyChar)
-                return "√ (C)";
-
-            return "√";
-        }
-
-        var listViewItems = new ListViewItem[items.Count];
-        for (var i = 0; i < items.Count; i++)
-        {
-            var item = items[i];
-
-            var listViewItem = new ListViewItem
+            string getSubItemString(RefObjItem item)
             {
-                Text = item.GetRealName(true),
-                Tag = item.CodeName,
-                SubItems =
+                var filter = PickupManager.PickupFilter.Find(p => p.CodeName == item.CodeName);
+                if (string.IsNullOrWhiteSpace(filter.CodeName))
+                    return "•";
+
+                if (filter.PickOnlyChar)
+                    return "√ (C)";
+
+                return "√";
+            }
+
+            var listViewItems = new ListViewItem[items.Count];
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+
+                var listViewItem = new ListViewItem
                 {
-                    $"{item.ReqLevel1} (Dg.{item.Degree})",
-                    ((ObjectGender)item.ReqGender).ToString(),
-                    getSubItemString(item),
-                    ShoppingManager.SellFilter.Contains(item.CodeName) ? "√" : "•",
-                    ShoppingManager.StoreFilter.Contains(item.CodeName) ? "√" : "•",
-                },
-            };
+                    Text = item.GetRealName(true),
+                    Tag = item.CodeName,
+                    SubItems =
+                    {
+                        $"{item.ReqLevel1} (Dg.{item.Degree})",
+                        ((ObjectGender)item.ReqGender).ToString(),
+                        getSubItemString(item),
+                        ShoppingManager.SellFilter.Contains(item.CodeName) ? "√" : "•",
+                        ShoppingManager.StoreFilter.Contains(item.CodeName) ? "√" : "•",
+                    },
+                };
 
-            listViewItems[i] = listViewItem;
+                listViewItems[i] = listViewItem;
+            }
+
+            listFilter.Items.AddRange(listViewItems);
         }
-
-        listFilter.Items.AddRange(listViewItems);
-        listFilter.EndUpdate();
-
-        //LoadSearchResultItemImagesAsync();
+        finally
+        {
+            listFilter.EndUpdate();
+        }
 
         listFilter.Visible = true;
-
-        await Task.Delay(1).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -588,44 +595,57 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void LoadSettings()
     {
-        _loadingSettings = true;
-
-        Invoke(() =>
+        this.SafeUi(() =>
         {
-            checkEnable.Checked = PlayerConfig.Profile.Shopping.Enabled;
-            checkRepairGear.Checked = PlayerConfig.Profile.Shopping.RepairGear;
-            checkSellItemsFromPet.Checked = PlayerConfig.Profile.Shopping.SellPetItems;
-            checkPickupGold.Checked = PlayerConfig.Profile.Pickup.PickupGold;
-            checkPickupRare.Checked = PlayerConfig.Profile.Pickup.PickupRareItems;
-            checkPickupBlue.Checked = PlayerConfig.Profile.Pickup.PickupBlueItems;
-            checkEnableAbilityPet.Checked = PlayerConfig.Profile.Pickup.UseAbilityPet;
-            checkStoreItemsFromPet.Checked = PlayerConfig.Profile.Shopping.StorePetItems;
-            checkDontPickupInBerzerk.Checked = !PlayerConfig.Profile.Pickup.PickupInBerzerk;
-            cbJustpickmyitems.Checked = PlayerConfig.Profile.Pickup.JustPickMyItems;
-            cbDontPickupWhileBotting.Checked = !PlayerConfig.Profile.Pickup.PickupWhileBotting;
+            _loadingSettings = true;
+            try
+            {
+                checkEnable.Checked = PlayerConfig.Profile.Shopping.Enabled;
+                checkRepairGear.Checked = PlayerConfig.Profile.Shopping.RepairGear;
+                checkSellItemsFromPet.Checked = PlayerConfig.Profile.Shopping.SellPetItems;
+                checkPickupGold.Checked = PlayerConfig.Profile.Pickup.PickupGold;
+                checkPickupRare.Checked = PlayerConfig.Profile.Pickup.PickupRareItems;
+                checkPickupBlue.Checked = PlayerConfig.Profile.Pickup.PickupBlueItems;
+                checkEnableAbilityPet.Checked = PlayerConfig.Profile.Pickup.UseAbilityPet;
+                checkStoreItemsFromPet.Checked = PlayerConfig.Profile.Shopping.StorePetItems;
+                checkDontPickupInBerzerk.Checked = !PlayerConfig.Profile.Pickup.PickupInBerzerk;
+                cbJustpickmyitems.Checked = PlayerConfig.Profile.Pickup.JustPickMyItems;
+                cbDontPickupWhileBotting.Checked = !PlayerConfig.Profile.Pickup.PickupWhileBotting;
 
-            checkQuestItems.Checked = PlayerConfig.Profile.Pickup.PickupQuestItems;
-            checkAllEquips.Checked = PlayerConfig.Profile.Pickup.PickupAnyEquips;
-            checkEverything.Checked = PlayerConfig.Profile.Pickup.PickupEverything;
+                checkQuestItems.Checked = PlayerConfig.Profile.Pickup.PickupQuestItems;
+                checkAllEquips.Checked = PlayerConfig.Profile.Pickup.PickupAnyEquips;
+                checkEverything.Checked = PlayerConfig.Profile.Pickup.PickupEverything;
 
-            ShoppingManager.Enabled = checkEnable.Checked;
-            ShoppingManager.RepairGear = checkRepairGear.Checked;
-            ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-            ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+                ShoppingManager.Enabled = checkEnable.Checked;
+                ShoppingManager.RepairGear = checkRepairGear.Checked;
+                ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+                ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
 
-            LoadShoppingList();
+                LoadShoppingList();
 
-            ShoppingManager.LoadFilters();
-            PickupManager.LoadFilter();
+                ShoppingManager.LoadFilters();
+                PickupManager.LoadFilter();
+            }
+            finally
+            {
+                _loadingSettings = false;
+            }
         });
-
-        _loadingSettings = false;
     }
 
     private async void txtSellSearch_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.Enter)
+        if (e.KeyCode != Keys.Enter)
+            return;
+
+        try
+        {
             await QuerySellItemsAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[Items] Error querying sell items: {ex.Message}");
+        }
     }
 
     private void contextList_Opening(object sender, CancelEventArgs e)

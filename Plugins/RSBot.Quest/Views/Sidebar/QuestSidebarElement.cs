@@ -3,21 +3,30 @@ using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Quest.Views.Sidebar;
 
 public partial class QuestSidebarElement : DoubleBufferedControl
 {
+    private readonly object _trackedLock = new();
     private List<uint> TrackedQuests = new(4);
 
     public QuestSidebarElement()
     {
-        CheckForIllegalCrossThreadCalls = false;
-
         InitializeComponent();
         SubscribeEvents();
         Visible = false;
+
+        UiThemeManager.ApplyToControlTree(this);
+        UiThemeManager.ThemeChanged += OnThemeChanged;
+        Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object sender, UiPalette palette)
+    {
+        this.SafeUi(() => UiThemeManager.ApplyToControlTree(this, palette));
     }
 
     private void SubscribeEvents()
@@ -28,103 +37,118 @@ public partial class QuestSidebarElement : DoubleBufferedControl
 
     public void AddQuest(uint questId)
     {
-        if (HasQuest(questId))
-            return;
-
-        if (TrackedQuests.Count >= 4 && !TrackedQuests.Contains(questId))
+        this.SafeUi(() =>
         {
-            MessageBox.Show(
-                "You can only track a maximum of 4 quests at a time",
-                "Track quest",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information
-            );
+            if (HasQuest(questId))
+                return;
 
-            return;
-        }
+            lock (_trackedLock)
+            {
+                TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
+                if (TrackedQuests.Count >= 4 && !TrackedQuests.Contains(questId))
+                {
+                    MessageBox.Show(
+                        "You can only track a maximum of 4 quests at a time",
+                        "Track quest",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                    return;
+                }
 
-        TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
-        if (!TrackedQuests.Contains(questId))
-            TrackedQuests.Add(questId);
+                if (!TrackedQuests.Contains(questId))
+                    TrackedQuests.Add(questId);
 
-        var questItem = new QuestItem(questId)
-        {
-            Name = questId.ToString(),
-            Dock = DockStyle.Top,
-            Tag = questId,
-        };
+                PlayerConfig.Profile.Quests.TrackedQuests = TrackedQuests;
+                PlayerConfig.Save();
+            }
 
-        PlayerConfig.Profile.Quests.TrackedQuests = TrackedQuests;
-        PlayerConfig.Save();
+            if (pQuests.Controls.Find(questId.ToString(), false).Length == 0)
+            {
+                var questItem = new QuestItem(questId)
+                {
+                    Name = questId.ToString(),
+                    Dock = DockStyle.Top,
+                    Tag = questId,
+                };
+                UiThemeManager.ApplyToControlTree(questItem);
+                pQuests.Controls.Add(questItem);
+            }
 
-        pQuests.BeginInvoke(() =>
-        {
-            pQuests.Controls.Add(questItem);
+            Refresh();
         });
-
-        Refresh();
     }
 
     public void RemoveQuest(uint questId)
     {
-        TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
-
-        pQuests.BeginInvoke(() =>
+        this.SafeUi(() =>
         {
-            pQuests.Controls.RemoveByKey(questId.ToString());
+            lock (_trackedLock)
+            {
+                TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
+                TrackedQuests.Remove(questId);
+                PlayerConfig.Profile.Quests.TrackedQuests = TrackedQuests;
+                PlayerConfig.Save();
+            }
+
+            var key = questId.ToString();
+            foreach (Control existing in pQuests.Controls.Find(key, false))
+            {
+                pQuests.Controls.Remove(existing);
+                existing.Dispose();
+            }
+
+            Refresh();
         });
-
-        TrackedQuests.Remove(questId);
-
-        PlayerConfig.Profile.Quests.TrackedQuests = TrackedQuests;
-        PlayerConfig.Save();
-
-        Refresh();
     }
 
     public void RefreshQuests()
     {
-        if (Game.Player?.QuestLog == null)
+        this.SafeUi(() =>
         {
-            Visible = false;
+            if (Game.Player?.QuestLog == null)
+            {
+                Visible = false;
+                return;
+            }
 
-            return;
-        }
-
-        TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
-
-        lock (TrackedQuests)
-        {
             var toRemove = new List<uint>();
             var toAdd = new List<uint>();
+            var toRefresh = new List<QuestItem>();
 
-            foreach (var questId in TrackedQuests)
+            lock (_trackedLock)
             {
-                if (!Game.Player.QuestLog.ActiveQuests.TryGetValue(questId, out _))
+                TrackedQuests = PlayerConfig.Profile.Quests.TrackedQuests;
+
+                foreach (var questId in TrackedQuests.ToList())
                 {
-                    toRemove.Add(questId);
+                    if (!Game.Player.QuestLog.ActiveQuests.TryGetValue(questId, out _))
+                    {
+                        toRemove.Add(questId);
+                        continue;
+                    }
 
-                    continue;
+                    if (!TryGetQuestItem(questId, out var questItem))
+                    {
+                        toAdd.Add(questId);
+                        continue;
+                    }
+
+                    toRefresh.Add(questItem!);
                 }
-
-                if (!TryGetQuestItem(questId, out var questItem))
-                {
-                    toAdd.Add(questId);
-
-                    continue;
-                }
-
-                questItem!.Refresh();
             }
+
+            foreach (var questItem in toRefresh)
+                questItem.Refresh();
 
             foreach (var item in toRemove)
                 RemoveQuest(item);
 
             foreach (var item in toAdd)
                 AddQuest(item);
-        }
 
-        Refresh();
+            Refresh();
+        });
     }
 
     private bool TryGetQuestItem(uint questId, out QuestItem? questItem)
@@ -145,13 +169,29 @@ public partial class QuestSidebarElement : DoubleBufferedControl
 
     public bool HasQuest(uint questId)
     {
+        if (InvokeRequired)
+        {
+            lock (_trackedLock)
+                return TrackedQuests.Contains(questId);
+        }
+
         return TryGetQuestItem(questId, out _);
     }
 
     public override void Refresh()
     {
+        if (InvokeRequired)
+        {
+            this.SafeUi(Refresh);
+            return;
+        }
+
         base.Refresh();
 
-        Visible = TrackedQuests.Count > 0;
+        int count;
+        lock (_trackedLock)
+            count = TrackedQuests.Count;
+
+        Visible = count > 0;
     }
 }

@@ -10,6 +10,7 @@ using RSBot.Core;
 using RSBot.Core.Client;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.UI;
 using RSBot.General.Components;
 using RSBot.General.Models;
 using SDUI.Controls;
@@ -60,24 +61,21 @@ internal partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnInitialized()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnInitialized));
-            return;
-        }
-        comboBoxClientType.Items.AddRange(Enum.GetNames(typeof(GameClientType)));
-        comboCharacter.SelectedIndex = 0;
+            comboBoxClientType.Items.AddRange(Enum.GetNames(typeof(GameClientType)));
+            comboCharacter.SelectedIndex = 0;
 
-        Accounts.Load();
-        LoadAccounts();
+            Accounts.Load();
+            LoadAccounts();
 
-        //Load and display config
+            //Load and display config
 
-        txtSilkroadPath.Text = Path.Combine(
-            GlobalConfig.Profile.SilkroadDirectory,
-            GlobalConfig.Profile.SilkroadExecutable
-        );
-        checkEnableStaticCaptcha.Checked = GlobalConfig.Profile.Bot.EnableStaticCaptcha;
+            txtSilkroadPath.Text = Path.Combine(
+                GlobalConfig.Profile.SilkroadDirectory,
+                GlobalConfig.Profile.SilkroadExecutable
+            );
+            checkEnableStaticCaptcha.Checked = GlobalConfig.Profile.Bot.EnableStaticCaptcha;
         checkEnableAutoLogin.Checked = GlobalConfig.Profile.Bot.EnableAutomatedLogin;
         checkStartBot.Checked = GlobalConfig.Profile.Bot.StartBot;
         checkUseReturnScroll.Checked = GlobalConfig.Profile.Bot.UseReturnScroll;
@@ -105,34 +103,21 @@ internal partial class Main : DoubleBufferedControl
 
         comboBoxClientType.SelectedIndex = (int)Game.ClientType;
 
-        if (!File.Exists(GlobalConfig.Profile.SilkroadDirectory + "\\media.pk2"))
-            txtSilkroadPath.BackColor = Color.Red;
+            if (!File.Exists(GlobalConfig.Profile.SilkroadDirectory + "\\media.pk2"))
+                txtSilkroadPath.BackColor = UiThemeManager.Current.Error;
 
-        if (!string.IsNullOrEmpty(Kernel.LaunchMode))
-        {
-            Task.Run(async () =>
+            if (!string.IsNullOrEmpty(Kernel.LaunchMode))
             {
-                await Task.Delay(5000);
-                if (Kernel.LaunchMode == "client")
+                _ = Task.Run(async () =>
                 {
-                    BeginInvoke(
-                        new Action(() =>
-                        {
-                            btnStartClient_Click(btnStartClient, EventArgs.Empty);
-                        })
-                    );
-                }
-                else if (Kernel.LaunchMode == "clientless")
-                {
-                    BeginInvoke(
-                        new Action(() =>
-                        {
-                            btnStartClientless_Click(btnStartClientless, EventArgs.Empty);
-                        })
-                    );
-                }
-            });
-        }
+                    await Task.Delay(5000);
+                    if (Kernel.LaunchMode == "client")
+                        this.SafeUi(() => btnStartClient_Click(btnStartClient, EventArgs.Empty));
+                    else if (Kernel.LaunchMode == "clientless")
+                        this.SafeUi(() => btnStartClientless_Click(btnStartClientless, EventArgs.Empty));
+                });
+            }
+        });
     }
 
     /// <summary>
@@ -140,7 +125,7 @@ internal partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnCharacterListReceived()
     {
-        LoadAccounts();
+        this.SafeUi(LoadAccounts);
     }
 
     /// <summary>
@@ -194,18 +179,16 @@ internal partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnStartClient()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnStartClient));
-            return;
-        }
-        btnStartClient.Enabled = false;
-        btnStartClientless.Enabled = false;
-        _clientVisible = true;
-        btnClientHideShow.Enabled = true;
+            btnStartClient.Enabled = false;
+            btnStartClientless.Enabled = false;
+            _clientVisible = true;
+            btnClientHideShow.Enabled = true;
 
-        if (GlobalConfig.Profile.Bot.HideOnStartClient)
-            ClientManager.SetVisible(false);
+            if (GlobalConfig.Profile.Bot.HideOnStartClient)
+                ClientManager.SetVisible(false);
+        });
     }
 
     /// <summary>
@@ -213,19 +196,17 @@ internal partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnExitClient()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnExitClient));
-            return;
-        }
-        btnStartClient.Text = LanguageManager.GetLang("Start") + " Client";
+            btnStartClient.Text = LanguageManager.GetLang("Start") + " Client";
 
-        if (GeneralManager.IsClientless)
-            return;
+            if (GeneralManager.IsClientless)
+                return;
 
-        btnStartClient.Enabled = true;
-        btnStartClientless.Enabled = true;
-        btnClientHideShow.Enabled = false;
+            btnStartClient.Enabled = true;
+            btnStartClientless.Enabled = true;
+            btnClientHideShow.Enabled = false;
+        });
     }
 
     /// <summary>
@@ -234,7 +215,10 @@ internal partial class Main : DoubleBufferedControl
     /// <param name="info">The information.</param>
     private void OnLoadVersionInfo(VersionInfo info)
     {
-        lblVersion.Text = "v" + ((1000f + info.Version) / 1000f).ToString("0.000", CultureInfo.InvariantCulture);
+        this.SafeUi(() =>
+        {
+            lblVersion.Text = "v" + ((1000f + info.Version) / 1000f).ToString("0.000", CultureInfo.InvariantCulture);
+        });
     }
 
     /// <summary>
@@ -242,26 +226,19 @@ internal partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnClientConnected()
     {
-        if (this.InvokeRequired)
-        {
-            this.Invoke(new Action(OnClientConnected));
-            return;
-        }
-        btnStartClientless.Enabled = false;
+        this.SafeUi(() => btnStartClientless.Enabled = false);
     }
 
     private void OnSwitchToClientless()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnSwitchToClientless));
-            return;
-        }
-        btnStartClientless.Text = LanguageManager.GetLang("Disconnect");
-        btnGoClientless.Enabled = false;
-        btnStartClient.Enabled = true;
-        btnStartClientless.Enabled = true;
-        btnClientHideShow.Enabled = false;
+            btnStartClientless.Text = LanguageManager.GetLang("Disconnect");
+            btnGoClientless.Enabled = false;
+            btnStartClient.Enabled = true;
+            btnStartClientless.Enabled = true;
+            btnClientHideShow.Enabled = false;
+        });
     }
 
     #region LogicEvents
@@ -273,87 +250,59 @@ internal partial class Main : DoubleBufferedControl
 
     private void OnAutoReloginStarted()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnAutoReloginStarted));
-            return;
-        }
-        btnStartClient.Enabled = false;
-        btnStartClientless.Enabled = false;
+            btnStartClient.Enabled = false;
+            btnStartClientless.Enabled = false;
+        });
     }
 
     private void OnClientDisconnected()
     {
-        if (IsDisposed || Disposing)
-            return;
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnClientDisconnected));
-            return;
-        }
+            btnGoClientless.Enabled = false;
+            btnStartClient.Enabled = true;
+            btnStartClientless.Enabled = true;
 
-        btnGoClientless.Enabled = false;
-        btnStartClient.Enabled = true;
-        btnStartClientless.Enabled = true;
-
-        btnStartClient.Text = LanguageManager.GetLang("Start") + " Client";
-        btnStartClientless.Text = LanguageManager.GetLang("Start") + " Clientless";
+            btnStartClient.Text = LanguageManager.GetLang("Start") + " Client";
+            btnStartClientless.Text = LanguageManager.GetLang("Start") + " Clientless";
+        });
     }
 
     private void OnAutoReloginOngoing()
     {
-        if (IsDisposed || Disposing)
-            return;
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnAutoReloginOngoing));
-            return;
-        }
-
-        btnStartClient.Enabled = true;
-        btnStartClientless.Enabled = true;
-        btnStartClientless.Text = LanguageManager.GetLang("Start") + " Clientless";
+            btnStartClient.Enabled = true;
+            btnStartClientless.Enabled = true;
+            btnStartClientless.Text = LanguageManager.GetLang("Start") + " Clientless";
+        });
     }
 
     private void OnClientProcessStarted()
     {
-        if (this.InvokeRequired)
-        {
-            this.Invoke(new Action(OnClientProcessStarted));
-            return;
-        }
-
-        btnStartClient.Enabled = false;
+        this.SafeUi(() => btnStartClient.Enabled = false);
     }
 
     private void OnClientlessProcessStarted()
     {
-        if (IsDisposed || Disposing)
-            return;
-        if (this.InvokeRequired)
-        {
-            this.Invoke(new Action(OnClientlessProcessStarted));
-            return;
-        }
-
-        btnStartClientless.Text = LanguageManager.GetLang("Disconnect");
+        this.SafeUi(() => btnStartClientless.Text = LanguageManager.GetLang("Disconnect"));
     }
 
     private void OnEnterGame()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action(OnEnterGame));
-            return;
-        }
-        if (!Game.Clientless)
-        {
-            btnClientHideShow.Enabled = true;
-            btnClientHideShow.Text = LanguageManager.GetLang("Hide") + " Client";
-            btnStartClient.Enabled = true;
-            btnStartClient.Text = LanguageManager.GetLang("Kill") + " Client";
-            btnGoClientless.Enabled = true;
-        }
+            if (!Game.Clientless)
+            {
+                btnClientHideShow.Enabled = true;
+                btnClientHideShow.Text = LanguageManager.GetLang("Hide") + " Client";
+                btnStartClient.Enabled = true;
+                btnStartClient.Text = LanguageManager.GetLang("Kill") + " Client";
+                btnGoClientless.Enabled = true;
+            }
+        });
     }
     #endregion
 

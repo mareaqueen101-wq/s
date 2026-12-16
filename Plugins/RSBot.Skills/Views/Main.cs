@@ -10,6 +10,7 @@ using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.PlayerConfigProfile;
+using RSBot.Core.UI;
 using SDUI.Controls;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement.Button;
 using CheckBox = SDUI.Controls.CheckBox;
@@ -61,24 +62,22 @@ public partial class Main : DoubleBufferedControl
     /// <param name="removedPerk">The removed perk.</param>
     private void OnRemoveItemPerk(uint targetId, ItemPerk removedPerk)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<uint, ItemPerk>(OnRemoveItemPerk), targetId, removedPerk);
-            return;
-        }
-        if (targetId != Game.Player.UniqueId || removedPerk == null)
-            return;
+            if (targetId != Game.Player?.UniqueId || removedPerk == null)
+                return;
 
-        for (var i = 0; i < listActiveBuffs.Items.Count; i++)
-        {
-            var listItem = listActiveBuffs.Items[i];
+            for (var i = 0; i < listActiveBuffs.Items.Count; i++)
+            {
+                var listItem = listActiveBuffs.Items[i];
 
-            if (listItem?.Tag is not ItemPerk perkInfo || perkInfo.Token != removedPerk.Token)
-                continue;
+                if (listItem?.Tag is not ItemPerk perkInfo || perkInfo.Token != removedPerk.Token)
+                    continue;
 
-            listItem.Remove();
-            return;
-        }
+                listItem.Remove();
+                return;
+            }
+        });
     }
 
     /// <summary>
@@ -88,20 +87,18 @@ public partial class Main : DoubleBufferedControl
     /// <param name="token">The token.</param>
     private void OnAddItemPerk(uint targetId, uint token)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<uint, uint>(OnAddItemPerk), targetId, token);
-            return;
-        }
-        if (targetId != Game.Player.UniqueId)
-            return;
+            if (targetId != Game.Player?.UniqueId)
+                return;
 
-        var perk = Game.Player.State.ActiveItemPerks[token];
-        var item = new ListViewItem { Text = perk.Item?.GetRealName(), Tag = perk };
+            if (!Game.Player.State.ActiveItemPerks.TryGetValue(token, out var perk))
+                return;
 
-        listActiveBuffs.Items.Add(item);
-
-        item.LoadSkillImage();
+            var item = new ListViewItem { Text = perk.Item?.GetRealName(), Tag = perk };
+            listActiveBuffs.Items.Add(item);
+            item.LoadSkillImage();
+        });
     }
 
     /// <summary>
@@ -649,21 +646,19 @@ public partial class Main : DoubleBufferedControl
     /// <param name="buffInfo">The added <see cref="BuffInfo" /></param>
     private void OnAddBuff(SkillInfo buffInfo)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<SkillInfo>(OnAddBuff), buffInfo);
-            return;
-        }
-        try
-        {
-            var item = new ListViewItem { Text = buffInfo.Record.GetRealName(), Tag = buffInfo };
+            try
+            {
+                var item = new ListViewItem { Text = buffInfo.Record.GetRealName(), Tag = buffInfo };
 
-            item.SubItems.Add("lv. " + buffInfo.Record.Basic_Level);
+                item.SubItems.Add("lv. " + buffInfo.Record.Basic_Level);
 
-            listActiveBuffs.Items.Add(item);
-            item.LoadSkillImageAsync();
-        }
-        catch { }
+                listActiveBuffs.Items.Add(item);
+                item.LoadSkillImageAsync();
+            }
+            catch { }
+        });
     }
 
     /// <summary>
@@ -672,32 +667,26 @@ public partial class Main : DoubleBufferedControl
     /// <param name="buffInfo">The removed <see cref="BuffInfo" /></param>
     private void OnRemoveBuff(SkillInfo removingBuff)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<SkillInfo>(OnRemoveBuff), removingBuff);
-            return;
-        }
-        try
-        {
-            for (var i = 0; i < listActiveBuffs.Items.Count; i++)
+            try
             {
-                var listItem = listActiveBuffs.Items[i];
-                if (listItem == null)
-                    continue;
-
-                var itemBuffInfo = listItem.Tag as SkillInfo;
-                if (
-                    itemBuffInfo != null
-                    /*&& itemBuffInfo.Id == removingBuff.Id*/
-                    && itemBuffInfo.Token == removingBuff.Token
-                )
+                for (var i = 0; i < listActiveBuffs.Items.Count; i++)
                 {
-                    listItem?.Remove();
-                    return;
+                    var listItem = listActiveBuffs.Items[i];
+                    if (listItem == null)
+                        continue;
+
+                    var itemBuffInfo = listItem.Tag as SkillInfo;
+                    if (itemBuffInfo != null && itemBuffInfo.Token == removingBuff.Token)
+                    {
+                        listItem.Remove();
+                        return;
+                    }
                 }
             }
-        }
-        catch { }
+            catch { }
+        });
     }
 
     /// <summary>
@@ -706,13 +695,11 @@ public partial class Main : DoubleBufferedControl
     /// <param name="learnedSkill"></param>
     private void OnSkillLearned(SkillInfo learnedSkill)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<SkillInfo>(OnSkillLearned), learnedSkill);
-            return;
-        }
-        Log.NotifyLang("SkillLearned", learnedSkill.Record.GetRealName());
-        LoadSkills();
+            Log.NotifyLang("SkillLearned", learnedSkill.Record.GetRealName());
+            LoadSkills();
+        });
     }
 
     /// <summary>
@@ -722,12 +709,7 @@ public partial class Main : DoubleBufferedControl
     /// <param name="newSkill">The new skill.</param>
     private void OnSkillUpgraded(SkillInfo oldSkill, SkillInfo newSkill)
     {
-        if (this.InvokeRequired)
-        {
-            this.Invoke(new Action<SkillInfo, SkillInfo>(OnSkillUpgraded), oldSkill, newSkill);
-            return;
-        }
-        LoadSkills();
+        this.SafeUi(LoadSkills);
     }
 
     /// <summary>
@@ -737,12 +719,7 @@ public partial class Main : DoubleBufferedControl
     /// <param name="newSkill">The new skill.</param>
     private void OnWithdrawSkill(SkillInfo oldSkill, SkillInfo newSkill)
     {
-        if (this.InvokeRequired)
-        {
-            this.Invoke(new Action<SkillInfo, SkillInfo>(OnWithdrawSkill), oldSkill, newSkill);
-            return;
-        }
-        LoadSkills();
+        this.SafeUi(LoadSkills);
     }
 
     /// <summary>
@@ -751,14 +728,11 @@ public partial class Main : DoubleBufferedControl
     /// <param name="info">The information.</param>
     private void OnLearnSkillMastery(MasteryInfo info)
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(new Action<MasteryInfo>(OnLearnSkillMastery), info);
-            return;
-        }
-        Log.NotifyLang("MasteryUpgraded", info.Record.Name);
-
-        LoadSkills();
+            Log.NotifyLang("MasteryUpgraded", info.Record.Name);
+            LoadSkills();
+        });
     }
 
     /// <summary>
@@ -766,16 +740,12 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void OnLoadCharacter()
     {
-        if (this.InvokeRequired)
+        this.SafeUi(() =>
         {
-            this.Invoke(OnLoadCharacter);
-            return;
-        }
-        comboMonsterType.SelectedIndex = 0;
-
-        LoadSkills();
-
-        listActiveBuffs.Items.Clear();
+            comboMonsterType.SelectedIndex = 0;
+            LoadSkills();
+            listActiveBuffs.Items.Clear();
+        });
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Drawing;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Objects;
+using RSBot.Core.UI;
 using SDUI.Controls;
 
 namespace RSBot.Skills.Views;
@@ -22,10 +23,17 @@ public partial class SkillProperties : UIWindowBase
         try
         {
             var iconImage = Skill.GetIcon();
-            var iconBitmap = new Bitmap(iconImage);
+            using var iconBitmap = new Bitmap(iconImage);
             var iconHandle = iconBitmap.GetHicon();
-
-            Icon = Icon.FromHandle(iconHandle);
+            try
+            {
+                using var tempIcon = Icon.FromHandle(iconHandle);
+                Icon = (Icon)tempIcon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(iconHandle);
+            }
         }
         catch
         {
@@ -33,7 +41,12 @@ public partial class SkillProperties : UIWindowBase
         }
 
         propItem.SelectedObject = new SkillDebugInformation(Skill);
+        UiThemeManager.ApplyToControlTree(this);
+        Disposed += (_, _) => Icon?.Dispose();
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern bool DestroyIcon(System.IntPtr handle);
 
     #endregion Constructor
 
