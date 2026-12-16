@@ -295,7 +295,7 @@ jobs:
             exit 1
           }
 
-          # Deduplicate identical project/TFM/package/version/advisory tuples
+          # Summarize findings and deduplicate entries only for the concise annotation text
           $highOrCritical = @($findings | Where-Object { $_.Severity -in @('High', 'Critical') })
           $summaryText = "Projects=$($csprojs.Count), Total=$($findings.Count), HighOrCritical=$($highOrCritical.Count)"
           "security_status=$summaryText" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
