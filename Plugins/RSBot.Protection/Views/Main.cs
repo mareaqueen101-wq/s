@@ -285,12 +285,17 @@ public partial class Main : DoubleBufferedControl
         if (IsDisposed || _groupRepairHammer == null || _groupRepairHammer.IsDisposed)
             return;
 
-        // Prevent groupStatPoints (Designer Bottom|Right anchor) from cascading downward when AutoScroll grows.
-        groupStatPoints.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-        groupStatPoints.Location = new System.Drawing.Point(
-            groupBackTown.Left,
-            groupBackTown.Bottom + this.ScaleLogical(10)
-        );
+        // Anchor both right-column groups Top|Left and place them strictly to the right of the left column
+        // so AutoScroll scrollbars or narrow windows never shift them left over HP/MP, Bad status, or Pet.
+        var colGap = this.ScaleLogical(6);
+        var rightColX = Math.Max(groupHPMP.Right, Math.Max(groupBadStatus.Right, groupPet.Right)) + colGap;
+
+        groupBackTown.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left;
+        groupBackTown.Location = new System.Drawing.Point(rightColX, groupHPMP.Top);
+
+        // Stack Stat points directly beneath Back to town (replaces Designer Bottom|Right anchor).
+        groupStatPoints.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left;
+        groupStatPoints.Location = new System.Drawing.Point(rightColX, groupBackTown.Bottom + this.ScaleLogical(12));
 
         // Prevent SDUI AutoSize clipping and two-line wrapping on recovery/status/pet checkboxes.
         var cbH = this.ScaleLogical(24);
