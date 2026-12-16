@@ -24,20 +24,25 @@ internal enum AssistantState
 /// <summary>
 /// Party-following combat assistant operating mode inside RSBot.Training.
 /// Maintains short distance to the party master, follows across maps via
-/// NavigationManager/ScriptManager, assists against mobs near the master,
-/// and periodically recasts user-selected buffs via SkillManager.
+/// NavigationManager and DynamicNavigator (with NavMesh obstacle avoidance),
+/// assists against mobs near the master, and periodically recasts
+/// user-selected buffs via SkillManager.
 /// </summary>
 internal sealed class AssistantBot
 {
-    private const double MaxMoveStepDistance = 140.0;
+    private const double MaxMoveStepDistance = DynamicNavigator.DefaultStepDistance;
+    private const double CrossMapFollowDistance = 140.0;
     private const int AttackCadenceMs = 500;
     private const int NavigationRetryCooldownSeconds = 30;
     private const double MoveRefreshDriftThreshold = 2.0;
 
+    private readonly DynamicNavigator _navigator = new();
     private int _lastAttackTick;
     private DateTime _lastNavigationAttempt = DateTime.MinValue;
     private Position _lastMoveDestination;
     private bool _hasLastMoveDestination;
+    private float _lastDodgeAngle;
+    private bool _loggedMoveBlocked;
 
     public AssistantState State { get; private set; } = AssistantState.Following;
 
@@ -45,11 +50,11 @@ internal sealed class AssistantBot
 
     public void Stop()
     {
-        if (ScriptManager.Running)
-            ScriptManager.Stop();
-
+        _navigator.Clear();
         _hasLastMoveDestination = false;
         _lastNavigationAttempt = DateTime.MinValue;
+        _lastDodgeAngle = 0f;
+        _loggedMoveBlocked = false;
         SetState(AssistantState.Following);
     }
 
@@ -87,24 +92,28 @@ internal sealed class AssistantBot
         var sameRegion = masterPos.Region.Id == playerPos.Region.Id;
         var distanceToMaster = playerPos.DistanceTo(masterPos);
 
-        if (ScriptManager.Running)
+        if (_navigator.IsActive)
         {
             if (sameRegion && masterPlayer != null && distanceToMaster <= followDistance)
             {
-                ScriptManager.Stop();
+                _navigator.Clear();
             }
             else
             {
                 SetState(AssistantState.Returning);
-                Log.Status($"Assistant: navigating to {master.Name}");
-                return;
+                var result = _navigator.Tick();
+                if (result != NavigationStepResult.Reached)
+                {
+                    Log.Status($"Assistant: navigating to {master.Name}");
+                    return;
+                }
             }
         }
 
-        if (!sameRegion || (masterPlayer == null && distanceToMaster > MaxMoveStepDistance))
+        if (!sameRegion || (masterPlayer == null && distanceToMaster > CrossMapFollowDistance))
         {
             SetState(AssistantState.Returning);
-            TryNavigateCrossMap(master.Name, masterPos);
+            TryNavigateCrossMap(master.Name, masterPos, sameRegion);
             return;
         }
 
@@ -338,7 +347,33 @@ internal sealed class AssistantBot
         if (Game.Player.InAction)
             return;
 
-        var destination = ClampStepPosition(playerPos, masterPos, MaxMoveStepDistance);
+        var clampedStep = ClampStepPosition(playerPos, masterPos, MaxMoveStepDistance);
+        var hasClearStep = _navigator.TryComputeAvoidanceStep(
+            playerPos,
+            clampedStep,
+            MaxMoveStepDistance,
+            out var destination,
+            out var dodgeAngle
+        );
+        if (!hasClearStep)
+        {
+            if (!_loggedMoveBlocked)
+            {
+                _loggedMoveBlocked = true;
+                Log.Debug($"[Assistant] All steering directions blocked while moving toward '{masterName}'.");
+            }
+
+            return;
+        }
+
+        _loggedMoveBlocked = false;
+        if (Math.Abs(dodgeAngle - _lastDodgeAngle) > 0.1f)
+        {
+            _lastDodgeAngle = dodgeAngle;
+            if (Math.Abs(dodgeAngle) > 0.1f)
+                Log.Debug($"[Assistant] Obstacle ahead; steering {dodgeAngle:+0;-0;0} deg toward '{masterName}'.");
+        }
+
         if (
             Game.Player.Movement.Moving
             && _hasLastMoveDestination
@@ -354,7 +389,7 @@ internal sealed class AssistantBot
         Game.Player.MoveTo(destination, sleep: false);
     }
 
-    private void TryNavigateCrossMap(string masterName, Position masterPos)
+    private void TryNavigateCrossMap(string masterName, Position masterPos, bool sameRegion)
     {
         var elapsed = DateTime.UtcNow - _lastNavigationAttempt;
         if (elapsed < TimeSpan.FromSeconds(NavigationRetryCooldownSeconds))
@@ -364,20 +399,23 @@ internal sealed class AssistantBot
         }
 
         _lastNavigationAttempt = DateTime.UtcNow;
-        Log.Notify($"[Assistant] Master '{masterName}' is in another map/area. Generating navigation path...");
+        Log.Notify($"[Assistant] Master '{masterName}' is in another map/area. Calculating dynamic route...");
 
-        if (!NavigationManager.CalculatePathToPosition(masterPos))
+        var waypoints = NavigationManager.CalculatePathToPosition(masterPos);
+        if ((waypoints == null || waypoints.Count == 0) && sameRegion)
         {
-            Log.Warn($"[Assistant] Could not calculate a path to master '{masterName}'.");
+            waypoints = new List<NavigationWaypoint> { NavigationWaypoint.CreateWalk(masterPos) };
+            Log.Debug($"[Assistant] Linkage route unavailable; falling back to direct steering to '{masterName}'.");
+        }
+
+        if (waypoints == null || waypoints.Count == 0)
+        {
+            Log.Warn($"[Assistant] Could not calculate a route to master '{masterName}'.");
             return;
         }
 
-        var scriptPath = NavigationManager.GenerateRBSFile();
-        if (string.IsNullOrEmpty(scriptPath))
-            return;
-
-        ScriptManager.Load(scriptPath);
-        ScriptManager.RunScript(useNearbyWaypoint: false);
+        _navigator.SetRoute(waypoints, masterPos);
+        _navigator.Tick();
     }
 
     private PartyMember ResolveMaster()

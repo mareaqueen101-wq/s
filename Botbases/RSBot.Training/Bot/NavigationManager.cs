@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using RSBot.Core;
-using RSBot.Core.Components;
 using RSBot.Core.Objects;
 
 namespace RSBot.Training.Bot;
@@ -18,8 +17,6 @@ internal static class NavigationManager
     private static readonly string LinkagePath = Path.Combine(Kernel.BasePath, "Data", "navigation_linkage.json");
     private static readonly object _linkageLock = new();
     private static NavigationLinkage _linkage;
-    private static List<NodePathStep> _activePath;
-    private static Position _targetPosition;
 
     // Persisted metadata for logging after clearing heavy linkage data
     private static string _linkageVersion;
@@ -190,15 +187,15 @@ internal static class NavigationManager
     }
 
     /// <summary>
-    /// Calculates a path to the target training area.
+    /// Calculates ordered navigation waypoints to the active training area.
     /// </summary>
-    public static bool CalculatePathToTrainingArea()
+    public static List<NavigationWaypoint> CalculatePathToTrainingArea()
     {
         var currentArea = PlayerConfig.Profile.Training.Areas.Find(p => p.IsActive);
         if (currentArea == null)
         {
             Log.Error("No active training area found!");
-            return false;
+            return null;
         }
 
         var targetPos = new Position(currentArea.Region, currentArea.X, currentArea.Y, currentArea.Z);
@@ -206,9 +203,9 @@ internal static class NavigationManager
     }
 
     /// <summary>
-    /// Calculates a path to the specified world position (including cross-region teleports).
+    /// Calculates ordered navigation waypoints to the specified world position (including cross-region teleports).
     /// </summary>
-    public static bool CalculatePathToPosition(Position targetPos)
+    public static List<NavigationWaypoint> CalculatePathToPosition(Position targetPos)
     {
         if (!LoadLinkageData())
         {
@@ -216,7 +213,7 @@ internal static class NavigationManager
             if (!FetchRemoteLinkageData().GetAwaiter().GetResult())
             {
                 Log.Error("Could not find or download navigation linkage data.");
-                return false;
+                return null;
             }
         }
 
@@ -225,7 +222,7 @@ internal static class NavigationManager
         {
             linkage = _linkage;
             if (linkage == null)
-                return false;
+                return null;
         }
 
         var playerPos = Game.Player.Movement.Source;
@@ -249,13 +246,13 @@ internal static class NavigationManager
         if (startNodeId == null || endNodeId == null)
         {
             Log.Warn("Could not find suitable entry/exit nodes for pathfinding.");
-            return false;
+            return null;
         }
 
         if (!idToSid.TryGetValue(startNodeId, out var startSid) || !idToSid.TryGetValue(endNodeId, out var endSid))
         {
             Log.Warn("Start or end node semantic mapping failed.");
-            return false;
+            return null;
         }
 
         Log.Notify($"Pathfinding from {startSid} to {endSid}...");
@@ -283,18 +280,71 @@ internal static class NavigationManager
 
         if (path == null)
         {
-            Log.Warn("No path found to training area.");
-            return false;
+            Log.Warn("No path found to destination.");
+            return null;
         }
+
+        var waypoints = BuildWaypoints(path, targetPos);
 
         lock (_linkageLock)
         {
-            _activePath = path;
-            _targetPosition = targetPos;
-            _linkage = null; // Clear linkage data once path is cached to save memory
+            _linkage = null; // Clear linkage data once route is computed to save memory
         }
 
-        return true;
+        LogLinkageMetadata();
+        return waypoints;
+    }
+
+    /// <summary>
+    /// Converts semantic path nodes into an ordered list of walk/teleport waypoints ending at targetPos.
+    /// </summary>
+    internal static List<NavigationWaypoint> BuildWaypoints(IReadOnlyList<NodePathStep> path, Position targetPos)
+    {
+        var waypoints = new List<NavigationWaypoint>((path?.Count ?? 0) + 1);
+
+        if (path != null)
+        {
+            foreach (var step in path)
+            {
+                if (
+                    step.Edge != null
+                    && step.Edge.Type == "teleport"
+                    && !string.IsNullOrWhiteSpace(step.Edge.Npc)
+                    && step.Edge.Dest.HasValue
+                )
+                {
+                    var teleport = NavigationWaypoint.CreateTeleport(
+                        step.Position,
+                        step.Edge.Npc,
+                        step.Edge.Dest.Value
+                    );
+                    waypoints.Add(teleport);
+                }
+                else
+                {
+                    waypoints.Add(NavigationWaypoint.CreateWalk(step.Position));
+                }
+            }
+        }
+
+        var needsFinalTarget =
+            waypoints.Count == 0
+            || waypoints[^1].IsTeleport
+            || waypoints[^1].Position.Region.Id != targetPos.Region.Id
+            || DynamicNavigator.ComputeWorldDistance(waypoints[^1].Position, targetPos) > 1.0;
+
+        if (needsFinalTarget)
+            waypoints.Add(NavigationWaypoint.CreateWalk(targetPos));
+
+        return waypoints;
+    }
+
+    /// <summary>
+    /// Returns the world position sequence corresponding to a calculated waypoint route.
+    /// </summary>
+    public static List<Position> ExtractPositions(IReadOnlyList<NavigationWaypoint> waypoints)
+    {
+        return waypoints?.Select(w => w.Position).ToList() ?? new List<Position>();
     }
 
     private static string GetNearestNodeId(Position pos, NavigationLinkage linkage)
@@ -433,90 +483,6 @@ internal static class NavigationManager
         );
 
         return totalPath;
-    }
-
-    /// <summary>
-    /// Generates an RBS file from the calculated path.
-    /// </summary>
-    public static string GenerateRBSFile()
-    {
-        List<NodePathStep> activePath;
-        Position targetPos;
-
-        lock (_linkageLock)
-        {
-            if (_activePath == null || _activePath.Count == 0)
-                return null;
-
-            activePath = new List<NodePathStep>(_activePath);
-            targetPos = _targetPosition;
-            _activePath = null; // Clear path after generation
-        }
-
-        var fileName = $"dynamic_walk_{DateTime.Now:yyyyMMdd_HHmmss}.rbs";
-        var dynamicScriptsDir = Path.Combine(ScriptManager.InitialDirectory, "Dynamic");
-
-        if (!Directory.Exists(dynamicScriptsDir))
-            Directory.CreateDirectory(dynamicScriptsDir);
-
-        var filePath = Path.Combine(dynamicScriptsDir, fileName);
-        var rbsLines = new List<string>();
-
-        var lastPos = Game.Player.Movement.Source;
-
-        foreach (var step in activePath)
-        {
-            if (step.Edge.Type == "teleport")
-            {
-                rbsLines.Add($"teleport {step.Edge.Npc} {step.Edge.Dest}");
-                lastPos = step.Position;
-            }
-            else
-            {
-                AddMoveCommands(rbsLines, lastPos, step.Position);
-                lastPos = step.Position;
-            }
-        }
-
-        // Final link to the actual target position
-        AddMoveCommands(rbsLines, lastPos, targetPos);
-
-        File.WriteAllLines(filePath, rbsLines);
-        Log.Notify($"Generated dynamic walk script: {fileName}");
-        LogLinkageMetadata();
-
-        return filePath;
-    }
-
-    /// <summary>
-    /// Adds interpolated move commands to the list.
-    /// </summary>
-    private static void AddMoveCommands(List<string> rbsLines, Position start, Position end)
-    {
-        var distance = start.DistanceTo(end);
-        if (distance < 1)
-            return;
-
-        if (distance <= 50)
-        {
-            rbsLines.Add($"move {end.XOffset} {end.YOffset} {end.ZOffset} {end.Region.X} {end.Region.Y}");
-            return;
-        }
-
-        var segments = (int)Math.Ceiling(distance / 50.0);
-        for (var i = 1; i <= segments; i++)
-        {
-            var t = (float)i / segments;
-            var x = start.X + (end.X - start.X) * t;
-            var y = start.Y + (end.Y - start.Y) * t;
-            var z = start.ZOffset + (end.ZOffset - start.ZOffset) * t;
-
-            var currentRegion = t < 0.5 ? start.Region : end.Region;
-            var interpolatedPos = new Position(x, y, currentRegion) { ZOffset = z };
-            rbsLines.Add(
-                $"move {interpolatedPos.XOffset} {interpolatedPos.YOffset} {interpolatedPos.ZOffset} {interpolatedPos.Region.X} {interpolatedPos.Region.Y}"
-            );
-        }
     }
 
     private class SemanticEdge

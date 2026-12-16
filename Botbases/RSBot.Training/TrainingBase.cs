@@ -33,15 +33,36 @@ namespace RSBot.Training
             if (Game.Player.State.LifeState == LifeState.Dead)
                 return;
 
-            //Begin the loopback if needed (disabled in Assistant Mode so the bot follows the master)
-            if (
-                !PlayerConfig.Profile.Training.AssistantModeEnabled
-                && Container.Bot.Area.Position.DistanceToPlayer() > Container.Bot.Area.Radius + 50
-            )
-                Bundles.Loop.Start();
+            // Drive dynamic scriptless navigation to the training area one short step per tick.
+            if (!PlayerConfig.Profile.Training.AssistantModeEnabled)
+            {
+                if (Container.Bot.Navigator.IsActive)
+                {
+                    if (Container.Bot.Area.Position.DistanceToPlayer() <= Container.Bot.Area.Radius)
+                    {
+                        Container.Bot.Navigator.Clear();
+                    }
+                    else
+                    {
+                        var stepResult = Container.Bot.Navigator.Tick();
+                        if (stepResult != NavigationStepResult.Reached)
+                            return;
+                    }
+                }
+                else if (Container.Bot.Area.Position.DistanceToPlayer() > Container.Bot.Area.Radius + 50)
+                {
+                    Bundles.Loop.Start();
 
-            if (!PlayerConfig.Profile.Training.AssistantModeEnabled && Bundles.Loop.Running)
-                return;
+                    if (Container.Bot.Navigator.IsActive)
+                    {
+                        Container.Bot.Navigator.Tick();
+                        return;
+                    }
+                }
+
+                if (Bundles.Loop.Running)
+                    return;
+            }
 
             //Nothing if in scroll state!
             if (
@@ -86,6 +107,7 @@ namespace RSBot.Training
         {
             lock (Container.Lock)
             {
+                Container.Bot?.Navigator?.Clear();
                 Container.Bot?.Assistant?.Stop();
                 Bundles.Stop();
             }

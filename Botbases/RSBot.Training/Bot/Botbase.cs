@@ -24,6 +24,11 @@ internal class Botbase
     public AssistantBot Assistant { get; } = new();
 
     /// <summary>
+    ///     Gets the dynamic navigator used to steer toward the training area without generated scripts.
+    /// </summary>
+    public DynamicNavigator Navigator { get; } = new();
+
+    /// <summary>
     ///     Gets the area.
     /// </summary>
     /// <value>

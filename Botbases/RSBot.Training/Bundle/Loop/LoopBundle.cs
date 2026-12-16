@@ -163,12 +163,13 @@ internal class LoopBundle : IBundle
     /// </summary>
     public void CheckForWalkbackScript(bool startFromTown = false)
     {
-        if (ScriptManager.Running || !Kernel.Bot.Running)
+        if (ScriptManager.Running || !Kernel.Bot.Running || Container.Bot.Navigator.IsActive)
             return;
 
         if (Config.WalkScript == null || !File.Exists(Config.WalkScript))
         {
-            if (Container.Bot.Area.Position.DistanceToPlayer() <= Container.Bot.Area.Radius + 50)
+            var areaPos = Container.Bot.Area.Position;
+            if (areaPos.DistanceToPlayer() <= Container.Bot.Area.Radius + 50)
                 return;
 
             if (System.DateTime.UtcNow - _lastAutopathAttempt < System.TimeSpan.FromSeconds(30))
@@ -176,19 +177,24 @@ internal class LoopBundle : IBundle
 
             _lastAutopathAttempt = System.DateTime.UtcNow;
 
-            Log.Notify("No walkback script found. Attempting to generate a dynamic path...");
-            if (NavigationManager.CalculatePathToTrainingArea())
+            Log.Notify("No walkback script found. Starting dynamic navigation...");
+            var waypoints = NavigationManager.CalculatePathToTrainingArea();
+            var sameRegion = areaPos.Region.Id == Game.Player.Movement.Source.Region.Id;
+            if ((waypoints == null || waypoints.Count == 0) && sameRegion)
             {
-                var dynamicScript = NavigationManager.GenerateRBSFile();
-                if (dynamicScript != null)
+                waypoints = new System.Collections.Generic.List<NavigationWaypoint>
                 {
-                    Config.WalkScript = dynamicScript;
-                }
+                    NavigationWaypoint.CreateWalk(areaPos),
+                };
             }
-        }
 
-        if (Config.WalkScript == null || !File.Exists(Config.WalkScript))
+            if (waypoints == null || waypoints.Count == 0)
+                return;
+
+            Invoke();
+            Container.Bot.Navigator.SetRoute(waypoints, areaPos);
             return;
+        }
 
         Invoke();
         Log.NotifyLang("LoadingWalkScript", Config.WalkScript);
