@@ -83,9 +83,12 @@ public class CommandCenterTests : IDisposable
         Assert.True(CommandManager.Register(primary, out var err));
         Assert.Null(err);
 
-        Assert.False(CommandManager.Register(new ArgsCommand("ALPHA", Array.Empty<string>(), "alpha", "dup"), out _));
-        Assert.False(CommandManager.Register(new ArgsCommand("beta", new[] { "a1" }, "beta", "conflict"), out _));
-        Assert.False(CommandManager.Register(new ArgsCommand("a2", Array.Empty<string>(), "a2", "conflict"), out _));
+        var dup = new ArgsCommand("ALPHA", Array.Empty<string>(), "alpha", "dup");
+        var aliasConflict = new ArgsCommand("beta", new[] { "a1" }, "beta", "conflict");
+        var nameConflict = new ArgsCommand("a2", Array.Empty<string>(), "a2", "conflict");
+        Assert.False(CommandManager.Register(dup, out _));
+        Assert.False(CommandManager.Register(aliasConflict, out _));
+        Assert.False(CommandManager.Register(nameConflict, out _));
 
         Assert.Same(primary, CommandManager.GetExecutor("alpha"));
         Assert.Same(primary, CommandManager.GetExecutor(@" \A1 "));
@@ -131,10 +134,12 @@ public class CommandCenterTests : IDisposable
         Assert.True(CommandManager.Register(okLegacy, out _));
         Assert.True(CommandManager.Register(failLegacy, out _));
 
-        Assert.Equal(CommandExecutionStatus.Success, CommandManager.ExecuteCommand("legacyok", silent: true).Status);
+        var okResult = CommandManager.ExecuteCommand("legacyok", silent: true);
+        Assert.Equal(CommandExecutionStatus.Success, okResult.Status);
         var extraResult = CommandManager.ExecuteCommand("legacyok extra", silent: true);
         Assert.Equal(CommandExecutionStatus.InvalidArguments, extraResult.Status);
-        Assert.Equal(CommandExecutionStatus.Failed, CommandManager.ExecuteCommand("legacyfail", silent: true).Status);
+        var failResult = CommandManager.ExecuteCommand("legacyfail", silent: true);
+        Assert.Equal(CommandExecutionStatus.Failed, failResult.Status);
     }
 
     [Fact]
@@ -222,9 +227,8 @@ public class CommandCenterTests : IDisposable
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            CommandManager.ExecuteCommandAsync("bg", silent: true, cts.Token)
-        );
+        var canceledTask = CommandManager.ExecuteCommandAsync("bg", silent: true, cts.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceledTask);
     }
 
     [Fact]
@@ -263,7 +267,8 @@ public class CommandCenterTests : IDisposable
     [Fact]
     public void GetRegisteredCommands_ReturnsMetadataSortedByName()
     {
-        Assert.True(CommandManager.Register(new ArgsCommand("zeta", new[] { "z" }, "zeta [arg]", "Zeta"), out _));
+        var zeta = new ArgsCommand("zeta", new[] { "z" }, "zeta [arg]", "Zeta");
+        Assert.True(CommandManager.Register(zeta, out _));
         Assert.True(CommandManager.Register(new LegacyCommand("alpha2", "Alpha2"), out _));
 
         var metadata = CommandManager.GetRegisteredCommands();

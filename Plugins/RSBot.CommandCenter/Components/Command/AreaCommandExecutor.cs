@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using RSBot.Core;
 using RSBot.Core.Components.Command;
-using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.Event;
+using RSBot.Core.PlayerConfigProfile;
 
 namespace RSBot.CommandCenter.Components.Command;
 
