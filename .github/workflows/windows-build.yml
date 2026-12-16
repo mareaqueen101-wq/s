@@ -62,23 +62,29 @@ jobs:
           $installScript = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
           $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
           $x64Root = if ($env:DOTNET_ROOT -and (Test-Path $env:DOTNET_ROOT)) { $env:DOTNET_ROOT } else { Join-Path $env:ProgramFiles 'dotnet' }
-          $x64DesktopDir = Join-Path $x64Root 'shared\Microsoft.WindowsDesktop.App'
-          $targetDesktopVer = (Get-ChildItem -Path $x64DesktopDir -Directory -ErrorAction SilentlyContinue |
+          $x64NetCoreDir = Join-Path $x64Root 'shared\Microsoft.NETCore.App'
+          $targetVer = (Get-ChildItem -Path $x64NetCoreDir -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '^10\.0\.\d+$' } |
             Sort-Object { [version]$_.Name } -Descending |
             Select-Object -First 1).Name
           Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installScript
-          if ($targetDesktopVer) {
-            Write-Host "Installing x86 Windows Desktop Runtime matching x64 version: $targetDesktopVer"
-            & $installScript -Runtime windowsdesktop -Version $targetDesktopVer -Architecture x86 -InstallDir $x86Root
+          if ($targetVer) {
+            Write-Host "Installing x86 .NET and Windows Desktop runtimes matching x64 version: $targetVer"
+            & $installScript -Runtime dotnet -Version $targetVer -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $installScript -Runtime windowsdesktop -Version $targetVer -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
+            & $installScript -Runtime dotnet -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $installScript -Runtime windowsdesktop -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "DOTNET_ROOT(x86)=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "DOTNET_ROOT_X86=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "Installed x86 runtimes:"
-          & (Join-Path $x86Root 'dotnet.exe') --list-runtimes
+          $installed = (& (Join-Path $x86Root 'dotnet.exe') --list-runtimes | Where-Object { $_ -match ' 10\.0\.' }) -join '; '
+          Write-Host "Installed x86 .NET 10 runtimes: $installed"
+          Write-Host "::notice title=x86 Runtime::target=$targetVer | x64Root=$x64Root | $installed"
 
       - name: Setup MSBuild.exe
         id: setup_msbuild
