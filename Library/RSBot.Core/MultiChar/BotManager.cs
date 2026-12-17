@@ -1,0 +1,637 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace RSBot.Core.MultiChar;
+
+/// <summary>
+/// Central coordinator for multi-character profile storage, isolated per-character
+/// configuration management, runtime lifecycle control, status monitoring, and logs.
+/// </summary>
+public sealed class BotManager : IDisposable
+{
+    private readonly object _manifestLock = new();
+    private readonly CharacterConfigStore _store;
+    private readonly Func<CharacterProfile, CharacterConfigStore, IBotInstanceRuntime> _runtimeFactory;
+    private readonly ConcurrentDictionary<string, BotInstance> _instances = new(StringComparer.OrdinalIgnoreCase);
+
+    private BotManagerManifest _manifest = new();
+    private bool _disposed;
+
+    public event Action<BotRuntimeSnapshot> InstanceChanged;
+    public event Action<CharacterLogEntry> LogAdded;
+    public event Action CollectionChanged;
+
+    public BotManager(
+        string configurationsRoot,
+        string userDirectory,
+        Func<CharacterProfile, CharacterConfigStore, IBotInstanceRuntime> runtimeFactory = null
+    )
+    {
+        _store = new CharacterConfigStore(configurationsRoot, userDirectory);
+        _runtimeFactory = runtimeFactory ?? CreateDefaultRuntime;
+    }
+
+    public CharacterConfigStore Store => _store;
+
+    public int MaxConcurrentInstances
+    {
+        get
+        {
+            lock (_manifestLock)
+                return _manifest.MaxConcurrentInstances;
+        }
+    }
+
+    public static IBotInstanceRuntime CreateDefaultRuntime(CharacterProfile profile, CharacterConfigStore store)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return profile.LaunchMode == BotLaunchMode.AttachCurrent
+            ? new LocalBotRuntime()
+            : new ProcessBotRuntime(store);
+    }
+
+    public void Load()
+    {
+        ThrowIfDisposed();
+
+        var manifest = _store.LoadManifest(out var warning);
+        if (!string.IsNullOrEmpty(warning))
+            Log.Warn($"[BotManager] {warning}");
+
+        if (manifest.AutoMigrateLegacyProfiles)
+        {
+            var imported = _store.MigrateLegacyUserProfiles(manifest);
+            if (imported > 0)
+            {
+                _store.SaveManifest(manifest);
+                Log.Notify($"[BotManager] Imported {imported} legacy character profile(s).");
+            }
+        }
+
+        lock (_manifestLock)
+        {
+            _manifest = manifest;
+        }
+
+        foreach (var old in _instances.Values.ToArray())
+        {
+            if (_instances.TryRemove(old.Id, out var removed))
+                DisposeInstance(removed);
+        }
+
+        foreach (var profile in manifest.Characters)
+        {
+            RegisterInstanceInternal(profile);
+        }
+
+        CollectionChanged?.Invoke();
+    }
+
+    public void SetMaxConcurrentInstances(int limit)
+    {
+        ThrowIfDisposed();
+
+        lock (_manifestLock)
+        {
+            _manifest.MaxConcurrentInstances = Math.Max(0, limit);
+            _store.SaveManifest(_manifest);
+        }
+
+        CollectionChanged?.Invoke();
+    }
+
+    public int ImportLegacyProfiles()
+    {
+        ThrowIfDisposed();
+
+        List<CharacterProfile> newProfiles;
+        int imported;
+        lock (_manifestLock)
+        {
+            var existingIds = new HashSet<string>(
+                _manifest.Characters.Select(c => c.Id),
+                StringComparer.OrdinalIgnoreCase
+            );
+            imported = _store.MigrateLegacyUserProfiles(_manifest);
+            if (imported == 0)
+                return 0;
+
+            _store.SaveManifest(_manifest);
+            newProfiles = _manifest.Characters.Where(c => !existingIds.Contains(c.Id)).ToList();
+        }
+
+        foreach (var profile in newProfiles)
+            RegisterInstanceInternal(profile);
+
+        CollectionChanged?.Invoke();
+        return imported;
+    }
+
+    public CharacterProfile AddCharacter(CharacterProfile profile, CharacterConfiguration initialConfiguration = null)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(profile);
+
+        var copy = profile.Clone();
+        if (string.IsNullOrWhiteSpace(copy.Id))
+            copy.Id = Guid.NewGuid().ToString("N");
+
+        CharacterProfileValidator.ValidateProfile(copy);
+
+        var now = DateTime.UtcNow;
+        copy.CreatedUtc = now;
+        copy.ModifiedUtc = now;
+
+        var config =
+            initialConfiguration?.DeepClone()
+            ?? new CharacterConfiguration
+            {
+                CharacterId = copy.Id,
+                ModifiedUtc = now,
+                Settings = new PlayerConfig.PlayerConfigProfile(),
+            };
+        config.CharacterId = copy.Id;
+
+        lock (_manifestLock)
+        {
+            if (_instances.ContainsKey(copy.Id))
+                throw new InvalidOperationException($"A character with ID '{copy.Id}' already exists.");
+
+            _store.SaveConfiguration(copy.Id, config);
+            _manifest.Characters.Add(copy.Clone());
+            _store.SaveManifest(_manifest);
+        }
+
+        RegisterInstanceInternal(copy);
+        CollectionChanged?.Invoke();
+        return copy.Clone();
+    }
+
+    /// <summary>
+    /// Registers or refreshes the character currently logged into this OasisBot process
+    /// using <see cref="BotLaunchMode.AttachCurrent" />.
+    /// </summary>
+    public CharacterProfile RegisterCurrentCharacter(
+        string characterName,
+        string serverName,
+        string profileName,
+        string botbaseName = null,
+        PlayerConfig.PlayerConfigProfile currentSettings = null
+    )
+    {
+        ThrowIfDisposed();
+
+        if (string.IsNullOrWhiteSpace(characterName))
+            throw new ArgumentException("Character name is required.", nameof(characterName));
+
+        var resolvedServer = string.IsNullOrWhiteSpace(serverName) ? "Unknown" : serverName.Trim();
+        var resolvedProfile = string.IsNullOrWhiteSpace(profileName) ? "Default" : profileName.Trim();
+
+        CharacterProfile existing;
+        lock (_manifestLock)
+        {
+            existing = _manifest.Characters.FirstOrDefault(c =>
+                string.Equals(c.CharacterName, characterName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(c.ServerName, resolvedServer, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(c.ProfileName, resolvedProfile, StringComparison.OrdinalIgnoreCase)
+            );
+        }
+
+        if (existing != null)
+        {
+            var updated = existing.Clone();
+            updated.LaunchMode = BotLaunchMode.AttachCurrent;
+            if (!string.IsNullOrWhiteSpace(botbaseName))
+                updated.BotbaseName = botbaseName;
+
+            var saved = UpdateCharacterDetails(updated);
+            if (_instances.TryGetValue(saved.Id, out var inst))
+                inst.PollStatus();
+
+            return saved;
+        }
+
+        var profile = new CharacterProfile
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            CharacterName = characterName.Trim(),
+            ServerName = resolvedServer,
+            ProfileName = resolvedProfile,
+            BotbaseName = string.IsNullOrWhiteSpace(botbaseName) ? "RSBot.Training" : botbaseName,
+            LaunchMode = BotLaunchMode.AttachCurrent,
+            Notes = "Registered from active OasisBot session",
+        };
+
+        var config = new CharacterConfiguration
+        {
+            CharacterId = profile.Id,
+            Settings = CharacterConfiguration.CloneSettings(currentSettings),
+        };
+
+        var created = AddCharacter(profile, config);
+        if (_instances.TryGetValue(created.Id, out var createdInstance))
+            createdInstance.PollStatus();
+
+        return created;
+    }
+
+    public CharacterProfile UpdateCharacterDetails(CharacterProfile updated)
+    {
+        ThrowIfDisposed();
+        CharacterProfileValidator.ValidateProfile(updated);
+
+        var copy = updated.Clone();
+        copy.ModifiedUtc = DateTime.UtcNow;
+
+        bool modeChanged = false;
+        lock (_manifestLock)
+        {
+            var index = _manifest.Characters.FindIndex(c =>
+                string.Equals(c.Id, copy.Id, StringComparison.OrdinalIgnoreCase)
+            );
+            if (index < 0)
+                throw new KeyNotFoundException($"Character '{copy.Id}' was not found.");
+
+            modeChanged = _manifest.Characters[index].LaunchMode != copy.LaunchMode;
+            copy.CreatedUtc = _manifest.Characters[index].CreatedUtc;
+            _manifest.Characters[index] = copy.Clone();
+            _store.SaveManifest(_manifest);
+        }
+
+        if (_instances.TryGetValue(copy.Id, out var existingInstance))
+        {
+            if (modeChanged && !existingInstance.IsActive)
+            {
+                if (_instances.TryRemove(copy.Id, out var oldInstance))
+                    DisposeInstance(oldInstance);
+
+                RegisterInstanceInternal(copy);
+            }
+            else
+            {
+                existingInstance.UpdateProfile(copy);
+            }
+        }
+        else
+        {
+            RegisterInstanceInternal(copy);
+        }
+
+        CollectionChanged?.Invoke();
+        return copy.Clone();
+    }
+
+    public async Task<bool> RemoveCharacterAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!CharacterProfileValidator.IsValidCharacterId(characterId))
+            return false;
+
+        if (_instances.TryRemove(characterId, out var instance))
+        {
+            if (instance.IsActive)
+                await instance.StopAsync(token).ConfigureAwait(false);
+
+            DisposeInstance(instance);
+        }
+
+        bool removed;
+        lock (_manifestLock)
+        {
+            var index = _manifest.Characters.FindIndex(c =>
+                string.Equals(c.Id, characterId, StringComparison.OrdinalIgnoreCase)
+            );
+            if (index < 0)
+                removed = false;
+            else
+            {
+                _manifest.Characters.RemoveAt(index);
+                _store.SaveManifest(_manifest);
+                removed = true;
+            }
+        }
+
+        _store.DeleteConfiguration(characterId);
+        CollectionChanged?.Invoke();
+        return removed;
+    }
+
+    public CharacterConfiguration GetConfiguration(string characterId)
+    {
+        ThrowIfDisposed();
+
+        var config = _store.LoadConfiguration(characterId, out var warning);
+        if (!string.IsNullOrEmpty(warning))
+            Log.Warn($"[BotManager] {warning}");
+
+        return config.DeepClone();
+    }
+
+    public void SaveConfiguration(
+        string characterId,
+        CharacterConfiguration configuration,
+        bool syncLegacyFile = true
+    )
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        CharacterProfile profile;
+        lock (_manifestLock)
+        {
+            profile = _manifest
+                .Characters.FirstOrDefault(c => string.Equals(c.Id, characterId, StringComparison.OrdinalIgnoreCase))
+                ?.Clone();
+        }
+
+        if (profile == null)
+            throw new KeyNotFoundException($"Character '{characterId}' was not found.");
+
+        _store.SaveConfiguration(characterId, configuration);
+
+        if (syncLegacyFile)
+            _store.SyncToLegacyPlayerConfig(profile, configuration);
+
+        if (
+            profile.LaunchMode == BotLaunchMode.AttachCurrent
+            && Game.Player != null
+            && string.Equals(Game.Player.Name, profile.CharacterName, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            PlayerConfig.ApplyProfile(
+                CharacterConfiguration.CloneSettings(configuration.Settings),
+                profile.CharacterName
+            );
+        }
+
+        if (_instances.TryGetValue(characterId, out var instance))
+            instance.AppendLog(LogLevel.Notify, "Configuration saved.");
+    }
+
+    public CharacterProfile GetProfile(string characterId)
+    {
+        lock (_manifestLock)
+        {
+            return _manifest
+                .Characters.FirstOrDefault(c => string.Equals(c.Id, characterId, StringComparison.OrdinalIgnoreCase))
+                ?.Clone();
+        }
+    }
+
+    public async Task<BotOperationResult> StartInstanceAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        if (!instance.IsActive)
+        {
+            var limit = MaxConcurrentInstances;
+            if (limit > 0)
+            {
+                var activeCount = _instances.Values.Count(i => i.IsActive);
+                if (activeCount >= limit)
+                {
+                    var message = $"Concurrent instance limit reached ({limit}).";
+                    instance.AppendLog(LogLevel.Warning, message);
+                    return BotOperationResult.Fail(
+                        characterId,
+                        instance.GetProfileCopy().CharacterName,
+                        instance.CurrentStatus,
+                        message
+                    );
+                }
+            }
+        }
+
+        var config = GetConfiguration(characterId);
+        return await instance.StartAsync(config, token).ConfigureAwait(false);
+    }
+
+    public async Task<BotOperationResult> StopInstanceAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+        {
+            return BotOperationResult.Fail(
+                characterId,
+                string.Empty,
+                BotInstanceStatus.Stopped,
+                "Character not found."
+            );
+        }
+
+        return await instance.StopAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task<BotOperationResult> PauseInstanceAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        return await instance.PauseAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task<BotOperationResult> ResumeInstanceAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        return await instance.ResumeAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task<BotOperationResult> RestartInstanceAsync(string characterId, CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        var config = GetConfiguration(characterId);
+        return await instance.RestartAsync(config, token).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<BotOperationResult>> StartAllAsync(CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        var snapshotIds = _instances.Values.Select(i => i.Id).ToArray();
+        var results = new List<BotOperationResult>(snapshotIds.Length);
+
+        foreach (var id in snapshotIds)
+        {
+            if (token.IsCancellationRequested)
+                break;
+
+            try
+            {
+                results.Add(await StartInstanceAsync(id, token).ConfigureAwait(false));
+            }
+            catch (Exception ex)
+            {
+                results.Add(BotOperationResult.Fail(id, string.Empty, BotInstanceStatus.Error, ex.Message));
+            }
+        }
+
+        return results;
+    }
+
+    public async Task<IReadOnlyList<BotOperationResult>> StopAllAsync(CancellationToken token = default)
+    {
+        ThrowIfDisposed();
+
+        var tasks = _instances
+            .Values.ToArray()
+            .Select(async inst =>
+            {
+                try
+                {
+                    return await inst.StopAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    return BotOperationResult.Fail(
+                        inst.Id,
+                        inst.GetProfileCopy().CharacterName,
+                        BotInstanceStatus.Error,
+                        ex.Message
+                    );
+                }
+            });
+
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    public IReadOnlyList<BotRuntimeSnapshot> RefreshStatuses()
+    {
+        if (_disposed)
+            return Array.Empty<BotRuntimeSnapshot>();
+
+        return _instances
+            .Values.Select(i => i.PollStatus())
+            .OrderBy(s => s.ServerName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.CharacterName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public IReadOnlyList<BotRuntimeSnapshot> GetSnapshots()
+    {
+        return _instances
+            .Values.Select(i => i.GetSnapshot())
+            .OrderBy(s => s.ServerName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.CharacterName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public BotRuntimeSnapshot GetSnapshot(string characterId) =>
+        _instances.TryGetValue(characterId, out var instance) ? instance.GetSnapshot() : null;
+
+    public IReadOnlyList<CharacterLogEntry> GetLogs(string characterId) =>
+        _instances.TryGetValue(characterId, out var instance)
+            ? instance.GetLogs()
+            : Array.Empty<CharacterLogEntry>();
+
+    public void ClearLogs(string characterId)
+    {
+        if (_instances.TryGetValue(characterId, out var instance))
+            instance.ClearLogs();
+    }
+
+    public int GetActiveChildProcessCount() =>
+        _instances.Values.Count(i => !i.IsCurrentProcess && i.IsActive);
+
+    public BotManagerSummary GetSummary()
+    {
+        var snapshots = GetSnapshots();
+        return new BotManagerSummary
+        {
+            TotalCount = snapshots.Count,
+            RunningCount = snapshots.Count(s => s.Status == BotInstanceStatus.Running),
+            PausedCount = snapshots.Count(s => s.Status == BotInstanceStatus.Paused),
+            ErrorCount = snapshots.Count(s => s.Status == BotInstanceStatus.Error),
+            DisconnectedCount = snapshots.Count(s => s.Status == BotInstanceStatus.Disconnected),
+            StoppedCount = snapshots.Count(s => s.Status == BotInstanceStatus.Stopped),
+            ActiveCount = snapshots.Count(s =>
+                s.Status
+                    is BotInstanceStatus.Starting
+                        or BotInstanceStatus.Running
+                        or BotInstanceStatus.Pausing
+                        or BotInstanceStatus.Paused
+                        or BotInstanceStatus.Restarting
+            ),
+            MaxConcurrentInstances = MaxConcurrentInstances,
+            TotalMemoryBytes = snapshots.Sum(s => s.MemoryBytes),
+        };
+    }
+
+    public async Task ShutdownAllAsync(bool stopChildProcesses, CancellationToken token = default)
+    {
+        foreach (var instance in _instances.Values.ToArray())
+        {
+            if (instance.IsCurrentProcess || stopChildProcesses)
+            {
+                try
+                {
+                    if (instance.IsActive)
+                        await instance.StopAsync(token).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug($"[BotManager] Shutdown error for '{instance.Id}': {ex.Message}");
+                }
+            }
+        }
+    }
+
+    private void RegisterInstanceInternal(CharacterProfile profile)
+    {
+        var runtime = _runtimeFactory(profile.Clone(), _store);
+        var instance = new BotInstance(profile, runtime);
+        instance.SnapshotChanged += OnInstanceSnapshotChanged;
+        instance.LogAdded += OnInstanceLogAdded;
+
+        if (!_instances.TryAdd(profile.Id, instance))
+            DisposeInstance(instance);
+    }
+
+    private void DisposeInstance(BotInstance instance)
+    {
+        instance.SnapshotChanged -= OnInstanceSnapshotChanged;
+        instance.LogAdded -= OnInstanceLogAdded;
+        instance.Dispose();
+    }
+
+    private void OnInstanceSnapshotChanged(BotRuntimeSnapshot snapshot) => InstanceChanged?.Invoke(snapshot);
+
+    private void OnInstanceLogAdded(CharacterLogEntry entry) => LogAdded?.Invoke(entry);
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        foreach (var instance in _instances.Values.ToArray())
+        {
+            if (_instances.TryRemove(instance.Id, out var removed))
+                DisposeInstance(removed);
+        }
+    }
+}

@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
+using RSBot.Core.Components;
+
+namespace RSBot.Core.MultiChar;
+
+/// <summary>
+/// Thread-safe, atomic JSON persistence store for Bot Manager metadata and isolated
+/// per-character configuration files under Configurations/BotManager.json and
+/// Configurations/Characters/&lt;id&gt;.json.
+/// </summary>
+public sealed class CharacterConfigStore
+{
+    public const string ManifestFileName = "BotManager.json";
+    public const string CharactersDirectoryName = "Characters";
+
+    private static readonly JsonSerializerSettings JsonSettings = new()
+    {
+        Formatting = Formatting.Indented,
+        ObjectCreationHandling = ObjectCreationHandling.Replace,
+        Converters = { new StringEnumConverter() },
+    };
+
+    private static readonly HashSet<string> SkippedUserSubdirectories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Logs",
+        "Exceptions",
+        "Cache",
+        "Temp",
+    };
+
+    private readonly string _configurationsRoot;
+    private readonly string _charactersRoot;
+    private readonly string _manifestPath;
+    private readonly string _userDirectory;
+    private readonly ConcurrentDictionary<string, object> _fileLocks = new(StringComparer.OrdinalIgnoreCase);
+
+    public CharacterConfigStore(string configurationsRoot, string userDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configurationsRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userDirectory);
+
+        _configurationsRoot = Path.GetFullPath(configurationsRoot);
+        _charactersRoot = Path.Combine(_configurationsRoot, CharactersDirectoryName);
+        _manifestPath = Path.Combine(_configurationsRoot, ManifestFileName);
+        _userDirectory = Path.GetFullPath(userDirectory);
+    }
+
+    public string ConfigurationsRoot => _configurationsRoot;
+    public string CharactersRoot => _charactersRoot;
+    public string ManifestPath => _manifestPath;
+    public string UserDirectory => _userDirectory;
+
+    public string GetCharacterConfigPath(string characterId)
+    {
+        if (!CharacterProfileValidator.IsValidCharacterId(characterId))
+            throw new ArgumentException($"Invalid character ID '{characterId}'.", nameof(characterId));
+
+        var candidate = Path.GetFullPath(Path.Combine(_charactersRoot, $"{characterId}.json"));
+        EnsureInsideDirectory(candidate, _charactersRoot, nameof(characterId));
+        return candidate;
+    }
+
+    public BotManagerManifest LoadManifest(out string warning)
+    {
+        warning = null;
+        var fileLock = GetLock(_manifestPath);
+
+        lock (fileLock)
+        {
+            EnsureDirectory(_configurationsRoot);
+            if (!File.Exists(_manifestPath))
+                return new BotManagerManifest();
+
+            try
+            {
+                var json = File.ReadAllText(_manifestPath);
+                if (string.IsNullOrWhiteSpace(json))
+                    return new BotManagerManifest();
+
+                var manifest = JsonConvert.DeserializeObject<BotManagerManifest>(json, JsonSettings);
+                if (manifest == null)
+                    return new BotManagerManifest();
+
+                manifest.Characters ??= new List<CharacterProfile>();
+                return MigrateManifest(manifest);
+            }
+            catch (Exception ex)
+            {
+                warning = $"Corrupt BotManager manifest backed up ({ex.Message}).";
+                BackupCorruptFile(_manifestPath);
+                return new BotManagerManifest();
+            }
+        }
+    }
+
+    public void SaveManifest(BotManagerManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        manifest.SchemaVersion = BotManagerManifest.CurrentSchemaVersion;
+        manifest.ModifiedUtc = DateTime.UtcNow;
+        manifest.Characters ??= new List<CharacterProfile>();
+
+        var fileLock = GetLock(_manifestPath);
+        lock (fileLock)
+        {
+            WriteJsonAtomic(_manifestPath, manifest);
+        }
+    }
+
+    public CharacterConfiguration LoadConfiguration(string characterId, out string warning)
+    {
+        warning = null;
+        var path = GetCharacterConfigPath(characterId);
+        var fileLock = GetLock(path);
+
+        lock (fileLock)
+        {
+            EnsureDirectory(_charactersRoot);
+            if (!File.Exists(path))
+            {
+                return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+            }
+
+            try
+            {
+                var json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json))
+                    return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+
+                var config = JsonConvert.DeserializeObject<CharacterConfiguration>(json, JsonSettings);
+                if (config == null)
+                    return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+
+                return MigrateConfiguration(config, characterId);
+            }
+            catch (Exception ex)
+            {
+                warning = $"Corrupt character config '{characterId}' backed up ({ex.Message}).";
+                BackupCorruptFile(path);
+                return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+            }
+        }
+    }
+
+    public void SaveConfiguration(string characterId, CharacterConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var path = GetCharacterConfigPath(characterId);
+        var snapshot = configuration.DeepClone();
+        snapshot.SchemaVersion = CharacterConfiguration.CurrentSchemaVersion;
+        snapshot.CharacterId = characterId;
+        snapshot.ModifiedUtc = DateTime.UtcNow;
+        snapshot.Settings ??= new PlayerConfig.PlayerConfigProfile();
+
+        var fileLock = GetLock(path);
+        lock (fileLock)
+        {
+            WriteJsonAtomic(path, snapshot);
+        }
+    }
+
+    public bool DeleteConfiguration(string characterId)
+    {
+        var path = GetCharacterConfigPath(characterId);
+        var fileLock = GetLock(path);
+
+        lock (fileLock)
+        {
+            if (!File.Exists(path))
+                return false;
+
+            File.Delete(path);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Scans legacy User/&lt;Profile&gt;/&lt;Server&gt;_&lt;Character&gt;.json files without modifying them
+    /// and imports any characters not already present in the manifest.
+    /// </summary>
+    public int MigrateLegacyUserProfiles(BotManagerManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        manifest.Characters ??= new List<CharacterProfile>();
+
+        if (!Directory.Exists(_userDirectory))
+            return 0;
+
+        var existingKeys = new HashSet<string>(
+            manifest.Characters.Select(BuildIdentityKey),
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        var importedCount = 0;
+        foreach (var profileDir in Directory.EnumerateDirectories(_userDirectory))
+        {
+            var profileName = Path.GetFileName(profileDir);
+            if (string.IsNullOrWhiteSpace(profileName) || SkippedUserSubdirectories.Contains(profileName))
+                continue;
+
+            foreach (var filePath in Directory.EnumerateFiles(profileDir, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var stem = Path.GetFileNameWithoutExtension(filePath);
+                if (string.IsNullOrWhiteSpace(stem) || stem.EndsWith(".corrupt", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var (serverName, charName) = ParseLegacyFileName(stem);
+                var key = $"{profileName}|{serverName}|{charName}";
+                if (existingKeys.Contains(key))
+                    continue;
+
+                var settings = TryReadLegacyPlayerConfig(filePath);
+                if (settings == null)
+                    continue;
+
+                var now = DateTime.UtcNow;
+                var profile = new CharacterProfile
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    CharacterName = charName,
+                    ServerName = serverName,
+                    ProfileName = profileName,
+                    LaunchMode = BotLaunchMode.Headless,
+                    Notes = "Imported from legacy OasisBot profile",
+                    CreatedUtc = now,
+                    ModifiedUtc = now,
+                };
+
+                var config = new CharacterConfiguration
+                {
+                    CharacterId = profile.Id,
+                    ModifiedUtc = now,
+                    Settings = settings,
+                };
+
+                SaveConfiguration(profile.Id, config);
+                manifest.Characters.Add(profile);
+                existingKeys.Add(key);
+                importedCount++;
+            }
+        }
+
+        return importedCount;
+    }
+
+    /// <summary>
+    /// Writes a character's settings to the legacy User/&lt;Profile&gt;/&lt;Server&gt;_&lt;Char&gt;.json path
+    /// so launched child OasisBot.exe processes load the exact Bot Manager configuration.
+    /// </summary>
+    public string SyncToLegacyPlayerConfig(CharacterProfile profile, CharacterConfiguration configuration)
+    {
+        CharacterProfileValidator.ValidateProfile(profile);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var safeProfile = ProfileManager.SanitizeFileSegment(profile.ProfileName);
+        var safeServer = ProfileManager.SanitizeFileSegment(profile.ServerName);
+        var safeChar = ProfileManager.SanitizeFileSegment(profile.CharacterName);
+
+        var profileDir = Path.GetFullPath(Path.Combine(_userDirectory, safeProfile));
+        EnsureInsideDirectory(profileDir, _userDirectory, nameof(profile));
+
+        var filePath = Path.GetFullPath(Path.Combine(profileDir, $"{safeServer}_{safeChar}.json"));
+        EnsureInsideDirectory(filePath, profileDir, nameof(profile));
+
+        var settingsCopy = CharacterConfiguration.CloneSettings(configuration.Settings);
+        var fileLock = GetLock(filePath);
+        lock (fileLock)
+        {
+            WriteJsonAtomic(filePath, settingsCopy);
+        }
+
+        return filePath;
+    }
+
+    private static BotManagerManifest MigrateManifest(BotManagerManifest manifest)
+    {
+        if (manifest.SchemaVersion <= 0)
+            manifest.SchemaVersion = BotManagerManifest.CurrentSchemaVersion;
+
+        foreach (var profile in manifest.Characters)
+        {
+            if (profile.SchemaVersion <= 0)
+                profile.SchemaVersion = CharacterProfile.CurrentSchemaVersion;
+
+            if (!CharacterProfileValidator.IsValidCharacterId(profile.Id))
+                profile.Id = Guid.NewGuid().ToString("N");
+        }
+
+        manifest.MaxConcurrentInstances = Math.Max(0, manifest.MaxConcurrentInstances);
+        return manifest;
+    }
+
+    private static CharacterConfiguration MigrateConfiguration(CharacterConfiguration config, string characterId)
+    {
+        if (config.SchemaVersion <= 0)
+            config.SchemaVersion = CharacterConfiguration.CurrentSchemaVersion;
+
+        config.CharacterId = characterId;
+        config.Settings ??= new PlayerConfig.PlayerConfigProfile();
+        return config;
+    }
+
+    private static string BuildIdentityKey(CharacterProfile profile) =>
+        $"{profile.ProfileName}|{profile.ServerName}|{profile.CharacterName}";
+
+    private static (string ServerName, string CharacterName) ParseLegacyFileName(string stem)
+    {
+        var separatorIndex = stem.IndexOf('_');
+        if (separatorIndex <= 0 || separatorIndex >= stem.Length - 1)
+            return ("Unknown", stem);
+
+        return (stem[..separatorIndex], stem[(separatorIndex + 1)..]);
+    }
+
+    private static PlayerConfig.PlayerConfigProfile TryReadLegacyPlayerConfig(string path)
+    {
+        try
+        {
+            var json = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+
+            return JsonConvert.DeserializeObject<PlayerConfig.PlayerConfigProfile>(json, JsonSettings);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[BotManager] Skipping unreadable legacy config '{path}': {ex.Message}");
+            return null;
+        }
+    }
+
+    private object GetLock(string path) => _fileLocks.GetOrAdd(path, _ => new object());
+
+    private static void WriteJsonAtomic<T>(string path, T data)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            EnsureDirectory(directory);
+
+        string tempPath = null;
+        try
+        {
+            var json = JsonConvert.SerializeObject(data, JsonSettings);
+            tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, path, overwrite: true);
+            tempPath = null;
+        }
+        finally
+        {
+            if (tempPath != null && File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch
+                {
+                    // Best-effort cleanup of temp file.
+                }
+            }
+        }
+    }
+
+    private static void BackupCorruptFile(string path)
+    {
+        try
+        {
+            File.Copy(path, path + ".corrupt", overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[BotManager] Failed to back up corrupt file '{path}': {ex.Message}");
+        }
+    }
+
+    private static void EnsureDirectory(string directory)
+    {
+        if (!Directory.Exists(directory))
+            Directory.CreateDirectory(directory);
+    }
+
+    private static void EnsureInsideDirectory(string candidatePath, string rootDirectory, string paramName)
+    {
+        var normalizedRoot = Path.GetFullPath(rootDirectory);
+        if (!normalizedRoot.EndsWith(Path.DirectorySeparatorChar))
+            normalizedRoot += Path.DirectorySeparatorChar;
+
+        if (!candidatePath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Resolved path escapes the allowed directory.", paramName);
+    }
+}

@@ -40,6 +40,8 @@ public partial class Main : UIWindow
     private readonly OasisMenuRenderer _menuRenderer = new();
     private SummaryOverlayForm _summaryOverlay;
     private ToolStripMenuItem _menuSummaryOverlay;
+    private BotManagerForm _botManagerForm;
+    private ToolStripMenuItem _menuBotManager;
 
     #endregion Members
 
@@ -70,6 +72,7 @@ public partial class Main : UIWindow
         Shown += Main_Shown;
         InitializeCustomButtons();
         InitializeSummaryOverlay();
+        InitializeBotManagerMenu();
         ApplyShellTypography();
     }
 
@@ -519,6 +522,36 @@ public partial class Main : UIWindow
         scriptRecorder.Show();
     }
 
+    private void InitializeBotManagerMenu()
+    {
+        _menuBotManager = new ToolStripMenuItem
+        {
+            Name = "menuBotManager",
+            Text = "Bot Manager...",
+        };
+        _menuBotManager.Click += (_, _) => OpenBotManager();
+
+        var recorderIndex = toolsToolStripMenuItem.DropDownItems.IndexOf(menuScriptRecorder);
+        if (recorderIndex >= 0)
+            toolsToolStripMenuItem.DropDownItems.Insert(recorderIndex + 1, _menuBotManager);
+        else
+            toolsToolStripMenuItem.DropDownItems.Add(_menuBotManager);
+    }
+
+    private void OpenBotManager()
+    {
+        if (_botManagerForm == null || _botManagerForm.IsDisposed)
+        {
+            _botManagerForm = new BotManagerForm();
+            _botManagerForm.FormClosed += (_, _) => _botManagerForm = null;
+        }
+
+        if (!_botManagerForm.Visible)
+            _botManagerForm.Show(this);
+        else
+            _botManagerForm.BringToFront();
+    }
+
     private void btnSave_Click(object sender, EventArgs e)
     {
         GlobalConfig.Save();
@@ -804,6 +837,12 @@ public partial class Main : UIWindow
             _summaryOverlay = null;
         }
 
+        if (_botManagerForm != null && !_botManagerForm.IsDisposed)
+        {
+            _botManagerForm.Dispose();
+            _botManagerForm = null;
+        }
+
         if (notifyIcon != null)
         {
             notifyIcon.Visible = false;
@@ -813,15 +852,52 @@ public partial class Main : UIWindow
         GlobalConfig.Save();
         PlayerConfig.Save();
 
+        if (Kernel.BotManager != null)
+        {
+            try
+            {
+                var stopChildren = _stopManagedChildrenOnExit;
+                Task.Run(() => Kernel.BotManager.ShutdownAllAsync(stopChildren)).Wait(TimeSpan.FromSeconds(5));
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[BotManager] Shutdown wait error: {ex.Message}");
+            }
+        }
+
         if (killClient)
             ClientManager.Kill();
 
         Environment.Exit(0);
     }
 
+    private bool _stopManagedChildrenOnExit;
+
     private bool ConfirmExitIfConnected(out bool killClient)
     {
         killClient = false;
+        _stopManagedChildrenOnExit = false;
+
+        var activeChildren = Kernel.BotManager?.GetActiveChildProcessCount() ?? 0;
+        if (activeChildren > 0)
+        {
+            var choice = MessageBox.Show(
+                this,
+                $"{activeChildren} managed OasisBot instance(s) are currently running.\n\n"
+                    + "Stop them on exit?\n"
+                    + "Yes = Stop managed instances and exit\n"
+                    + "No = Leave them running and exit\n"
+                    + "Cancel = Stay open",
+                "Managed Instances Running",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question
+            );
+            if (choice == DialogResult.Cancel)
+                return false;
+
+            _stopManagedChildrenOnExit = choice == DialogResult.Yes;
+        }
+
         if (Kernel.Proxy == null || !Kernel.Proxy.ClientConnected || !GeneralConfig.Profile.ShowExitDialog)
             return true;
 
@@ -1290,6 +1366,21 @@ public partial class Main : UIWindow
                 Text += $@" [JID = {Game.Player.JID}]";
 
             ApplyPlayerConfig();
+
+            try
+            {
+                Kernel.BotManager?.RegisterCurrentCharacter(
+                    Game.Player.Name,
+                    Game.JoinedServer,
+                    ProfileManager.SelectedProfile,
+                    Kernel.Bot?.Botbase?.Name,
+                    PlayerConfig.Profile
+                );
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[BotManager] Failed to register active character: {ex.Message}");
+            }
         });
     }
 

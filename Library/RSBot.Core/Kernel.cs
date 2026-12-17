@@ -1,10 +1,12 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar;
 using RSBot.Core.Network;
 using RSBot.Core.Plugins;
 
@@ -48,6 +50,11 @@ public static class Kernel
     ///     The bot.
     /// </value>
     public static Bot Bot { get; set; }
+
+    /// <summary>
+    ///     Gets the centralized multi-character bot manager.
+    /// </summary>
+    public static BotManager BotManager { get; private set; }
 
     /// <summary>
     ///     The application language
@@ -101,6 +108,15 @@ public static class Kernel
         Bot = new Bot();
         BotbaseManager = new BotbaseManager();
         PluginManager = new PluginManager();
+        BotManager = new BotManager(Path.Combine(BasePath, "Configurations"), Path.Combine(BasePath, "User"));
+        try
+        {
+            BotManager.Load();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[BotManager] Failed to initialize manager store: {ex.Message}");
+        }
 
         //Network handlers/hooks
         RegisterNetworkHandlers();

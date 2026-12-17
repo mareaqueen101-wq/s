@@ -52,6 +52,26 @@ public static class PlayerConfig
         EventManager.FireEvent("OnSavePlayerConfig");
     }
 
+    public static void ApplyProfile(PlayerConfigProfile profile, string charName = null)
+    {
+        if (profile == null)
+            return;
+
+        var targetName = string.IsNullOrWhiteSpace(charName) ? Game.Player?.Name : charName;
+        if (!string.IsNullOrWhiteSpace(targetName) && !string.IsNullOrWhiteSpace(Game.JoinedServer))
+        {
+            _config = new Config<PlayerConfigProfile>(GetConfigPath(targetName)) { Data = profile };
+            _config.Save();
+        }
+        else if (_config != null)
+        {
+            _config.Data = profile;
+            _config.Save();
+        }
+
+        EventManager.FireEvent("OnSavePlayerConfig");
+    }
+
     public class PlayerConfigProfile
     {
         public ProtectionConfig Protection { get; set; } = new();

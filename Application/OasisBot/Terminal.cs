@@ -36,6 +36,8 @@ namespace RSBot
             {
                 ClearCurrentLine();
                 Console.WriteLine(message);
+                if (Console.IsOutputRedirected)
+                    Console.Out.Flush();
                 RedrawPrompt();
             }
         }
@@ -88,6 +90,9 @@ namespace RSBot
         /// <returns>The entered command string.</returns>
         public static string ReadLine()
         {
+            if (Console.IsInputRedirected)
+                return Console.ReadLine();
+
             _inputBuffer.Clear();
             _cursorPos = 0;
 

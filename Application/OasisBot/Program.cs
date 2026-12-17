@@ -147,6 +147,12 @@ internal static class Program
         while (running)
         {
             var inputLine = Terminal.ReadLine();
+            if (inputLine == null)
+            {
+                running = false;
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(inputLine))
                 continue;
 
@@ -165,6 +171,10 @@ internal static class Program
 
             CLIManager.Execute(command, args);
         }
+
+        Kernel.Bot?.Stop();
+        GlobalConfig.Save();
+        PlayerConfig.Save();
     }
 
     private static void RunOptions(CommandLineOptions options)

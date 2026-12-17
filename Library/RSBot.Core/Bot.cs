@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using RSBot.Core.Components;
@@ -19,6 +19,11 @@ public class Bot
     ///     <c>true</c> if running; otherwise, <c>false</c>.
     /// </value>
     public volatile bool Running;
+
+    /// <summary>
+    ///     Gets a value indicating whether the running bot loop is temporarily paused.
+    /// </summary>
+    public volatile bool Paused;
 
     /// <summary>
     ///     Gets or sets to the <see cref="CancellationToken" />
@@ -74,9 +79,46 @@ public class Bot
 
             tokenSource = new CancellationTokenSource();
             TokenSource = tokenSource;
+            Paused = false;
             Running = true;
             _workerTask = Task.Run(() => RunAsync(tokenSource), tokenSource.Token);
         }
+    }
+
+    /// <summary>
+    ///     Temporarily pauses bot ticks without disconnecting the session or stopping the worker loop.
+    /// </summary>
+    public void Pause()
+    {
+        lock (_lock)
+        {
+            if (!Running || Paused)
+                return;
+
+            Paused = true;
+        }
+
+        EventManager.FireEvent("OnPauseBot");
+        Log.Notify($"Paused bot {Botbase?.Name}");
+        Log.Status("Bot paused");
+    }
+
+    /// <summary>
+    ///     Resumes bot ticks after a pause.
+    /// </summary>
+    public void Resume()
+    {
+        lock (_lock)
+        {
+            if (!Running || !Paused)
+                return;
+
+            Paused = false;
+        }
+
+        EventManager.FireEvent("OnResumeBot");
+        Log.Notify($"Resumed bot {Botbase?.Name}");
+        Log.Status("Bot running");
     }
 
     private async Task RunAsync(CancellationTokenSource tokenSource)
@@ -90,7 +132,7 @@ public class Bot
 
             while (!token.IsCancellationRequested)
             {
-                if (Game.Ready)
+                if (Game.Ready && !Paused)
                     Botbase.Tick();
 
                 await Task.Delay(100, token);
@@ -104,7 +146,10 @@ public class Bot
         finally
         {
             if (ReferenceEquals(TokenSource, tokenSource))
+            {
+                Paused = false;
                 Running = false;
+            }
         }
     }
 
@@ -120,6 +165,7 @@ public class Bot
             if (Botbase == null || !Running)
                 return;
 
+            Paused = false;
             Running = false;
             ActivityState = string.Empty;
             tokenSource = TokenSource;
