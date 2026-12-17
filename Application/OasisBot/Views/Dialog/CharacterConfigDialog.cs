@@ -424,10 +424,9 @@ public sealed class CharacterConfigDialog : UIWindowBase
     {
         var s = _config.Settings;
         var training = s.Training ??= new TrainingConfig();
-        var area =
-            training.Areas?.Count > 0
-                ? training.Areas[Math.Clamp(training.Index, 0, training.Areas.Count - 1)]
-                : null;
+        TrainingAreaConfig area = null;
+        if (training.Areas?.Count > 0)
+            area = training.Areas[Math.Clamp(training.Index, 0, training.Areas.Count - 1)];
         if (area != null)
         {
             _txtAreaName.Text = area.Name;
@@ -831,8 +830,10 @@ public sealed class CharacterConfigDialog : UIWindowBase
         parent.Controls.Add(input);
     }
 
-    private static void AddCheck(Control parent, System.Windows.Forms.CheckBox chk, string text, int y, int w = 320) =>
+    private static void AddCheck(Control parent, System.Windows.Forms.CheckBox chk, string text, int y, int w = 320)
+    {
         AddCheckAt(parent, chk, text, 0, y, w);
+    }
 
     private static void AddCheckAt(
         Control parent,
@@ -848,14 +849,29 @@ public sealed class CharacterConfigDialog : UIWindowBase
         parent.Controls.Add(chk);
     }
 
-    private static System.Windows.Forms.NumericUpDown CreateNum(decimal min, decimal max) =>
-        new() { Minimum = min, Maximum = max, DecimalPlaces = 0 };
+    private static System.Windows.Forms.NumericUpDown CreateNum(decimal min, decimal max)
+    {
+        var num = new System.Windows.Forms.NumericUpDown();
+        num.Minimum = min;
+        num.Maximum = max;
+        num.DecimalPlaces = 0;
+        return num;
+    }
 
-    private static System.Windows.Forms.NumericUpDown CreateDecimalNum(decimal min, decimal max) =>
-        new() { Minimum = min, Maximum = max, DecimalPlaces = 2, Increment = 1m };
+    private static System.Windows.Forms.NumericUpDown CreateDecimalNum(decimal min, decimal max)
+    {
+        var num = new System.Windows.Forms.NumericUpDown();
+        num.Minimum = min;
+        num.Maximum = max;
+        num.DecimalPlaces = 2;
+        num.Increment = 1m;
+        return num;
+    }
 
-    private static decimal Clamp(System.Windows.Forms.NumericUpDown control, decimal value) =>
-        Math.Min(control.Maximum, Math.Max(control.Minimum, value));
+    private static decimal Clamp(System.Windows.Forms.NumericUpDown control, decimal value)
+    {
+        return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
+    }
 
     private static bool TryParseSkillIds(string text, out List<uint> ids, out string badToken)
     {

@@ -140,7 +140,7 @@ public sealed class BotManagerForm : UIWindowBase
         _globalBar.Dock = DockStyle.Top;
         _globalBar.Height = 42;
         _globalBar.Padding = new Padding(10, 6, 10, 6);
-        var globalFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = false };
+        var globalFlow = CreateToolbarFlow();
         ConfigureButton(_btnStartAll, "Start All", 84, async (_, _) => await RunGlobalStartAsync());
         ConfigureButton(_btnStopAll, "Stop All", 84, async (_, _) => await RunGlobalStopAsync());
         ConfigureButton(_btnRefresh, "Refresh", 76, (_, _) => SafeRefresh());
@@ -156,7 +156,7 @@ public sealed class BotManagerForm : UIWindowBase
         _instanceBar.Dock = DockStyle.Top;
         _instanceBar.Height = 42;
         _instanceBar.Padding = new Padding(10, 6, 10, 6);
-        var instanceFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = false };
+        var instanceFlow = CreateToolbarFlow();
         ConfigureButton(_btnStart, "Start", 70, async (_, _) => await RunSelectedAsync(StartSelectedAsync));
         ConfigureButton(_btnStop, "Stop", 70, async (_, _) => await RunSelectedAsync(StopSelectedAsync));
         ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunSelectedAsync(TogglePauseSelectedAsync));
@@ -392,8 +392,11 @@ public sealed class BotManagerForm : UIWindowBase
 
     private void OnSelectionChanged()
     {
-        _selectedId =
-            _listCharacters.SelectedItems.Count > 0 ? _listCharacters.SelectedItems[0].Tag as string : null;
+        if (_listCharacters.SelectedItems.Count > 0)
+            _selectedId = _listCharacters.SelectedItems[0].Tag as string;
+        else
+            _selectedId = null;
+
         UpdateActionButtons();
         RefreshSelectedLogs();
     }
@@ -435,8 +438,10 @@ public sealed class BotManagerForm : UIWindowBase
         }
 
         var snap = _manager.GetSnapshot(_selectedId);
-        _lblLogTitle.Text =
-            snap != null ? $"Logs — {snap.CharacterName} ({snap.ServerName}) [{snap.LogCount}]" : "Character Logs";
+        if (snap != null)
+            _lblLogTitle.Text = $"Logs — {snap.CharacterName} ({snap.ServerName}) [{snap.LogCount}]";
+        else
+            _lblLogTitle.Text = "Character Logs";
 
         var filter = _comboLogFilter.SelectedItem as string ?? "All";
         var entries = _manager.GetLogs(_selectedId);
@@ -472,9 +477,10 @@ public sealed class BotManagerForm : UIWindowBase
 
         var limit = (int)_numMaxInstances.Value;
         _manager.SetMaxConcurrentInstances(limit);
-        var msg =
-            limit > 0 ? $"Max concurrent instances set to {limit}." : "Max concurrent instances set to unlimited.";
-        SetFeedback(msg);
+        if (limit > 0)
+            SetFeedback($"Max concurrent instances set to {limit}.");
+        else
+            SetFeedback("Max concurrent instances set to unlimited.");
         UpdateSummary();
     }
 
@@ -595,11 +601,10 @@ public sealed class BotManagerForm : UIWindowBase
         try
         {
             var imported = _manager.ImportLegacyProfiles();
-            SetFeedback(
-                imported > 0
-                    ? $"Imported {imported} legacy character profile(s) from User/."
-                    : "No new legacy character profiles found."
-            );
+            if (imported > 0)
+                SetFeedback($"Imported {imported} legacy character profile(s) from User/.");
+            else
+                SetFeedback("No new legacy character profiles found.");
             SafeRefresh();
         }
         catch (Exception ex)
@@ -762,20 +767,26 @@ public sealed class BotManagerForm : UIWindowBase
 
     private static Color ResolveStatusColor(string statusText, UiPalette palette)
     {
-        if (Enum.TryParse<BotInstanceStatus>(statusText, out var status))
-        {
-            return status switch
-            {
-                BotInstanceStatus.Running => palette.Success,
-                BotInstanceStatus.Paused or BotInstanceStatus.Pausing => palette.Warning,
-                BotInstanceStatus.Starting or BotInstanceStatus.Restarting or BotInstanceStatus.Stopping =>
-                    palette.Info,
-                BotInstanceStatus.Error or BotInstanceStatus.Disconnected => palette.Danger,
-                _ => palette.TextMuted,
-            };
-        }
+        if (!Enum.TryParse<BotInstanceStatus>(statusText, out var status))
+            return palette.TextPrimary;
 
-        return palette.TextPrimary;
+        switch (status)
+        {
+            case BotInstanceStatus.Running:
+                return palette.Success;
+            case BotInstanceStatus.Paused:
+            case BotInstanceStatus.Pausing:
+                return palette.Warning;
+            case BotInstanceStatus.Starting:
+            case BotInstanceStatus.Restarting:
+            case BotInstanceStatus.Stopping:
+                return palette.Info;
+            case BotInstanceStatus.Error:
+            case BotInstanceStatus.Disconnected:
+                return palette.Danger;
+            default:
+                return palette.TextMuted;
+        }
     }
 
     private void OnThemeChanged(object sender, UiPalette palette)
@@ -870,6 +881,15 @@ public sealed class BotManagerForm : UIWindowBase
     {
         SetFeedback($"Error: {message}");
         MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private static System.Windows.Forms.FlowLayoutPanel CreateToolbarFlow()
+    {
+        var flow = new System.Windows.Forms.FlowLayoutPanel();
+        flow.Dock = DockStyle.Fill;
+        flow.WrapContents = false;
+        flow.AutoSize = false;
+        return flow;
     }
 
     private sealed class BufferedListView : System.Windows.Forms.ListView

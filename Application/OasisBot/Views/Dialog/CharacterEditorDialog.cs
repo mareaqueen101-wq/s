@@ -187,17 +187,26 @@ public sealed class CharacterEditorDialog : UIWindowBase
     private void UpdateModeHint()
     {
         var mode = _comboLaunchMode.SelectedItem is BotLaunchMode m ? m : BotLaunchMode.Headless;
-        _lblModeHint.Text = mode switch
+        switch (mode)
         {
-            BotLaunchMode.AttachCurrent =>
-                "Controls the active in-process bot. Live HP/MP, area, and Pause/Resume are supported.",
-            BotLaunchMode.Headless =>
-                "Spawns an isolated OasisBot.exe --headless child process with captured console logs.",
-            BotLaunchMode.Clientless =>
-                "Spawns an isolated OasisBot.exe --launch-clientless GUI process (no IPC pause).",
-            BotLaunchMode.Client => "Spawns an isolated OasisBot.exe --launch-client GUI process (no IPC pause).",
-            _ => string.Empty,
-        };
+            case BotLaunchMode.AttachCurrent:
+                _lblModeHint.Text =
+                    "Controls the active in-process bot. Live HP/MP, area, and Pause/Resume are supported.";
+                break;
+            case BotLaunchMode.Headless:
+                _lblModeHint.Text =
+                    "Spawns an isolated OasisBot.exe --headless child process with captured console logs.";
+                break;
+            case BotLaunchMode.Clientless:
+                _lblModeHint.Text = "Spawns an isolated OasisBot.exe --launch-clientless GUI process (no IPC pause).";
+                break;
+            case BotLaunchMode.Client:
+                _lblModeHint.Text = "Spawns an isolated OasisBot.exe --launch-client GUI process (no IPC pause).";
+                break;
+            default:
+                _lblModeHint.Text = string.Empty;
+                break;
+        }
     }
 
     private void OnSaveClick(object sender, EventArgs e)
@@ -207,8 +216,8 @@ public sealed class CharacterEditorDialog : UIWindowBase
         candidate.ServerName = _txtServerName.Text.Trim();
         candidate.ProfileName = _comboProfile.Text.Trim();
         candidate.AccountName = _txtAccountName.Text.Trim();
-        candidate.BotbaseName =
-            string.IsNullOrWhiteSpace(_comboBotbase.Text) ? "RSBot.Training" : _comboBotbase.Text.Trim();
+        var botbase = _comboBotbase.Text.Trim();
+        candidate.BotbaseName = string.IsNullOrWhiteSpace(botbase) ? "RSBot.Training" : botbase;
         candidate.LaunchMode = _comboLaunchMode.SelectedItem is BotLaunchMode m ? m : BotLaunchMode.Headless;
         candidate.AutoStart = _chkAutoStart.Checked;
         candidate.Notes = _txtNotes.Text.Trim();
