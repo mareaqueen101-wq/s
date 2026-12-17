@@ -106,6 +106,7 @@ public static class InstanceRuntimeContext
 public static class ConfigFileLock
 {
     public const int DefaultTimeoutMs = 5000;
+    public const int ShutdownTimeoutMs = 1500;
     public const int DefaultRetryCount = 3;
     public const int DefaultRetryDelayMs = 50;
 

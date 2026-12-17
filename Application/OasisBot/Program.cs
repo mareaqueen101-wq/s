@@ -225,8 +225,8 @@ internal static class Program
         }
 
         Kernel.Bot?.Stop();
-        GlobalConfig.Save();
-        PlayerConfig.Save();
+        GlobalConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
+        PlayerConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
     }
 
     private static LocalBotIpcHost StartIpcHostIfConfigured(string ipcPipe, Action onShutdownRequested)

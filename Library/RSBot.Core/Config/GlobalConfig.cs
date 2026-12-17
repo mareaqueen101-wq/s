@@ -70,6 +70,25 @@ public static class GlobalConfig
         EventManager.FireEvent("OnSaveGlobalConfig");
     }
 
+    /// <summary>
+    ///     Saves global settings without firing log or save events (used during shutdown).
+    /// </summary>
+    public static void SaveSilent()
+    {
+        SaveSilent(ConfigFileLock.DefaultTimeoutMs);
+    }
+
+    /// <summary>
+    ///     Saves global settings with a bounded lock wait and without firing log or save events.
+    /// </summary>
+    public static void SaveSilent(int lockTimeoutMs)
+    {
+        if (_config == null)
+            return;
+
+        _config.Save(lockTimeoutMs);
+    }
+
     public static void Update(System.Action<GlobalConfigProfile> mutate)
     {
         System.ArgumentNullException.ThrowIfNull(mutate);

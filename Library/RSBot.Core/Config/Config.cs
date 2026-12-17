@@ -46,9 +46,17 @@ public class Config<T>
     /// </summary>
     public void Save()
     {
+        Save(ConfigFileLock.DefaultTimeoutMs);
+    }
+
+    /// <summary>
+    ///     Saves the specified file atomically with a bounded cross-process lock wait.
+    /// </summary>
+    public void Save(int lockTimeoutMs)
+    {
         lock (_syncRoot)
         {
-            ConfigFileLock.WithFileLock(_path, SaveInternal);
+            ConfigFileLock.WithFileLock(_path, SaveInternal, lockTimeoutMs);
         }
     }
 

@@ -849,11 +849,14 @@ public sealed class BotManager : IDisposable
         return samples.Length == 0 ? 0 : samples.Average(s => s.IpcLatencyMs);
     }
 
+    public bool HasShutdownTargets(bool stopChildProcesses) =>
+        _instances.Values.Any(instance => ShouldShutdownInstance(instance, stopChildProcesses));
+
     public async Task ShutdownAllAsync(bool stopChildProcesses, CancellationToken token = default)
     {
         var targets = _instances
             .Values.ToArray()
-            .Where(instance => (instance.IsCurrentProcess || stopChildProcesses) && instance.IsActive)
+            .Where(instance => ShouldShutdownInstance(instance, stopChildProcesses))
             .ToArray();
 
         if (targets.Length == 0)
@@ -873,6 +876,9 @@ public sealed class BotManager : IDisposable
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
     }
+
+    private static bool ShouldShutdownInstance(BotInstance instance, bool stopChildProcesses) =>
+        (instance.IsCurrentProcess || stopChildProcesses) && instance.IsActive;
 
     private bool HasDuplicateActiveInstance(BotInstance target, CharacterProfile profile)
     {

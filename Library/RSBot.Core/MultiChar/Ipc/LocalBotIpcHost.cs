@@ -349,8 +349,8 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         try
         {
             Kernel.Bot?.Stop();
-            GlobalConfig.Save();
-            PlayerConfig.Save();
+            GlobalConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
+            PlayerConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
         }
         catch (Exception ex)
         {

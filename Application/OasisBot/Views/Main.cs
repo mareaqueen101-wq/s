@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -817,6 +818,12 @@ public partial class Main : UIWindow
         this.SafeUi(() => ShutdownApplication(killClient: false));
     }
 
+    private static void HideWindowSafely(Form form)
+    {
+        if (form != null && !form.IsDisposed)
+            form.Hide();
+    }
+
     private void ShutdownApplication(bool killClient)
     {
         if (_isShuttingDown)
@@ -825,24 +832,11 @@ public partial class Main : UIWindow
         _isShuttingDown = true;
         SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
 
-        foreach (var window in _pluginWindows.Values)
-        {
-            if (window != null && !window.IsDisposed)
-                window.Dispose();
-        }
-        _pluginWindows.Clear();
-
-        if (_summaryOverlay != null && !_summaryOverlay.IsDisposed)
-        {
-            _summaryOverlay.Dispose();
-            _summaryOverlay = null;
-        }
-
-        if (_botManagerForm != null && !_botManagerForm.IsDisposed)
-        {
-            _botManagerForm.Dispose();
-            _botManagerForm = null;
-        }
+        // Hide visible windows and drop the tray icon immediately so exit feels instant;
+        // Environment.Exit(0) releases plugin control handles without blocking on WM_DESTROY cascades.
+        HideWindowSafely(_summaryOverlay);
+        HideWindowSafely(_botManagerForm);
+        HideWindowSafely(this);
 
         if (notifyIcon != null)
         {
@@ -850,15 +844,19 @@ public partial class Main : UIWindow
             notifyIcon.Dispose();
         }
 
-        GlobalConfig.Save();
-        PlayerConfig.Save();
+        // Skip log/save events during shutdown so listeners (e.g. RSBot.Training.ConfigSubscriber)
+        // cannot block on Container.Lock and reload bundles right before process exit.
+        GlobalConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
+        PlayerConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
 
-        if (Kernel.BotManager != null)
+        var stopChildren = _stopManagedChildrenOnExit;
+        if (Kernel.BotManager != null && Kernel.BotManager.HasShutdownTargets(stopChildren))
         {
             try
             {
-                var stopChildren = _stopManagedChildrenOnExit;
-                Task.Run(() => Kernel.BotManager.ShutdownAllAsync(stopChildren)).Wait(TimeSpan.FromSeconds(7));
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+                var shutdownTask = Task.Run(() => Kernel.BotManager.ShutdownAllAsync(stopChildren, cts.Token));
+                shutdownTask.Wait(TimeSpan.FromSeconds(7));
             }
             catch (Exception ex)
             {

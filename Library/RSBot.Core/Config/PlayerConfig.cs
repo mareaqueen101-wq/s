@@ -52,6 +52,26 @@ public static class PlayerConfig
         EventManager.FireEvent("OnSavePlayerConfig");
     }
 
+    /// <summary>
+    ///     Saves player settings without firing log or save events (used during shutdown so
+    ///     subscribers like RSBot.Training do not acquire Container.Lock and reload bundles on exit).
+    /// </summary>
+    public static void SaveSilent()
+    {
+        SaveSilent(ConfigFileLock.DefaultTimeoutMs);
+    }
+
+    /// <summary>
+    ///     Saves player settings with a bounded lock wait and without firing log or save events.
+    /// </summary>
+    public static void SaveSilent(int lockTimeoutMs)
+    {
+        if (_config == null)
+            return;
+
+        _config.Save(lockTimeoutMs);
+    }
+
     public static void ApplyProfile(PlayerConfigProfile profile, string charName = null)
     {
         if (profile == null)

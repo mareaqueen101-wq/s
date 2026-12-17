@@ -338,6 +338,41 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
+    public async Task BotManager_HasShutdownTargets_MatchesActiveScope()
+    {
+        using var manager = new BotManager(
+            _configRoot,
+            _userRoot,
+            (profile, _) =>
+            {
+                var isCurrent = profile.LaunchMode == BotLaunchMode.AttachCurrent;
+                return new SimulatedRuntime { IsCurrentProcess = isCurrent };
+            }
+        );
+        manager.Load();
+
+        var child = manager.AddCharacter(MakeProfile("ChildExit", "Oasis", "P1"));
+        var localProfile = MakeProfile("LocalExit", "Oasis", "P2");
+        localProfile.LaunchMode = BotLaunchMode.AttachCurrent;
+        var local = manager.AddCharacter(localProfile);
+
+        Assert.False(manager.HasShutdownTargets(stopChildProcesses: false));
+        Assert.False(manager.HasShutdownTargets(stopChildProcesses: true));
+
+        Assert.True((await manager.StartInstanceAsync(child.Id)).Success);
+        Assert.False(manager.HasShutdownTargets(stopChildProcesses: false));
+        Assert.True(manager.HasShutdownTargets(stopChildProcesses: true));
+
+        Assert.True((await manager.StartInstanceAsync(local.Id)).Success);
+        Assert.True(manager.HasShutdownTargets(stopChildProcesses: false));
+        Assert.True(manager.HasShutdownTargets(stopChildProcesses: true));
+
+        await manager.ShutdownAllAsync(stopChildProcesses: true);
+        Assert.False(manager.HasShutdownTargets(stopChildProcesses: false));
+        Assert.False(manager.HasShutdownTargets(stopChildProcesses: true));
+    }
+
+    [Fact]
     public async Task BotManager_RestartInstanceAsync_BlocksDuplicateActiveSibling()
     {
         using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new SimulatedRuntime());
@@ -513,7 +548,7 @@ public sealed class MultiCharPhase4Tests : IDisposable
         private volatile bool _running;
 
         public BotRuntimePollResult PollOverride { get; set; }
-        public bool IsCurrentProcess => false;
+        public bool IsCurrentProcess { get; init; }
         public bool SupportsPause => _running;
 
         public event Action<string, LogLevel> LogEmitted;
