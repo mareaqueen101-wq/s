@@ -16,24 +16,26 @@ namespace RSBot.Views.Dialog;
 /// Dark/light-themed dialog for creating or editing a managed character's metadata
 /// and bounded automatic restart policy.
 /// </summary>
-public sealed class CharacterEditorDialog : UIWindowBase
+public sealed class CharacterEditorDialog : UIWindow
 {
     private readonly CharacterProfile _working;
     private readonly bool _isEditMode;
 
+    private readonly System.Windows.Forms.Panel _contentPanel = new();
     private readonly System.Windows.Forms.TextBox _txtCharacterName = new();
     private readonly System.Windows.Forms.TextBox _txtServerName = new();
-    private readonly System.Windows.Forms.ComboBox _comboProfile = new();
+    private readonly SDUI.Controls.ComboBox _comboProfile = new();
+    private readonly System.Windows.Forms.Button _btnNewProfile = new();
     private readonly System.Windows.Forms.TextBox _txtAccountName = new();
-    private readonly System.Windows.Forms.ComboBox _comboBotbase = new();
-    private readonly System.Windows.Forms.ComboBox _comboLaunchMode = new();
-    private readonly System.Windows.Forms.CheckBox _chkAutoStart = new();
-    private readonly System.Windows.Forms.CheckBox _chkRestartEnabled = new();
-    private readonly System.Windows.Forms.CheckBox _chkRestartOnExit = new();
-    private readonly System.Windows.Forms.CheckBox _chkRestartOnIpcTimeout = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMaxRestarts = new();
-    private readonly System.Windows.Forms.NumericUpDown _numBackoffSec = new();
-    private readonly System.Windows.Forms.NumericUpDown _numResetWindowSec = new();
+    private readonly SDUI.Controls.ComboBox _comboBotbase = new();
+    private readonly SDUI.Controls.ComboBox _comboLaunchMode = new();
+    private readonly SDUI.Controls.CheckBox _chkAutoStart = new();
+    private readonly SDUI.Controls.CheckBox _chkRestartEnabled = new();
+    private readonly SDUI.Controls.CheckBox _chkRestartOnExit = new();
+    private readonly SDUI.Controls.CheckBox _chkRestartOnIpcTimeout = new();
+    private readonly NumUpDown _numMaxRestarts = new();
+    private readonly NumUpDown _numBackoffSec = new();
+    private readonly NumUpDown _numResetWindowSec = new();
     private readonly System.Windows.Forms.TextBox _txtNotes = new();
     private readonly System.Windows.Forms.Label _lblModeHint = new();
     private readonly System.Windows.Forms.Label _lblRestartHeader = new();
@@ -49,13 +51,16 @@ public sealed class CharacterEditorDialog : UIWindowBase
         _working = existing?.Clone() ?? new CharacterProfile { ProfileName = ProfileManager.SelectedProfile };
         _working.RestartPolicy ??= new RestartPolicy();
 
+        ControlBox = false;
+        ShowTitle = true;
+        Movable = true;
         DwmMargin = 0;
         Text = _isEditMode ? "Edit Character" : "Add Character";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(480, 566);
+        var titleHeight = Padding.Top > 0 ? Padding.Top : 32;
+        ClientSize = new Size(520, 576 + titleHeight);
 
         BuildLayout();
         PopulateChoices();
@@ -71,32 +76,21 @@ public sealed class CharacterEditorDialog : UIWindowBase
         ApplyTheme();
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        var bg = BackColor.A == 255 ? BackColor : UiThemeManager.Current.AppBackground;
-        using var brush = new SolidBrush(bg);
-        e.Graphics.FillRectangle(brush, ClientRectangle);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using var pen = new Pen(UiThemeManager.Current.Border, 1f);
-        e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-    }
-
     private void BuildLayout()
     {
-        var y = 18;
+        _contentPanel.Dock = DockStyle.Fill;
+        Controls.Add(_contentPanel);
+
+        var y = 16;
         AddRow("Character Name *", _txtCharacterName, ref y);
         AddRow("Server Name *", _txtServerName, ref y);
 
-        _comboProfile.DropDownStyle = ComboBoxStyle.DropDown;
-        AddRow("OasisBot Profile *", _comboProfile, ref y);
+        _comboProfile.DropDownStyle = ComboBoxStyle.DropDownList;
+        AddProfileRow("OasisBot Profile *", ref y);
 
         AddRow("Account Name", _txtAccountName, ref y);
 
-        _comboBotbase.DropDownStyle = ComboBoxStyle.DropDown;
+        _comboBotbase.DropDownStyle = ComboBoxStyle.DropDownList;
         AddRow("Botbase", _comboBotbase, ref y);
 
         _comboLaunchMode.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -104,87 +98,136 @@ public sealed class CharacterEditorDialog : UIWindowBase
         AddRow("Launch Mode", _comboLaunchMode, ref y);
 
         _lblModeHint.AutoSize = false;
-        _lblModeHint.Bounds = new Rectangle(150, y - 4, 306, 36);
+        _lblModeHint.Bounds = new Rectangle(150, y - 4, 346, 36);
         _lblModeHint.Font = UiDesignTokens.GetFont(UiFontRole.Caption);
-        Controls.Add(_lblModeHint);
+        _contentPanel.Controls.Add(_lblModeHint);
         y += 38;
 
-        _chkAutoStart.Text = "Mark for auto-start (informational flag)";
-        _chkAutoStart.Bounds = new Rectangle(150, y, 306, 22);
-        Controls.Add(_chkAutoStart);
+        ConfigureCheckBox(_chkAutoStart, "Mark for auto-start (informational flag)", 150, y, 346);
         y += 28;
 
         _lblRestartHeader.Text = "Controlled Restart Policy (bounded — never infinite)";
         _lblRestartHeader.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-        _lblRestartHeader.Bounds = new Rectangle(20, y, 436, 20);
-        Controls.Add(_lblRestartHeader);
+        _lblRestartHeader.Bounds = new Rectangle(20, y, 476, 20);
+        _contentPanel.Controls.Add(_lblRestartHeader);
         y += 22;
 
-        _chkRestartEnabled.Text = "Enable automatic restart on failure";
-        _chkRestartEnabled.Bounds = new Rectangle(20, y, 250, 22);
+        ConfigureCheckBox(_chkRestartEnabled, "Enable automatic restart on failure", 20, y, 232);
         _chkRestartEnabled.CheckedChanged += (_, _) => UpdateRestartControlsEnabled();
-        Controls.Add(_chkRestartEnabled);
 
-        _chkRestartOnExit.Text = "Unexpected exit";
-        _chkRestartOnExit.Bounds = new Rectangle(276, y, 118, 22);
-        Controls.Add(_chkRestartOnExit);
-
-        _chkRestartOnIpcTimeout.Text = "IPC timeout";
-        _chkRestartOnIpcTimeout.Bounds = new Rectangle(396, y, 80, 22);
-        Controls.Add(_chkRestartOnIpcTimeout);
+        ConfigureCheckBox(_chkRestartOnExit, "Unexpected exit", 260, y, 128);
+        ConfigureCheckBox(_chkRestartOnIpcTimeout, "IPC timeout", 396, y, 108);
         y += 26;
 
         _numMaxRestarts.Minimum = 0;
         _numMaxRestarts.Maximum = RestartPolicy.AbsoluteMaxRestarts;
-        AddCompactMetric("Max (0..20)", _numMaxRestarts, 20, y);
+        AddCompactMetric("Max (0..20)", _numMaxRestarts, 20, y, 70, 82);
 
         _numBackoffSec.Minimum = 1;
         _numBackoffSec.Maximum = 300;
-        AddCompactMetric("Backoff (s)", _numBackoffSec, 174, y);
+        AddCompactMetric("Backoff (s)", _numBackoffSec, 186, y, 68, 82);
 
         _numResetWindowSec.Minimum = 30;
         _numResetWindowSec.Maximum = 3600;
-        AddCompactMetric("Reset (s)", _numResetWindowSec, 326, y);
+        AddCompactMetric("Reset (s)", _numResetWindowSec, 350, y, 58, 86);
         y += 36;
 
         _txtNotes.Multiline = true;
         _txtNotes.ScrollBars = ScrollBars.Vertical;
         AddRow("Notes", _txtNotes, ref y, height: 60);
 
+        var buttonTop = Math.Max(y + 12, 528);
         _btnSave.Text = _isEditMode ? "Save Changes" : "Add Character";
-        _btnSave.Bounds = new Rectangle(248, ClientSize.Height - 48, 108, 32);
+        _btnSave.Bounds = new Rectangle(288, buttonTop, 108, 32);
+        _btnSave.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         _btnSave.FlatStyle = FlatStyle.Flat;
         _btnSave.FlatAppearance.BorderSize = 0;
         _btnSave.Tag = "private";
         _btnSave.Click += OnSaveClick;
 
         _btnCancel.Text = "Cancel";
-        _btnCancel.Bounds = new Rectangle(364, ClientSize.Height - 48, 92, 32);
+        _btnCancel.Bounds = new Rectangle(404, buttonTop, 92, 32);
+        _btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         _btnCancel.FlatStyle = FlatStyle.Flat;
         _btnCancel.FlatAppearance.BorderSize = 1;
         _btnCancel.DialogResult = DialogResult.Cancel;
         _btnCancel.Tag = "private";
 
-        Controls.Add(_btnSave);
-        Controls.Add(_btnCancel);
+        _contentPanel.Controls.Add(_btnSave);
+        _contentPanel.Controls.Add(_btnCancel);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
     }
 
-    private void AddCompactMetric(string caption, System.Windows.Forms.NumericUpDown num, int x, int y)
+    private void ConfigureCheckBox(SDUI.Controls.CheckBox chk, string text, int x, int y, int width)
+    {
+        chk.Text = text;
+        chk.AutoSize = false;
+        chk.Ripple = false;
+        chk.Bounds = new Rectangle(x, y, width, 22);
+        _contentPanel.Controls.Add(chk);
+    }
+
+    private void AddProfileRow(string caption, ref int y)
     {
         var label = new System.Windows.Forms.Label
         {
             Text = caption,
             AutoSize = false,
-            Bounds = new Rectangle(x, y + 2, 74, 20),
+            Bounds = new Rectangle(20, y, 124, 25),
             TextAlign = ContentAlignment.MiddleLeft,
         };
         _labels.Add(label);
-        Controls.Add(label);
+        _contentPanel.Controls.Add(label);
 
-        num.Bounds = new Rectangle(x + 74, y, 60, 24);
-        Controls.Add(num);
+        _comboProfile.Bounds = new Rectangle(150, y, 308, 25);
+        _contentPanel.Controls.Add(_comboProfile);
+
+        _btnNewProfile.Text = "+";
+        _btnNewProfile.Bounds = new Rectangle(464, y, 32, 25);
+        _btnNewProfile.FlatStyle = FlatStyle.Flat;
+        _btnNewProfile.FlatAppearance.BorderSize = 1;
+        _btnNewProfile.Tag = "private";
+        _btnNewProfile.Click += OnNewProfileClick;
+        _contentPanel.Controls.Add(_btnNewProfile);
+
+        y += 35;
+    }
+
+    private void OnNewProfileClick(object sender, EventArgs e)
+    {
+        using var input = new InputDialog(
+            "New OasisBot Profile",
+            "Create Profile",
+            "Enter a profile name:",
+            InputDialog.InputType.Textbox
+        );
+        if (input.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var name = input.Value?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        SelectOrAddItem(_comboProfile, name);
+    }
+
+    private void AddCompactMetric(string caption, NumUpDown num, int x, int y, int labelWidth, int numWidth)
+    {
+        var label = new System.Windows.Forms.Label
+        {
+            Text = caption,
+            AutoSize = false,
+            Bounds = new Rectangle(x, y + 2, labelWidth, 22),
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        _labels.Add(label);
+        _contentPanel.Controls.Add(label);
+
+        num.MinimumSize = new Size(80, 25);
+        num.Padding = new Padding(8, 0, 0, 0);
+        num.Bounds = new Rectangle(x + labelWidth + 2, y, numWidth, 25);
+        _contentPanel.Controls.Add(num);
     }
 
     private void AddRow(string caption, Control input, ref int y, int height = 25)
@@ -197,11 +240,29 @@ public sealed class CharacterEditorDialog : UIWindowBase
             TextAlign = ContentAlignment.MiddleLeft,
         };
         _labels.Add(label);
-        Controls.Add(label);
+        _contentPanel.Controls.Add(label);
 
-        input.Bounds = new Rectangle(150, y, 306, height);
-        Controls.Add(input);
+        input.Bounds = new Rectangle(150, y, 346, height);
+        _contentPanel.Controls.Add(input);
         y += height + 10;
+    }
+
+    private static void SelectOrAddItem(SDUI.Controls.ComboBox combo, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+
+        for (var i = 0; i < combo.Items.Count; i++)
+        {
+            if (string.Equals(combo.Items[i]?.ToString(), value, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+
+        combo.Items.Add(value);
+        combo.SelectedIndex = combo.Items.Count - 1;
     }
 
     private void PopulateChoices()
@@ -233,9 +294,15 @@ public sealed class CharacterEditorDialog : UIWindowBase
     {
         _txtCharacterName.Text = _working.CharacterName;
         _txtServerName.Text = _working.ServerName;
-        _comboProfile.Text = string.IsNullOrWhiteSpace(_working.ProfileName) ? "Default" : _working.ProfileName;
+        SelectOrAddItem(
+            _comboProfile,
+            string.IsNullOrWhiteSpace(_working.ProfileName) ? "Default" : _working.ProfileName
+        );
         _txtAccountName.Text = _working.AccountName;
-        _comboBotbase.Text = string.IsNullOrWhiteSpace(_working.BotbaseName) ? "RSBot.Training" : _working.BotbaseName;
+        SelectOrAddItem(
+            _comboBotbase,
+            string.IsNullOrWhiteSpace(_working.BotbaseName) ? "RSBot.Training" : _working.BotbaseName
+        );
         _comboLaunchMode.SelectedItem = _working.LaunchMode;
         _chkAutoStart.Checked = _working.AutoStart;
         _txtNotes.Text = _working.Notes;
@@ -294,9 +361,9 @@ public sealed class CharacterEditorDialog : UIWindowBase
         var candidate = _working.Clone();
         candidate.CharacterName = _txtCharacterName.Text.Trim();
         candidate.ServerName = _txtServerName.Text.Trim();
-        candidate.ProfileName = _comboProfile.Text.Trim();
+        candidate.ProfileName = (_comboProfile.SelectedItem?.ToString() ?? string.Empty).Trim();
         candidate.AccountName = _txtAccountName.Text.Trim();
-        var botbase = _comboBotbase.Text.Trim();
+        var botbase = (_comboBotbase.SelectedItem?.ToString() ?? string.Empty).Trim();
         candidate.BotbaseName = string.IsNullOrWhiteSpace(botbase) ? "RSBot.Training" : botbase;
         candidate.LaunchMode = _comboLaunchMode.SelectedItem is BotLaunchMode m ? m : BotLaunchMode.Headless;
         candidate.AutoStart = _chkAutoStart.Checked;
@@ -371,6 +438,8 @@ public sealed class CharacterEditorDialog : UIWindowBase
         ColorScheme.BackColor = palette.AppBackground;
         BackColor = palette.AppBackground;
         ForeColor = palette.TextPrimary;
+        _contentPanel.BackColor = palette.AppBackground;
+        _contentPanel.ForeColor = palette.TextPrimary;
 
         foreach (var lbl in _labels)
         {
@@ -382,25 +451,15 @@ public sealed class CharacterEditorDialog : UIWindowBase
         _lblRestartHeader.ForeColor = palette.TextPrimary;
         _lblModeHint.BackColor = palette.AppBackground;
         _lblModeHint.ForeColor = palette.TextSecondary;
-        _chkAutoStart.BackColor = palette.AppBackground;
-        _chkAutoStart.ForeColor = palette.TextPrimary;
-        _chkRestartEnabled.BackColor = palette.AppBackground;
-        _chkRestartEnabled.ForeColor = palette.TextPrimary;
-        _chkRestartOnExit.BackColor = palette.AppBackground;
-        _chkRestartOnIpcTimeout.BackColor = palette.AppBackground;
-        _chkRestartOnExit.ForeColor = palette.TextPrimary;
-        _chkRestartOnIpcTimeout.ForeColor = palette.TextPrimary;
 
         StyleInput(_txtCharacterName, palette);
         StyleInput(_txtServerName, palette);
-        StyleInput(_comboProfile, palette);
         StyleInput(_txtAccountName, palette);
-        StyleInput(_comboBotbase, palette);
-        StyleInput(_comboLaunchMode, palette);
-        StyleInput(_numMaxRestarts, palette);
-        StyleInput(_numBackoffSec, palette);
-        StyleInput(_numResetWindowSec, palette);
         StyleInput(_txtNotes, palette);
+
+        _btnNewProfile.BackColor = palette.Surface;
+        _btnNewProfile.ForeColor = palette.TextPrimary;
+        _btnNewProfile.FlatAppearance.BorderColor = palette.Border;
 
         _btnSave.BackColor = palette.PrimaryAccent;
         _btnSave.ForeColor = Color.White;

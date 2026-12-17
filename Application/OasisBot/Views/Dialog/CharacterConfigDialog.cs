@@ -21,10 +21,11 @@ namespace RSBot.Views.Dialog;
 /// Tabbed editor bound directly to a character's isolated <see cref="CharacterConfiguration" />
 /// reusing OasisBot's existing PlayerConfigProfile models.
 /// </summary>
-public sealed partial class CharacterConfigDialog : UIWindowBase
+public sealed partial class CharacterConfigDialog : UIWindow
 {
     private readonly CharacterProfile _profile;
     private readonly CharacterConfiguration _config;
+    private readonly System.Windows.Forms.Panel _contentPanel = new() { Tag = "shell" };
     private readonly System.Windows.Forms.TabControl _tabs = new();
     private readonly System.Windows.Forms.Button _btnSave = new();
     private readonly System.Windows.Forms.Button _btnCancel = new();
@@ -32,131 +33,131 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
 
     // Training controls
     private readonly System.Windows.Forms.TextBox _txtAreaName = new();
-    private readonly System.Windows.Forms.NumericUpDown _numRegion = CreateNum(0, 65535);
-    private readonly System.Windows.Forms.NumericUpDown _numAreaX = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numAreaY = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numAreaZ = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numRadius = CreateNum(5, 300);
+    private readonly NumUpDown _numRegion = CreateNum(0, 65535);
+    private readonly NumUpDown _numAreaX = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numAreaY = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numAreaZ = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numRadius = CreateNum(5, 300);
     private readonly System.Windows.Forms.TextBox _txtWalkbackFile = new();
-    private readonly System.Windows.Forms.CheckBox _chkAttackWeakerFirst = new();
-    private readonly System.Windows.Forms.CheckBox _chkDontFollowMobs = new();
-    private readonly System.Windows.Forms.CheckBox _chkIgnorePillar = new();
-    private readonly System.Windows.Forms.CheckBox _chkWalkAround = new();
-    private readonly System.Windows.Forms.CheckBox _chkReturnToCenter = new();
-    private readonly System.Windows.Forms.CheckBox _chkCastBuffs = new();
-    private readonly System.Windows.Forms.CheckBox _chkUseMount = new();
-    private readonly System.Windows.Forms.CheckBox _chkUseSpeedDrug = new();
-    private readonly System.Windows.Forms.CheckBox _chkUseReverseScroll = new();
-    private readonly System.Windows.Forms.CheckBox _chkBerserkFull = new();
-    private readonly System.Windows.Forms.CheckBox _chkBerserkRarity = new();
-    private readonly System.Windows.Forms.CheckBox _chkBerserkAmount = new();
-    private readonly System.Windows.Forms.NumericUpDown _numBerserkMin = CreateNum(1, 50);
-    private readonly System.Windows.Forms.CheckBox _chkBerserkAvoidance = new();
-    private readonly System.Windows.Forms.CheckBox _chkAssistantMode = new();
-    private readonly System.Windows.Forms.CheckBox _chkAssistantCombat = new();
-    private readonly System.Windows.Forms.NumericUpDown _numFollowDist = CreateNum(1, 100);
-    private readonly System.Windows.Forms.NumericUpDown _numCombatRadius = CreateNum(1, 150);
+    private readonly SDUI.Controls.CheckBox _chkAttackWeakerFirst = new();
+    private readonly SDUI.Controls.CheckBox _chkDontFollowMobs = new();
+    private readonly SDUI.Controls.CheckBox _chkIgnorePillar = new();
+    private readonly SDUI.Controls.CheckBox _chkWalkAround = new();
+    private readonly SDUI.Controls.CheckBox _chkReturnToCenter = new();
+    private readonly SDUI.Controls.CheckBox _chkCastBuffs = new();
+    private readonly SDUI.Controls.CheckBox _chkUseMount = new();
+    private readonly SDUI.Controls.CheckBox _chkUseSpeedDrug = new();
+    private readonly SDUI.Controls.CheckBox _chkUseReverseScroll = new();
+    private readonly SDUI.Controls.CheckBox _chkBerserkFull = new();
+    private readonly SDUI.Controls.CheckBox _chkBerserkRarity = new();
+    private readonly SDUI.Controls.CheckBox _chkBerserkAmount = new();
+    private readonly NumUpDown _numBerserkMin = CreateNum(1, 50);
+    private readonly SDUI.Controls.CheckBox _chkBerserkAvoidance = new();
+    private readonly SDUI.Controls.CheckBox _chkAssistantMode = new();
+    private readonly SDUI.Controls.CheckBox _chkAssistantCombat = new();
+    private readonly NumUpDown _numFollowDist = CreateNum(1, 100);
+    private readonly NumUpDown _numCombatRadius = CreateNum(1, 150);
 
     // Skills controls
-    private readonly System.Windows.Forms.NumericUpDown _numImbueId = CreateNum(0, int.MaxValue);
-    private readonly System.Windows.Forms.NumericUpDown _numTeleportId = CreateNum(0, int.MaxValue);
-    private readonly System.Windows.Forms.NumericUpDown _numResId = CreateNum(0, int.MaxValue);
+    private readonly NumUpDown _numImbueId = CreateNum(0, int.MaxValue);
+    private readonly NumUpDown _numTeleportId = CreateNum(0, int.MaxValue);
+    private readonly NumUpDown _numResId = CreateNum(0, int.MaxValue);
     private readonly System.Windows.Forms.TextBox _txtBuffSkills = new();
-    private readonly System.Windows.Forms.CheckBox _chkSkillsInOrder = new();
-    private readonly System.Windows.Forms.CheckBox _chkDefaultAttack = new();
-    private readonly System.Windows.Forms.CheckBox _chkBuffBetween = new();
-    private readonly System.Windows.Forms.CheckBox _chkBuffWalkback = new();
-    private readonly System.Windows.Forms.CheckBox _chkBuffTowns = new();
-    private readonly System.Windows.Forms.CheckBox _chkUseTeleport = new();
-    private readonly System.Windows.Forms.CheckBox _chkWarlockMode = new();
-    private readonly System.Windows.Forms.CheckBox _chkDoNotAttack = new();
-    private readonly System.Windows.Forms.CheckBox _chkAcceptRes = new();
-    private readonly System.Windows.Forms.CheckBox _chkResParty = new();
-    private readonly System.Windows.Forms.NumericUpDown _numResDelay = CreateNum(0, 65535);
-    private readonly System.Windows.Forms.NumericUpDown _numResRadius = CreateNum(0, 65535);
-    private readonly System.Windows.Forms.CheckBox _chkAutoMastery = new();
-    private readonly System.Windows.Forms.CheckBox _chkMasteryStopped = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMasteryGap = CreateNum(0, 99);
+    private readonly SDUI.Controls.CheckBox _chkSkillsInOrder = new();
+    private readonly SDUI.Controls.CheckBox _chkDefaultAttack = new();
+    private readonly SDUI.Controls.CheckBox _chkBuffBetween = new();
+    private readonly SDUI.Controls.CheckBox _chkBuffWalkback = new();
+    private readonly SDUI.Controls.CheckBox _chkBuffTowns = new();
+    private readonly SDUI.Controls.CheckBox _chkUseTeleport = new();
+    private readonly SDUI.Controls.CheckBox _chkWarlockMode = new();
+    private readonly SDUI.Controls.CheckBox _chkDoNotAttack = new();
+    private readonly SDUI.Controls.CheckBox _chkAcceptRes = new();
+    private readonly SDUI.Controls.CheckBox _chkResParty = new();
+    private readonly NumUpDown _numResDelay = CreateNum(0, 65535);
+    private readonly NumUpDown _numResRadius = CreateNum(0, 65535);
+    private readonly SDUI.Controls.CheckBox _chkAutoMastery = new();
+    private readonly SDUI.Controls.CheckBox _chkMasteryStopped = new();
+    private readonly NumUpDown _numMasteryGap = CreateNum(0, 99);
 
     // Protection controls
-    private readonly System.Windows.Forms.CheckBox _chkUseHpPot = new();
-    private readonly System.Windows.Forms.NumericUpDown _numHpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.NumericUpDown _numHpLeft = CreateNum(0, 1000);
-    private readonly System.Windows.Forms.CheckBox _chkUseMpPot = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.NumericUpDown _numMpLeft = CreateNum(0, 1000);
-    private readonly System.Windows.Forms.CheckBox _chkUseVigorHp = new();
-    private readonly System.Windows.Forms.NumericUpDown _numVigorHpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.CheckBox _chkUseVigorMp = new();
-    private readonly System.Windows.Forms.NumericUpDown _numVigorMpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.CheckBox _chkUniversalPills = new();
-    private readonly System.Windows.Forms.CheckBox _chkAbnormalPot = new();
-    private readonly System.Windows.Forms.CheckBox _chkAutoHammer = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckDead = new();
-    private readonly System.Windows.Forms.NumericUpDown _numDeadTimeout = CreateNum(0, 3600);
-    private readonly System.Windows.Forms.CheckBox _chkCheckDurability = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckInvFull = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckNoArrows = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckNoHp = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckNoMp = new();
-    private readonly System.Windows.Forms.CheckBox _chkCheckLevelUp = new();
-    private readonly System.Windows.Forms.CheckBox _chkStopOnTown = new();
-    private readonly System.Windows.Forms.CheckBox _chkShardFatigue = new();
-    private readonly System.Windows.Forms.NumericUpDown _numShardFatigueMin = CreateNum(0, 1000);
-    private readonly System.Windows.Forms.CheckBox _chkAutoStr = new();
-    private readonly System.Windows.Forms.NumericUpDown _numPtsStr = CreateNum(0, 999);
-    private readonly System.Windows.Forms.CheckBox _chkAutoInt = new();
-    private readonly System.Windows.Forms.NumericUpDown _numPtsInt = CreateNum(0, 999);
-    private readonly System.Windows.Forms.CheckBox _chkUsePetHp = new();
-    private readonly System.Windows.Forms.NumericUpDown _numPetHpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.CheckBox _chkUsePetHgp = new();
-    private readonly System.Windows.Forms.NumericUpDown _numPetHgpPct = CreateNum(1, 100);
-    private readonly System.Windows.Forms.CheckBox _chkAutoSummonPet = new();
-    private readonly System.Windows.Forms.CheckBox _chkAutoRevivePet = new();
-    private readonly System.Windows.Forms.CheckBox _chkPetInvFullTown = new();
+    private readonly SDUI.Controls.CheckBox _chkUseHpPot = new();
+    private readonly NumUpDown _numHpPct = CreateNum(1, 100);
+    private readonly NumUpDown _numHpLeft = CreateNum(0, 1000);
+    private readonly SDUI.Controls.CheckBox _chkUseMpPot = new();
+    private readonly NumUpDown _numMpPct = CreateNum(1, 100);
+    private readonly NumUpDown _numMpLeft = CreateNum(0, 1000);
+    private readonly SDUI.Controls.CheckBox _chkUseVigorHp = new();
+    private readonly NumUpDown _numVigorHpPct = CreateNum(1, 100);
+    private readonly SDUI.Controls.CheckBox _chkUseVigorMp = new();
+    private readonly NumUpDown _numVigorMpPct = CreateNum(1, 100);
+    private readonly SDUI.Controls.CheckBox _chkUniversalPills = new();
+    private readonly SDUI.Controls.CheckBox _chkAbnormalPot = new();
+    private readonly SDUI.Controls.CheckBox _chkAutoHammer = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckDead = new();
+    private readonly NumUpDown _numDeadTimeout = CreateNum(0, 3600);
+    private readonly SDUI.Controls.CheckBox _chkCheckDurability = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckInvFull = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckNoArrows = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckNoHp = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckNoMp = new();
+    private readonly SDUI.Controls.CheckBox _chkCheckLevelUp = new();
+    private readonly SDUI.Controls.CheckBox _chkStopOnTown = new();
+    private readonly SDUI.Controls.CheckBox _chkShardFatigue = new();
+    private readonly NumUpDown _numShardFatigueMin = CreateNum(0, 1000);
+    private readonly SDUI.Controls.CheckBox _chkAutoStr = new();
+    private readonly NumUpDown _numPtsStr = CreateNum(0, 999);
+    private readonly SDUI.Controls.CheckBox _chkAutoInt = new();
+    private readonly NumUpDown _numPtsInt = CreateNum(0, 999);
+    private readonly SDUI.Controls.CheckBox _chkUsePetHp = new();
+    private readonly NumUpDown _numPetHpPct = CreateNum(1, 100);
+    private readonly SDUI.Controls.CheckBox _chkUsePetHgp = new();
+    private readonly NumUpDown _numPetHgpPct = CreateNum(1, 100);
+    private readonly SDUI.Controls.CheckBox _chkAutoSummonPet = new();
+    private readonly SDUI.Controls.CheckBox _chkAutoRevivePet = new();
+    private readonly SDUI.Controls.CheckBox _chkPetInvFullTown = new();
 
     // Pickup controls
-    private readonly System.Windows.Forms.CheckBox _chkPickupGold = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupRare = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupBlue = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupQuest = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupEquips = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupAll = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupBotting = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupAttacking = new();
-    private readonly System.Windows.Forms.CheckBox _chkPickupBerserk = new();
-    private readonly System.Windows.Forms.CheckBox _chkJustMyItems = new();
-    private readonly System.Windows.Forms.CheckBox _chkUseAbilityPet = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupGold = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupRare = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupBlue = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupQuest = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupEquips = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupAll = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupBotting = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupAttacking = new();
+    private readonly SDUI.Controls.CheckBox _chkPickupBerserk = new();
+    private readonly SDUI.Controls.CheckBox _chkJustMyItems = new();
+    private readonly SDUI.Controls.CheckBox _chkUseAbilityPet = new();
 
     // Town & Party controls
-    private readonly System.Windows.Forms.CheckBox _chkTownEnabled = new();
-    private readonly System.Windows.Forms.CheckBox _chkRepairGear = new();
-    private readonly System.Windows.Forms.CheckBox _chkSellPetItems = new();
-    private readonly System.Windows.Forms.CheckBox _chkStorePetItems = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAllowInv = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAcceptAll = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAcceptList = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAcceptStopped = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAcceptArea = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyInviteAll = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyInviteList = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyExpShare = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyItemShare = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyFollowMaster = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyLeaveNoMaster = new();
+    private readonly SDUI.Controls.CheckBox _chkTownEnabled = new();
+    private readonly SDUI.Controls.CheckBox _chkRepairGear = new();
+    private readonly SDUI.Controls.CheckBox _chkSellPetItems = new();
+    private readonly SDUI.Controls.CheckBox _chkStorePetItems = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAllowInv = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAcceptAll = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAcceptList = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAcceptStopped = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAcceptArea = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyInviteAll = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyInviteList = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyExpShare = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyItemShare = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyFollowMaster = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyLeaveNoMaster = new();
     private readonly System.Windows.Forms.TextBox _txtPartyMaster = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyListenMaster = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyListenList = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAutoJoinName = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyListenMaster = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyListenList = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAutoJoinName = new();
     private readonly System.Windows.Forms.TextBox _txtPartyAutoJoinName = new();
-    private readonly System.Windows.Forms.CheckBox _chkPartyAutoJoinTitle = new();
+    private readonly SDUI.Controls.CheckBox _chkPartyAutoJoinTitle = new();
     private readonly System.Windows.Forms.TextBox _txtPartyAutoJoinTitle = new();
-    private readonly System.Windows.Forms.ComboBox _comboMatchPurpose = new();
+    private readonly SDUI.Controls.ComboBox _comboMatchPurpose = new();
     private readonly System.Windows.Forms.TextBox _txtMatchTitle = new();
-    private readonly System.Windows.Forms.CheckBox _chkMatchAutoReform = new();
-    private readonly System.Windows.Forms.CheckBox _chkMatchAutoAccept = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMatchLvlFrom = CreateNum(1, 140);
-    private readonly System.Windows.Forms.NumericUpDown _numMatchLvlTo = CreateNum(1, 140);
+    private readonly SDUI.Controls.CheckBox _chkMatchAutoReform = new();
+    private readonly SDUI.Controls.CheckBox _chkMatchAutoAccept = new();
+    private readonly NumUpDown _numMatchLvlFrom = CreateNum(1, 140);
+    private readonly NumUpDown _numMatchLvlTo = CreateNum(1, 140);
     private readonly System.Windows.Forms.TextBox _txtAutoPartyList = new();
     private readonly System.Windows.Forms.TextBox _txtCommandAllowedList = new();
     private readonly System.Windows.Forms.TextBox _txtSellList = new();
@@ -166,44 +167,44 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
     // Lure & Trade controls
     private readonly System.Windows.Forms.TextBox _txtLureScriptPath = new();
     private readonly System.Windows.Forms.TextBox _txtLureWalkback = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureUseScript = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureWalkRandom = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureStayCenter = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureStayCenterN = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLureStaySec = CreateNum(0, 3600);
-    private readonly System.Windows.Forms.CheckBox _chkLureSpeedDrug = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureHowling = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureNoHowlingCenter = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureNormalAtk = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureAtkSkills = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureStopDead = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLureDeadCount = CreateNum(1, 8);
-    private readonly System.Windows.Forms.CheckBox _chkLureStopParty = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLurePartyCount = CreateNum(1, 8);
-    private readonly System.Windows.Forms.CheckBox _chkLureStopMonster = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLureMonsterCount = CreateNum(1, 100);
-    private readonly System.Windows.Forms.ComboBox _comboLureMonsterType = new();
-    private readonly System.Windows.Forms.CheckBox _chkLureStopSpot = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLureSpotCount = CreateNum(1, 8);
+    private readonly SDUI.Controls.CheckBox _chkLureUseScript = new();
+    private readonly SDUI.Controls.CheckBox _chkLureWalkRandom = new();
+    private readonly SDUI.Controls.CheckBox _chkLureStayCenter = new();
+    private readonly SDUI.Controls.CheckBox _chkLureStayCenterN = new();
+    private readonly NumUpDown _numLureStaySec = CreateNum(0, 3600);
+    private readonly SDUI.Controls.CheckBox _chkLureSpeedDrug = new();
+    private readonly SDUI.Controls.CheckBox _chkLureHowling = new();
+    private readonly SDUI.Controls.CheckBox _chkLureNoHowlingCenter = new();
+    private readonly SDUI.Controls.CheckBox _chkLureNormalAtk = new();
+    private readonly SDUI.Controls.CheckBox _chkLureAtkSkills = new();
+    private readonly SDUI.Controls.CheckBox _chkLureStopDead = new();
+    private readonly NumUpDown _numLureDeadCount = CreateNum(1, 8);
+    private readonly SDUI.Controls.CheckBox _chkLureStopParty = new();
+    private readonly NumUpDown _numLurePartyCount = CreateNum(1, 8);
+    private readonly SDUI.Controls.CheckBox _chkLureStopMonster = new();
+    private readonly NumUpDown _numLureMonsterCount = CreateNum(1, 100);
+    private readonly SDUI.Controls.ComboBox _comboLureMonsterType = new();
+    private readonly SDUI.Controls.CheckBox _chkLureStopSpot = new();
+    private readonly NumUpDown _numLureSpotCount = CreateNum(1, 8);
     private readonly System.Windows.Forms.TextBox _txtTradeTracePlayer = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeTrace = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeMount = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeUseRoutes = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeTownScript = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeWaitHunter = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeAtkThiefPlayers = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeAtkThiefNpcs = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeCastBuffs = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeCounterAtk = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeProtectTransport = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeBuyGoods = new();
-    private readonly System.Windows.Forms.CheckBox _chkTradeSellGoods = new();
-    private readonly System.Windows.Forms.NumericUpDown _numTradeBuyQty = CreateNum(0, 10000);
-    private readonly System.Windows.Forms.NumericUpDown _numTradeMaxDist = CreateNum(1, 500);
+    private readonly SDUI.Controls.CheckBox _chkTradeTrace = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeMount = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeUseRoutes = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeTownScript = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeWaitHunter = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeAtkThiefPlayers = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeAtkThiefNpcs = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeCastBuffs = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeCounterAtk = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeProtectTransport = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeBuyGoods = new();
+    private readonly SDUI.Controls.CheckBox _chkTradeSellGoods = new();
+    private readonly NumUpDown _numTradeBuyQty = CreateNum(0, 10000);
+    private readonly NumUpDown _numTradeMaxDist = CreateNum(1, 500);
     private readonly System.Windows.Forms.TextBox _txtTradeRoutes = new();
 
     // Inventory, Avoidance, Commands, Quests & Misc controls
-    private readonly System.Windows.Forms.CheckBox _chkInvAutoSort = new();
+    private readonly SDUI.Controls.CheckBox _chkInvAutoSort = new();
     private readonly System.Windows.Forms.TextBox _txtInvTrainItems = new();
     private readonly System.Windows.Forms.TextBox _txtInvAutoUse = new();
     private readonly System.Windows.Forms.TextBox _txtAvoidMonsters = new();
@@ -215,44 +216,44 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
     private readonly System.Windows.Forms.TextBox _txtCmdGreeting = new();
     private readonly System.Windows.Forms.TextBox _txtCmdSmile = new();
     private readonly System.Windows.Forms.TextBox _txtTrackedQuests = new();
-    private readonly System.Windows.Forms.CheckBox _chkAutoSelectUnique = new();
-    private readonly System.Windows.Forms.CheckBox _chkEnableCmdCenter = new();
+    private readonly SDUI.Controls.CheckBox _chkAutoSelectUnique = new();
+    private readonly SDUI.Controls.CheckBox _chkEnableCmdCenter = new();
     private readonly System.Windows.Forms.TextBox _txtLastWhisper = new();
 
     // Alarms & Statistics controls
-    private readonly System.Windows.Forms.CheckBox _chkAlarmUnique = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmUnique = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmUnique = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmTiger = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmTiger = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmTiger = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmCerb = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmCerb = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmCerb = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmIvy = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmIvy = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmIvy = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmUruchi = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmUruchi = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmUruchi = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmIsy = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmIsy = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmIsy = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmYarkan = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmYarkan = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmYarkan = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmShaitan = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmShaitan = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmShaitan = new();
-    private readonly System.Windows.Forms.CheckBox _chkAlarmGeneral = new();
+    private readonly SDUI.Controls.CheckBox _chkAlarmGeneral = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmGeneral = new();
     private readonly System.Windows.Forms.TextBox _txtAlarmRegex = new();
 
-    private readonly System.Windows.Forms.CheckBox _chkStatSpHour = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatItemsHour = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatKillsHour = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatGoldHour = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatExpHour = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatSp = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatItems = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatLvl = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatKills = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatGold = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatExp = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatDeaths = new();
-    private readonly System.Windows.Forms.CheckBox _chkStatTime = new();
+    private readonly SDUI.Controls.CheckBox _chkStatSpHour = new();
+    private readonly SDUI.Controls.CheckBox _chkStatItemsHour = new();
+    private readonly SDUI.Controls.CheckBox _chkStatKillsHour = new();
+    private readonly SDUI.Controls.CheckBox _chkStatGoldHour = new();
+    private readonly SDUI.Controls.CheckBox _chkStatExpHour = new();
+    private readonly SDUI.Controls.CheckBox _chkStatSp = new();
+    private readonly SDUI.Controls.CheckBox _chkStatItems = new();
+    private readonly SDUI.Controls.CheckBox _chkStatLvl = new();
+    private readonly SDUI.Controls.CheckBox _chkStatKills = new();
+    private readonly SDUI.Controls.CheckBox _chkStatGold = new();
+    private readonly SDUI.Controls.CheckBox _chkStatExp = new();
+    private readonly SDUI.Controls.CheckBox _chkStatDeaths = new();
+    private readonly SDUI.Controls.CheckBox _chkStatTime = new();
 
     public CharacterConfiguration ResultConfiguration => _config.DeepClone();
 
@@ -270,11 +271,17 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
         _config.Settings ??= new();
         _liveDataProvider = liveDataProvider;
 
+        ControlBox = false;
+        ShowTitle = true;
+        Movable = true;
+        MinimizeBox = true;
+        MaximizeBox = true;
         DwmMargin = 0;
         Text = $"Configure - {_profile.CharacterName} ({_profile.ServerName})";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(960, 660);
-        MinimumSize = new Size(860, 600);
+        var titleHeight = Padding.Top > 0 ? Padding.Top : 32;
+        ClientSize = new Size(960, 660 + titleHeight);
+        MinimumSize = new Size(860, 600 + titleHeight);
 
         BuildLayout();
         LoadFromConfig();
@@ -289,33 +296,25 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
         ApplyTheme();
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        var bg = BackColor.A == 255 ? BackColor : UiThemeManager.Current.AppBackground;
-        using var brush = new SolidBrush(bg);
-        e.Graphics.FillRectangle(brush, ClientRectangle);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using var pen = new Pen(UiThemeManager.Current.Border, 1f);
-        e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-    }
-
     private void BuildLayout()
     {
+        const int bodyWidth = 960;
+        const int bodyHeight = 660;
+
+        _contentPanel.Dock = DockStyle.Fill;
+        Controls.Add(_contentPanel);
+
         _lblHeader.Text =
             $"Isolated Profile: {_profile.CharacterName}  |  Server: {_profile.ServerName}  |  "
             + $"OasisBot Profile: {_profile.ProfileName}  |  ID: {_profile.Id}";
         _lblHeader.Font = UiDesignTokens.GetFont(UiFontRole.Secondary);
-        _lblHeader.Bounds = new Rectangle(16, 10, ClientSize.Width - 32, 20);
+        _lblHeader.Bounds = new Rectangle(16, 10, bodyWidth - 32, 20);
         _lblHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        Controls.Add(_lblHeader);
+        _contentPanel.Controls.Add(_lblHeader);
 
         BuildLiveDataBar();
 
-        _tabs.Bounds = new Rectangle(16, 68, ClientSize.Width - 32, ClientSize.Height - 126);
+        _tabs.Bounds = new Rectangle(16, 68, bodyWidth - 32, bodyHeight - 126);
         _tabs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
         _tabs.SizeMode = TabSizeMode.Fixed;
@@ -333,10 +332,10 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
         _tabs.TabPages.Add(BuildRoutesLureTab());
         _tabs.TabPages.Add(BuildInventoryMiscTab());
         _tabs.TabPages.Add(BuildAlarmsStatsTab());
-        Controls.Add(_tabs);
+        _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
-        _btnSave.Bounds = new Rectangle(ClientSize.Width - 270, ClientSize.Height - 46, 158, 32);
+        _btnSave.Bounds = new Rectangle(bodyWidth - 270, bodyHeight - 46, 158, 32);
         _btnSave.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         _btnSave.FlatStyle = FlatStyle.Flat;
         _btnSave.FlatAppearance.BorderSize = 0;
@@ -344,15 +343,15 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
         _btnSave.Click += OnSaveClick;
 
         _btnCancel.Text = "Cancel";
-        _btnCancel.Bounds = new Rectangle(ClientSize.Width - 104, ClientSize.Height - 46, 88, 32);
+        _btnCancel.Bounds = new Rectangle(bodyWidth - 104, bodyHeight - 46, 88, 32);
         _btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
         _btnCancel.FlatStyle = FlatStyle.Flat;
         _btnCancel.FlatAppearance.BorderSize = 1;
         _btnCancel.DialogResult = DialogResult.Cancel;
         _btnCancel.Tag = "private";
 
-        Controls.Add(_btnSave);
-        Controls.Add(_btnCancel);
+        _contentPanel.Controls.Add(_btnSave);
+        _contentPanel.Controls.Add(_btnCancel);
         CancelButton = _btnCancel;
     }
 
@@ -482,11 +481,11 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
         AddField(right, "Min to DC", _numShardFatigueMin, 314);
         AddCheck(right, _chkAutoSummonPet, "Auto summon attack pet", 342);
         AddCheck(right, _chkAutoRevivePet, "Auto revive attack pet", 364);
-        AddCheck(right, _chkAutoStr, "Auto STR", 386, 100);
-        _numPtsStr.Bounds = new Rectangle(110, 384, 58, 24);
+        AddCheck(right, _chkAutoStr, "Auto STR", 386, 88);
+        _numPtsStr.Bounds = new Rectangle(90, 384, 80, 25);
         right.Controls.Add(_numPtsStr);
-        AddCheckAt(right, _chkAutoInt, "INT", 176, 386, 54);
-        _numPtsInt.Bounds = new Rectangle(232, 384, 58, 24);
+        AddCheckAt(right, _chkAutoInt, "INT", 180, 386, 68);
+        _numPtsInt.Bounds = new Rectangle(250, 384, 80, 25);
         right.Controls.Add(_numPtsInt);
         return page;
     }
@@ -1290,7 +1289,16 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
             if (Equals(c.Tag, "private"))
                 continue;
 
-            if (c is TabPage tp)
+            if (Equals(c.Tag, "shell"))
+            {
+                c.BackColor = palette.AppBackground;
+                c.ForeColor = palette.TextPrimary;
+            }
+            else if (c is SDUI.Controls.ComboBox or NumUpDown or SDUI.Controls.CheckBox)
+            {
+                continue;
+            }
+            else if (c is TabPage tp)
             {
                 tp.BackColor = palette.ContentBackground;
                 tp.ForeColor = palette.TextPrimary;
@@ -1306,25 +1314,10 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
                 tb.ForeColor = palette.TextPrimary;
                 tb.BorderStyle = BorderStyle.FixedSingle;
             }
-            else if (c is System.Windows.Forms.NumericUpDown num)
-            {
-                num.BackColor = palette.Surface;
-                num.ForeColor = palette.TextPrimary;
-            }
-            else if (c is System.Windows.Forms.ComboBox cb)
-            {
-                cb.BackColor = palette.Surface;
-                cb.ForeColor = palette.TextPrimary;
-            }
             else if (c is System.Windows.Forms.Label lbl)
             {
                 lbl.BackColor = Color.Transparent;
                 lbl.ForeColor = Equals(lbl.Tag, "heading") ? palette.PrimaryAccent : palette.TextPrimary;
-            }
-            else if (c is System.Windows.Forms.CheckBox chk)
-            {
-                chk.BackColor = Color.Transparent;
-                chk.ForeColor = palette.TextPrimary;
             }
 
             if (c.HasChildren)
@@ -1364,49 +1357,47 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
                 TextAlign = ContentAlignment.MiddleLeft,
             }
         );
-        input.Bounds = new Rectangle(156, y, inputWidth, 24);
+        input.Bounds = new Rectangle(156, y, inputWidth, 25);
         parent.Controls.Add(input);
     }
 
-    private static void AddCheck(Control parent, System.Windows.Forms.CheckBox chk, string text, int y, int w = 320)
+    private static void AddCheck(Control parent, SDUI.Controls.CheckBox chk, string text, int y, int w = 320)
     {
         AddCheckAt(parent, chk, text, 0, y, w);
     }
 
-    private static void AddCheckAt(
-        Control parent,
-        System.Windows.Forms.CheckBox chk,
-        string text,
-        int x,
-        int y,
-        int width
-    )
+    private static void AddCheckAt(Control parent, SDUI.Controls.CheckBox chk, string text, int x, int y, int width)
     {
         chk.Text = text;
+        chk.AutoSize = false;
+        chk.Ripple = false;
         chk.Bounds = new Rectangle(x, y, width, 22);
         parent.Controls.Add(chk);
     }
 
-    private static System.Windows.Forms.NumericUpDown CreateNum(decimal min, decimal max)
+    private static NumUpDown CreateNum(decimal min, decimal max)
     {
-        var num = new System.Windows.Forms.NumericUpDown();
-        num.Minimum = min;
-        num.Maximum = max;
-        num.DecimalPlaces = 0;
-        return num;
+        return new NumUpDown
+        {
+            Minimum = min,
+            Maximum = max,
+            MinimumSize = new Size(80, 25),
+            Padding = new Padding(8, 0, 0, 0),
+        };
     }
 
-    private static System.Windows.Forms.NumericUpDown CreateDecimalNum(decimal min, decimal max)
+    private static NumUpDown CreateDecimalNum(decimal min, decimal max)
     {
-        var num = new System.Windows.Forms.NumericUpDown();
-        num.Minimum = min;
-        num.Maximum = max;
-        num.DecimalPlaces = 2;
-        num.Increment = 1m;
-        return num;
+        return new NumUpDown
+        {
+            Minimum = min,
+            Maximum = max,
+            MinimumSize = new Size(80, 25),
+            Padding = new Padding(8, 0, 0, 0),
+        };
     }
 
-    private static decimal Clamp(System.Windows.Forms.NumericUpDown control, decimal value)
+    private static decimal Clamp(NumUpDown control, decimal value)
     {
         return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
     }
@@ -1429,13 +1420,15 @@ public sealed partial class CharacterConfigDialog : UIWindowBase
 
     private static void AddAlarmRow(
         Control parent,
-        System.Windows.Forms.CheckBox chk,
+        SDUI.Controls.CheckBox chk,
         string label,
         System.Windows.Forms.TextBox pathBox,
         int y
     )
     {
         chk.Text = label;
+        chk.AutoSize = false;
+        chk.Ripple = false;
         chk.Bounds = new Rectangle(0, y + 1, 148, 22);
         parent.Controls.Add(chk);
         pathBox.Bounds = new Rectangle(156, y, parent.Width - 166, 24);

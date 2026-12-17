@@ -11,6 +11,7 @@ using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
+using SDUI.Controls;
 
 namespace RSBot.Views.Dialog;
 
@@ -37,10 +38,10 @@ public sealed partial class CharacterConfigDialog
     private IpcLiveGameDataPayload _lastLiveData;
 
     // Skill Matrix tab
-    private readonly System.Windows.Forms.ComboBox _comboMatrixRarity = new();
+    private readonly SDUI.Controls.ComboBox _comboMatrixRarity = new();
     private readonly System.Windows.Forms.ListBox _listMatrixSkills = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMatrixSkillId = CreateNum(0, int.MaxValue);
-    private readonly System.Windows.Forms.ComboBox _comboLiveSkills = new();
+    private readonly NumUpDown _numMatrixSkillId = CreateNum(0, int.MaxValue);
+    private readonly SDUI.Controls.ComboBox _comboLiveSkills = new();
     private readonly Dictionary<int, List<uint>> _attackMatrix = new();
     private int _activeRarityIndex;
 
@@ -50,27 +51,27 @@ public sealed partial class CharacterConfigDialog
     private readonly System.Windows.Forms.TextBox _txtTownProtectorGroup = new();
     private readonly System.Windows.Forms.TextBox _txtTownWeaponGroup = new();
     private readonly System.Windows.Forms.TextBox _txtTownAccessoryGroup = new();
-    private readonly System.Windows.Forms.ComboBox _comboLiveItems = new();
-    private readonly System.Windows.Forms.ComboBox _comboItemTarget = new();
+    private readonly SDUI.Controls.ComboBox _comboLiveItems = new();
+    private readonly SDUI.Controls.ComboBox _comboItemTarget = new();
     private readonly System.Windows.Forms.TextBox _txtBuffGroups = new();
     private readonly System.Windows.Forms.TextBox _txtBuffSelectedGroup = new();
-    private readonly System.Windows.Forms.CheckBox _chkBuffHideLower = new();
+    private readonly SDUI.Controls.CheckBox _chkBuffHideLower = new();
     private readonly System.Windows.Forms.ListBox _listBuffMembers = new();
     private readonly System.Windows.Forms.TextBox _txtBuffMemberName = new();
     private readonly System.Windows.Forms.TextBox _txtBuffMemberGroup = new();
     private readonly System.Windows.Forms.TextBox _txtBuffMemberIds = new();
-    private readonly System.Windows.Forms.ComboBox _comboLiveParty = new();
+    private readonly SDUI.Controls.ComboBox _comboLiveParty = new();
     private readonly List<BuffingPartyMember> _buffMembers = new();
 
     // Routes & Lure + Multi-Area tab
     private readonly System.Windows.Forms.ListBox _listTrainingAreas = new();
     private readonly System.Windows.Forms.TextBox _txtNewAreaName = new();
-    private readonly System.Windows.Forms.NumericUpDown _numLureRegion = CreateNum(0, 65535);
-    private readonly System.Windows.Forms.NumericUpDown _numLureX = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numLureY = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numLureZ = CreateDecimalNum(-50000, 50000);
-    private readonly System.Windows.Forms.NumericUpDown _numLureRadius = CreateNum(1, 300);
-    private readonly System.Windows.Forms.ComboBox _comboRouteListName = new();
+    private readonly NumUpDown _numLureRegion = CreateNum(0, 65535);
+    private readonly NumUpDown _numLureX = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numLureY = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numLureZ = CreateDecimalNum(-50000, 50000);
+    private readonly NumUpDown _numLureRadius = CreateNum(1, 300);
+    private readonly SDUI.Controls.ComboBox _comboRouteListName = new();
     private readonly System.Windows.Forms.TextBox _txtNewRouteList = new();
     private readonly System.Windows.Forms.TextBox _txtRouteScripts = new();
     private readonly List<TrainingAreaConfig> _trainingAreas = new();
@@ -94,11 +95,11 @@ public sealed partial class CharacterConfigDialog
             _lblLiveStatus.Text = "Offline preview — connect a live session for skills, party, items, and coords.";
         _lblLiveStatus.Font = UiDesignTokens.GetFont(UiFontRole.Caption);
         _lblLiveStatus.TextAlign = ContentAlignment.MiddleLeft;
-        _lblLiveStatus.Bounds = new Rectangle(152, 36, ClientSize.Width - 168, 25);
+        _lblLiveStatus.Bounds = new Rectangle(152, 36, 960 - 168, 25);
         _lblLiveStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-        Controls.Add(_btnQueryLive);
-        Controls.Add(_lblLiveStatus);
+        _contentPanel.Controls.Add(_btnQueryLive);
+        _contentPanel.Controls.Add(_lblLiveStatus);
     }
 
     private TabPage BuildSkillMatrixTab()
@@ -600,7 +601,7 @@ public sealed partial class CharacterConfigDialog
         }
     }
 
-    private void SetLiveSkillId(System.Windows.Forms.NumericUpDown target, string label)
+    private void SetLiveSkillId(NumUpDown target, string label)
     {
         if (_comboLiveSkills.SelectedItem is not LiveSkillChoice choice)
         {

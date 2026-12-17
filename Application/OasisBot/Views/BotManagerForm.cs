@@ -631,7 +631,7 @@ public sealed class BotManagerForm : UIWindow
         if (_manager == null)
             return;
 
-        using var dialog = new CharacterEditorDialog();
+        using var dialog = new CharacterEditorDialog { Icon = Icon };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -657,7 +657,7 @@ public sealed class BotManagerForm : UIWindow
         if (existing == null)
             return;
 
-        using var dialog = new CharacterEditorDialog(existing);
+        using var dialog = new CharacterEditorDialog(existing) { Icon = Icon };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
@@ -687,7 +687,7 @@ public sealed class BotManagerForm : UIWindow
             var config = _manager.GetConfiguration(_selectedId);
             Task<RSBot.Core.MultiChar.Ipc.IpcLiveGameDataPayload> QueryLive() =>
                 _manager.GetLiveGameDataAsync(profile.Id);
-            using var dialog = new CharacterConfigDialog(profile, config, QueryLive);
+            using var dialog = new CharacterConfigDialog(profile, config, QueryLive) { Icon = Icon };
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return;
 

@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.GlobalConfigProfile;
 using RSBot.Core.UI;
+using SDUI;
 using SDUI.Controls;
 
 namespace RSBot.Views;
@@ -14,165 +15,152 @@ namespace RSBot.Views;
 /// Overlay controls are added programmatically here (rather than in the Training tab or
 /// Designer.cs) because this is the existing app-level general settings dialog.
 /// </summary>
-public partial class ConfigDialog : UIWindowBase
+public partial class ConfigDialog : UIWindow
 {
-    private System.Windows.Forms.CheckBox _chkOverlayEnabled;
-    private System.Windows.Forms.CheckBox _chkOverlayClickThrough;
-    private System.Windows.Forms.CheckBox _chkOverlayHideUnfocused;
-    private System.Windows.Forms.NumericUpDown _numOverlayOpacity;
-    private System.Windows.Forms.ComboBox _cmbOverlayCorner;
-    private System.Windows.Forms.NumericUpDown _numOverlayOffsetX;
-    private System.Windows.Forms.NumericUpDown _numOverlayOffsetY;
-    private System.Windows.Forms.CheckBox _chkShowVitals;
-    private System.Windows.Forms.CheckBox _chkShowLocation;
-    private System.Windows.Forms.CheckBox _chkShowEconomy;
-    private System.Windows.Forms.CheckBox _chkShowParty;
-    private System.Windows.Forms.CheckBox _chkShowProtection;
+    private SDUI.Controls.CheckBox _chkOverlayEnabled;
+    private SDUI.Controls.CheckBox _chkOverlayClickThrough;
+    private SDUI.Controls.CheckBox _chkOverlayHideUnfocused;
+    private NumUpDown _numOverlayOpacity;
+    private SDUI.Controls.ComboBox _cmbOverlayCorner;
+    private NumUpDown _numOverlayOffsetX;
+    private NumUpDown _numOverlayOffsetY;
+    private SDUI.Controls.CheckBox _chkShowVitals;
+    private SDUI.Controls.CheckBox _chkShowLocation;
+    private SDUI.Controls.CheckBox _chkShowEconomy;
+    private SDUI.Controls.CheckBox _chkShowParty;
+    private SDUI.Controls.CheckBox _chkShowProtection;
 
     public ConfigDialog()
     {
         InitializeComponent();
+        ControlBox = false;
+        ShowTitle = true;
+        Movable = true;
+        DwmMargin = 0;
         Text = "Overlay & Proxy Settings";
+        MaximizeBox = false;
+        MinimizeBox = false;
         InitializeOverlaySettingsSection();
     }
 
     private void InitializeOverlaySettingsSection()
     {
+        var contentPanel = new System.Windows.Forms.Panel { Dock = DockStyle.Fill, Name = "contentPanel" };
+        var existingControls = new System.Collections.Generic.List<Control>();
+        foreach (Control control in Controls)
+        {
+            if (control != panel1)
+                existingControls.Add(control);
+        }
+
+        foreach (var control in existingControls)
+        {
+            Controls.Remove(control);
+            contentPanel.Controls.Add(control);
+        }
+
+        Controls.Add(contentPanel);
+        panel1.BringToFront();
+        contentPanel.BringToFront();
+
         var marginX = this.ScaleLogical(13);
-        var groupWidth = Math.Max(this.ScaleLogical(301), ClientSize.Width - marginX * 2);
-        var groupHeight = this.ScaleLogical(208);
+        var targetWidth = Math.Max(ClientSize.Width, this.ScaleLogical(396));
+        var extraWidth = targetWidth - ClientSize.Width;
+        if (extraWidth > 0)
+        {
+            textBoxProxyIp.Width += extraWidth;
+            label2.Left += extraWidth;
+            textBoxPort.Left += extraWidth;
+            textBoxId.Width += extraWidth;
+            textBoxPw.Width += extraWidth;
+            comboBoxProxyVersion.Width += extraWidth;
+        }
+
+        var groupWidth = targetWidth - marginX * 2;
+        var groupHeight = this.ScaleLogical(232);
         var groupTop = comboBoxProxyVersion.Bottom + this.ScaleLogical(14);
         var footerHeight = panel1.Height > 0 ? panel1.Height : this.ScaleLogical(49);
+        var titleHeight = Padding.Top > 0 ? Padding.Top : this.ScaleLogical(32);
 
-        ClientSize = new Size(ClientSize.Width, groupTop + groupHeight + this.ScaleLogical(14) + footerHeight);
+        ClientSize = new Size(targetWidth, titleHeight + groupTop + groupHeight + this.ScaleLogical(14) + footerHeight);
 
-        var group = new System.Windows.Forms.GroupBox
+        var group = new SDUI.Controls.GroupBox
         {
             Text = "Summary Overlay",
             Location = new Point(marginX, groupTop),
             Size = new Size(groupWidth, groupHeight),
             Name = "groupSummaryOverlay",
+            Radius = 8,
         };
 
-        var col1 = this.ScaleLogical(10);
-        var col2 = this.ScaleLogical(152);
-        var rowY = this.ScaleLogical(20);
-        var rowStep = this.ScaleLogical(24);
+        var col1 = this.ScaleLogical(12);
+        var col2 = this.ScaleLogical(188);
+        var rowY = this.ScaleLogical(32);
+        var rowStep = this.ScaleLogical(26);
 
-        _chkOverlayEnabled = new System.Windows.Forms.CheckBox
-        {
-            Text = "Enable overlay",
-            AutoSize = true,
-            Location = new Point(col1, rowY),
-        };
-
-        _chkOverlayClickThrough = new System.Windows.Forms.CheckBox
-        {
-            Text = "Click-through",
-            AutoSize = true,
-            Location = new Point(col2, rowY),
-        };
+        _chkOverlayEnabled = CreateOverlayCheck("Enable overlay", col1, rowY, this.ScaleLogical(162));
+        _chkOverlayClickThrough = CreateOverlayCheck("Click-through", col2, rowY, this.ScaleLogical(150));
 
         rowY += rowStep;
-        _chkOverlayHideUnfocused = new System.Windows.Forms.CheckBox
-        {
-            Text = "Hide when client not focused",
-            AutoSize = true,
-            Location = new Point(col1, rowY),
-        };
+        _chkOverlayHideUnfocused = CreateOverlayCheck(
+            "Hide when client not focused",
+            col1,
+            rowY,
+            groupWidth - col1 * 2
+        );
 
-        rowY += rowStep + this.ScaleLogical(2);
-        var lblOpacity = new System.Windows.Forms.Label
+        rowY += rowStep + this.ScaleLogical(4);
+        var lblOpacity = new SDUI.Controls.Label
         {
             Text = "Opacity %:",
             AutoSize = true,
-            Location = new Point(col1, rowY + this.ScaleLogical(3)),
+            BackColor = Color.Transparent,
+            Location = new Point(col1, rowY + this.ScaleLogical(4)),
         };
-        _numOverlayOpacity = new System.Windows.Forms.NumericUpDown
-        {
-            Minimum = 25,
-            Maximum = 100,
-            Value = 85,
-            Location = new Point(this.ScaleLogical(76), rowY),
-            Size = new Size(this.ScaleLogical(56), this.ScaleLogical(22)),
-        };
+        _numOverlayOpacity = CreateOverlayNumber(25, 100, 85, this.ScaleLogical(84), rowY);
 
-        var lblCorner = new System.Windows.Forms.Label
+        var lblCorner = new SDUI.Controls.Label
         {
             Text = "Corner:",
             AutoSize = true,
-            Location = new Point(col2, rowY + this.ScaleLogical(3)),
+            BackColor = Color.Transparent,
+            Location = new Point(col2, rowY + this.ScaleLogical(4)),
         };
-        _cmbOverlayCorner = new System.Windows.Forms.ComboBox
+        _cmbOverlayCorner = new SDUI.Controls.ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(this.ScaleLogical(198), rowY),
-            Size = new Size(this.ScaleLogical(92), this.ScaleLogical(22)),
+            Location = new Point(this.ScaleLogical(246), rowY),
+            Size = new Size(this.ScaleLogical(108), this.ScaleLogical(25)),
         };
         _cmbOverlayCorner.Items.AddRange(new object[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" });
 
-        rowY += rowStep + this.ScaleLogical(4);
-        var lblOffsetX = new System.Windows.Forms.Label
+        rowY += rowStep + this.ScaleLogical(6);
+        var lblOffsetX = new SDUI.Controls.Label
         {
             Text = "Offset X:",
             AutoSize = true,
-            Location = new Point(col1, rowY + this.ScaleLogical(3)),
+            BackColor = Color.Transparent,
+            Location = new Point(col1, rowY + this.ScaleLogical(4)),
         };
-        _numOverlayOffsetX = new System.Windows.Forms.NumericUpDown
-        {
-            Minimum = 0,
-            Maximum = OverlayGeometry.MaxOffset,
-            Location = new Point(this.ScaleLogical(76), rowY),
-            Size = new Size(this.ScaleLogical(56), this.ScaleLogical(22)),
-        };
+        _numOverlayOffsetX = CreateOverlayNumber(0, OverlayGeometry.MaxOffset, 0, this.ScaleLogical(84), rowY);
 
-        var lblOffsetY = new System.Windows.Forms.Label
+        var lblOffsetY = new SDUI.Controls.Label
         {
             Text = "Offset Y:",
             AutoSize = true,
-            Location = new Point(col2, rowY + this.ScaleLogical(3)),
+            BackColor = Color.Transparent,
+            Location = new Point(col2, rowY + this.ScaleLogical(4)),
         };
-        _numOverlayOffsetY = new System.Windows.Forms.NumericUpDown
-        {
-            Minimum = 0,
-            Maximum = OverlayGeometry.MaxOffset,
-            Location = new Point(this.ScaleLogical(212), rowY),
-            Size = new Size(this.ScaleLogical(56), this.ScaleLogical(22)),
-        };
+        _numOverlayOffsetY = CreateOverlayNumber(0, OverlayGeometry.MaxOffset, 0, this.ScaleLogical(246), rowY);
 
-        rowY += rowStep + this.ScaleLogical(6);
-        _chkShowVitals = new System.Windows.Forms.CheckBox
-        {
-            Text = "Vitals",
-            AutoSize = true,
-            Location = new Point(col1, rowY),
-        };
-        _chkShowLocation = new System.Windows.Forms.CheckBox
-        {
-            Text = "Location",
-            AutoSize = true,
-            Location = new Point(this.ScaleLogical(102), rowY),
-        };
-        _chkShowEconomy = new System.Windows.Forms.CheckBox
-        {
-            Text = "Economy",
-            AutoSize = true,
-            Location = new Point(this.ScaleLogical(196), rowY),
-        };
+        rowY += rowStep + this.ScaleLogical(8);
+        _chkShowVitals = CreateOverlayCheck("Vitals", col1, rowY, this.ScaleLogical(96));
+        _chkShowLocation = CreateOverlayCheck("Location", this.ScaleLogical(122), rowY, this.ScaleLogical(106));
+        _chkShowEconomy = CreateOverlayCheck("Economy", this.ScaleLogical(240), rowY, this.ScaleLogical(112));
 
         rowY += rowStep;
-        _chkShowParty = new System.Windows.Forms.CheckBox
-        {
-            Text = "Party / Aux",
-            AutoSize = true,
-            Location = new Point(col1, rowY),
-        };
-        _chkShowProtection = new System.Windows.Forms.CheckBox
-        {
-            Text = "Protection",
-            AutoSize = true,
-            Location = new Point(this.ScaleLogical(102), rowY),
-        };
+        _chkShowParty = CreateOverlayCheck("Party / Aux", col1, rowY, this.ScaleLogical(106));
+        _chkShowProtection = CreateOverlayCheck("Protection", this.ScaleLogical(122), rowY, this.ScaleLogical(120));
 
         group.Controls.AddRange(
             new Control[]
@@ -196,13 +184,40 @@ public partial class ConfigDialog : UIWindowBase
             }
         );
 
-        Controls.Add(group);
+        contentPanel.Controls.Add(group);
+    }
+
+    private SDUI.Controls.CheckBox CreateOverlayCheck(string text, int x, int y, int width)
+    {
+        return new SDUI.Controls.CheckBox
+        {
+            Text = text,
+            AutoSize = false,
+            Ripple = false,
+            Location = new Point(x, y),
+            Size = new Size(width, this.ScaleLogical(22)),
+        };
+    }
+
+    private NumUpDown CreateOverlayNumber(decimal min, decimal max, decimal value, int x, int y)
+    {
+        return new NumUpDown
+        {
+            Minimum = min,
+            Maximum = max,
+            Value = value,
+            MinimumSize = new Size(this.ScaleLogical(80), this.ScaleLogical(25)),
+            Padding = new Padding(this.ScaleLogical(8), 0, 0, 0),
+            Location = new Point(x, y),
+            Size = new Size(this.ScaleLogical(84), this.ScaleLogical(25)),
+        };
     }
 
     private void ExitDialog_Load(object sender, EventArgs e)
     {
         LanguageManager.Translate(this, Kernel.Language);
         Text = "Overlay & Proxy Settings";
+        ColorScheme.BackColor = UiThemeManager.Current.AppBackground;
         UiThemeManager.ApplyToControlTree(this);
 
         LoadProxyFields();
