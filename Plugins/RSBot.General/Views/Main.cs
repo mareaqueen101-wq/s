@@ -183,6 +183,7 @@ internal partial class Main : DoubleBufferedControl
         {
             btnStartClient.Enabled = false;
             btnStartClientless.Enabled = false;
+            btnGoClientless.Enabled = false;
             _clientVisible = true;
             btnClientHideShow.Enabled = true;
 
@@ -203,6 +204,7 @@ internal partial class Main : DoubleBufferedControl
             if (GeneralManager.IsClientless)
                 return;
 
+            btnGoClientless.Enabled = false;
             btnStartClient.Enabled = true;
             btnStartClientless.Enabled = true;
             btnClientHideShow.Enabled = false;

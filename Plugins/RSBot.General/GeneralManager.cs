@@ -212,10 +212,20 @@ namespace RSBot.General
 
             await Task.Run(async () =>
             {
-                var startedResult = await ClientManager.Start();
+                bool startedResult;
+                try
+                {
+                    startedResult = await ClientManager.Start();
+                }
+                catch (System.Exception ex)
+                {
+                    Log.Error($"[GeneralManager] Failed to start client: {ex.Message}");
+                    startedResult = false;
+                }
+
                 if (!startedResult)
                 {
-                    OnExitClient();
+                    EventManager.FireEvent("OnExitClient");
                     Log.WarnLang("ClientStartingError");
                 }
             });

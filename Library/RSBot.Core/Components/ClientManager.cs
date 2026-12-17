@@ -1,11 +1,14 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using static RSBot.Core.Extensions.NativeExtensions;
@@ -23,15 +26,21 @@ public class ClientManager
         (0x00AD449E, new byte[] { 0x68, 0x5C, 0x54, 0xE1, 0x00 }, new byte[] { 0xEB, 0x2D, 0x90, 0x90, 0x90 }),
     };
 
-    /// <summary>
-    ///     The client process
-    /// </summary>
-    private static Process _process;
+    private static readonly object SessionLock = new();
+    private static ClientSession _session;
+    private static long _sessionGeneration;
 
     /// <summary>
     ///     Get, has client exited <c>true</c> otherwise; <c>false</c>
     /// </summary>
-    public static bool IsRunning => _process != null && !_process.HasExited;
+    public static bool IsRunning
+    {
+        get
+        {
+            var session = GetSession();
+            return session != null && session.IsAlive();
+        }
+    }
 
     /// <summary>
     ///     Gets the process ID of the launched Silkroad client, or 0 if not running.
@@ -40,18 +49,8 @@ public class ClientManager
     {
         get
         {
-            var process = _process;
-            if (process == null)
-                return 0;
-
-            try
-            {
-                return process.HasExited ? 0 : process.Id;
-            }
-            catch (InvalidOperationException)
-            {
-                return 0;
-            }
+            var session = GetSession();
+            return session != null && session.IsAlive() ? session.ProcessId : 0;
         }
     }
 
@@ -62,27 +61,48 @@ public class ClientManager
     {
         get
         {
-            var process = _process;
-            if (process == null)
-                return IntPtr.Zero;
+            var session = GetSession();
+            return session != null ? session.TryGetMainWindowHandle() : IntPtr.Zero;
+        }
+    }
 
-            try
-            {
-                if (process.HasExited)
-                    return IntPtr.Zero;
+    private static ClientSession GetSession()
+    {
+        lock (SessionLock)
+            return _session;
+    }
 
-                process.Refresh();
-                return process.MainWindowHandle;
-            }
-            catch (InvalidOperationException)
+    private static ClientSession ReplaceSession(SafeProcessHandle handle, int processId, Process process)
+    {
+        ClientSession previous;
+        ClientSession current;
+        lock (SessionLock)
+        {
+            previous = _session;
+            var generation = Interlocked.Increment(ref _sessionGeneration);
+            current = new ClientSession(handle, processId, process, generation);
+            _session = current;
+        }
+
+        previous?.Dispose();
+        return current;
+    }
+
+    private static void ClearSessionIfCurrent(ClientSession session)
+    {
+        var cleared = false;
+        lock (SessionLock)
+        {
+            if (ReferenceEquals(_session, session))
             {
-                return IntPtr.Zero;
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                return IntPtr.Zero;
+                Interlocked.Increment(ref _sessionGeneration);
+                _session = null;
+                cleared = true;
             }
         }
+
+        if (cleared)
+            session.Dispose();
     }
 
     /// <summary>
@@ -183,121 +203,171 @@ public class ClientManager
             return false;
 
         using var vtcStartup = vtcLayout != null ? new VtcClientStartup(pi) : null;
-        PrepareTempConfigFile(pi.dwProcessId, divisionIndex);
-
-        if (specialClient)
+        var ownsNativeHandles = vtcStartup == null;
+        var transferredProcessHandle = false;
+        try
         {
-            Process sroProcess = Process.GetProcessById((int)pi.dwProcessId);
+            PrepareTempConfigFile(pi.dwProcessId, divisionIndex);
+            Process sroProcess;
 
-            if (Game.ClientType == GameClientType.VTC_Game)
+            if (specialClient)
             {
-                string error;
-                if (
-                    !vtcStartup.TryPrepare(sroProcess, vtcLayout, out error)
-                    || !VtcXigncodeDisablePatch.TryInstall(sroProcess, pi.hProcess, vtcLayout, out error)
-                    || !VtcGatewayRedirectPatch.TryInstall(
-                        sroProcess,
-                        pi.hProcess,
-                        vtcLayout,
-                        Game.ReferenceManager.DivisionInfo.Divisions[divisionIndex].GatewayServers,
-                        Game.ReferenceManager.GatewayInfo.Port,
-                        sessionProxy.Port,
-                        out error
+                sroProcess = Process.GetProcessById((int)pi.dwProcessId);
+
+                if (Game.ClientType == GameClientType.VTC_Game)
+                {
+                    string error;
+                    if (
+                        !vtcStartup.TryPrepare(sroProcess, vtcLayout, out error)
+                        || !VtcXigncodeDisablePatch.TryInstall(sroProcess, pi.hProcess, vtcLayout, out error)
+                        || !VtcGatewayRedirectPatch.TryInstall(
+                            sroProcess,
+                            pi.hProcess,
+                            vtcLayout,
+                            Game.ReferenceManager.DivisionInfo.Divisions[divisionIndex].GatewayServers,
+                            Game.ReferenceManager.GatewayInfo.Port,
+                            sessionProxy.Port,
+                            out error
+                        )
                     )
-                )
-                {
-                    Log.Error(error);
+                    {
+                        Log.Error(error);
 
-                    vtcStartup.Dispose();
-                    sessionProxy?.Shutdown();
-                    return false;
+                        vtcStartup.Dispose();
+                        sessionProxy?.Shutdown();
+                        return false;
+                    }
+
+                    Log.Debug("VTC: game XIGNCODE disabled; the session host owns initialization and Probe commands.");
+                }
+                else if (Game.ClientType == GameClientType.Turkey || Game.ClientType == GameClientType.Taiwan)
+                {
+                    WaitForXigncodeUnpack(sroProcess, pi.hThread);
+                    ApplyXigncodePatch(sroProcess, pi);
+                }
+                else
+                {
+                    ResumeThread(pi.hThread);
+                    Thread.Sleep(150);
+                    SuspendThread(pi.hThread);
                 }
 
-                Log.Debug("VTC: game XIGNCODE disabled; the session host owns initialization and Probe commands.");
-            }
-            else if (Game.ClientType == GameClientType.Turkey || Game.ClientType == GameClientType.Taiwan)
-            {
-                WaitForXigncodeUnpack(sroProcess, pi.hThread);
-                ApplyXigncodePatch(sroProcess, pi);
+                BypassLauncherCheck(sroProcess, pi);
+
+                if (vtcStartup != null)
+                {
+                    if (!vtcStartup.TryResume(out var error))
+                    {
+                        Log.Error(error);
+                        vtcStartup.Dispose();
+                        sessionProxy?.Shutdown();
+                        return false;
+                    }
+                }
+                else
+                    ResumeThread(pi.hThread);
             }
             else
             {
-                ResumeThread(pi.hThread);
-                Thread.Sleep(150);
-                SuspendThread(pi.hThread);
-            }
-
-            BypassLauncherCheck(sroProcess, pi);
-
-            if (vtcStartup != null)
-            {
-                if (!vtcStartup.TryResume(out var error))
+                var openedHandle = OpenProcess(PROCESS_ALL_ACCESS, false, pi.dwProcessId);
+                var handle = openedHandle != IntPtr.Zero ? openedHandle : pi.hProcess;
+                var closeInjectionHandle = openedHandle != IntPtr.Zero;
+                var remoteThread = IntPtr.Zero;
+                var remotePath = IntPtr.Zero;
+                try
                 {
-                    Log.Error(error);
-                    vtcStartup.Dispose();
-                    sessionProxy?.Shutdown();
-                    return false;
-                }
-            }
-            else
-                ResumeThread(pi.hThread);
+                    if (handle == IntPtr.Zero)
+                        return false;
 
-            _process = sroProcess;
+                    IntPtr kernelHandle = GetModuleHandleW("kernel32.dll");
+                    if (kernelHandle == IntPtr.Zero)
+                        return false;
+
+                    IntPtr loadLibAddr = GetProcAddress(kernelHandle, "LoadLibraryW");
+                    if (loadLibAddr == IntPtr.Zero)
+                        return false;
+
+                    remotePath = VirtualAllocEx(handle, IntPtr.Zero, pathLen, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+
+                    if (remotePath == IntPtr.Zero)
+                        return false;
+
+                    if (!WriteProcessMemory(handle, remotePath, buffer, pathLen, out _))
+                        return false;
+
+                    remoteThread = CreateRemoteThread(handle, IntPtr.Zero, 0, loadLibAddr, remotePath, 0, IntPtr.Zero);
+
+                    if (remoteThread == IntPtr.Zero)
+                        return false;
+
+                    WaitForSingleObject(remoteThread, uint.MaxValue);
+
+                    if (Game.ClientType == GameClientType.Chinese)
+                    {
+                        using var cnProcess = Process.GetProcessById((int)pi.dwProcessId);
+                        WaitForChineseClientPatchTargets(cnProcess, pi.hThread);
+                        ApplyChineseClientPatch(cnProcess, pi);
+                    }
+                }
+                finally
+                {
+                    if (remotePath != IntPtr.Zero && handle != IntPtr.Zero)
+                        VirtualFreeEx(handle, remotePath, 0, MEM_RELEASE);
+
+                    if (remoteThread != IntPtr.Zero)
+                        CloseHandle(remoteThread);
+
+                    if (closeInjectionHandle && handle != IntPtr.Zero)
+                        CloseHandle(handle);
+                }
+
+                ResumeThread(pi.hThread);
+                sroProcess = TryGetProcessById((int)pi.dwProcessId);
+            }
+
+            SafeProcessHandle trackedHandle = null;
+            if (ownsNativeHandles && pi.hProcess != IntPtr.Zero)
+            {
+                trackedHandle = new SafeProcessHandle(pi.hProcess, ownsHandle: true);
+                transferredProcessHandle = true;
+            }
+
+            var session = ReplaceSession(trackedHandle, (int)pi.dwProcessId, sroProcess);
+            if (!session.IsAlive())
+            {
+                ClearSessionIfCurrent(session);
+                return false;
+            }
+
+            session.StartExitMonitor(OnSessionExited);
+
+            EventManager.FireEvent("OnStartClient");
+            return true;
         }
-        else
+        finally
         {
-            var handle = OpenProcess(PROCESS_ALL_ACCESS, false, pi.dwProcessId);
-            if (handle == IntPtr.Zero)
-                return false;
-
-            IntPtr kernelHandle = GetModuleHandleW("kernel32.dll");
-            if (kernelHandle == IntPtr.Zero)
-                return false;
-
-            IntPtr loadLibAddr = GetProcAddress(kernelHandle, "LoadLibraryW");
-            if (loadLibAddr == IntPtr.Zero)
-                return false;
-
-            IntPtr remotePath = VirtualAllocEx(handle, IntPtr.Zero, pathLen, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-
-            if (remotePath == IntPtr.Zero)
-                return false;
-
-            if (!WriteProcessMemory(handle, remotePath, buffer, pathLen, out _))
-                return false;
-
-            IntPtr remoteThread = CreateRemoteThread(handle, IntPtr.Zero, 0, loadLibAddr, remotePath, 0, IntPtr.Zero);
-
-            if (remoteThread == IntPtr.Zero)
-                return false;
-
-            WaitForSingleObject(remoteThread, uint.MaxValue);
-
-            if (Game.ClientType == GameClientType.Chinese)
+            if (ownsNativeHandles)
             {
-                var sroProcess = System.Diagnostics.Process.GetProcessById((int)pi.dwProcessId);
-                WaitForChineseClientPatchTargets(sroProcess, pi.hThread);
-                ApplyChineseClientPatch(sroProcess, pi);
+                if (!transferredProcessHandle && pi.hProcess != IntPtr.Zero)
+                    CloseHandle(pi.hProcess);
+
+                if (pi.hThread != IntPtr.Zero)
+                    CloseHandle(pi.hThread);
             }
-
-            VirtualFreeEx(handle, remotePath, 0, MEM_RELEASE);
-
-            CloseHandle(remoteThread);
-            CloseHandle(handle);
-
-            ResumeThread(pi.hThread);
-            ResumeThread(pi.hProcess);
-
-            _process = Process.GetProcessById((int)pi.dwProcessId);
-            if (_process == null || _process.HasExited)
-                return false;
         }
+    }
 
-        _process.EnableRaisingEvents = true;
-        _process.Exited += ClientProcess_Exited;
-
-        EventManager.FireEvent("OnStartClient");
-        return true;
+    private static Process TryGetProcessById(int processId)
+    {
+        try
+        {
+            return Process.GetProcessById(processId);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            Log.Warn($"[ClientManager] Could not open managed handle for client PID {processId}: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>
@@ -676,14 +746,12 @@ public class ClientManager
     /// </summary>
     public static void Kill()
     {
-        if (!IsRunning)
+        var session = GetSession();
+        if (session == null || !session.IsAlive())
             return;
 
-        try
-        {
-            _process.Kill();
-        }
-        catch { }
+        if (!session.TryTerminate(out var errorMessage))
+            Log.Warn($"[ClientManager] Could not terminate client process (PID {session.ProcessId}): {errorMessage}");
     }
 
     /// <summary>
@@ -692,10 +760,9 @@ public class ClientManager
     /// <param name="title">The new title</param>
     public static void SetTitle(string title)
     {
-        if (_process == null)
-            return;
-
-        SetWindowText(_process.MainWindowHandle, title);
+        var hwnd = MainWindowHandle;
+        if (hwnd != IntPtr.Zero)
+            SetWindowText(hwnd, title);
     }
 
     /// <summary>
@@ -704,19 +771,233 @@ public class ClientManager
     /// <param name="visible">The visible</param>
     public static void SetVisible(bool visible)
     {
-        if (visible)
-            ShowWindow(_process.MainWindowHandle, SW_SHOW);
-        else
-            ShowWindow(_process.MainWindowHandle, SW_HIDE);
+        var hwnd = MainWindowHandle;
+        if (hwnd != IntPtr.Zero)
+            ShowWindow(hwnd, visible ? SW_SHOW : SW_HIDE);
     }
 
     /// <summary>
     ///     Observes the process.
     /// </summary>
-    private static void ClientProcess_Exited(object sender, EventArgs e)
+    private static void OnSessionExited(ClientSession session)
     {
+        if (session == null || !session.TryMarkExitNotified())
+            return;
+
+        if (Volatile.Read(ref _sessionGeneration) != session.Generation)
+            return;
+
+        ClearSessionIfCurrent(session);
         Log.Warn("Client process exited!");
         EventManager.FireEvent("OnExitClient");
+    }
+
+    private sealed class ClientSession : IDisposable
+    {
+        private readonly SafeProcessHandle _handle;
+        private readonly Process _process;
+        private int _exitNotified;
+
+        public int ProcessId { get; }
+        public long Generation { get; }
+
+        public ClientSession(SafeProcessHandle handle, int processId, Process process, long generation)
+        {
+            _handle = handle;
+            ProcessId = processId;
+            _process = process;
+            Generation = generation;
+        }
+
+        public bool TryMarkExitNotified() => Interlocked.Exchange(ref _exitNotified, 1) == 0;
+
+        public bool IsAlive()
+        {
+            if (_handle is { IsInvalid: false, IsClosed: false })
+            {
+                var added = false;
+                try
+                {
+                    _handle.DangerousAddRef(ref added);
+                    return WaitForSingleObject(_handle.DangerousGetHandle(), 0) == WAIT_TIMEOUT;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return false;
+                }
+                finally
+                {
+                    if (added)
+                        _handle.DangerousRelease();
+                }
+            }
+
+            if (_process == null)
+                return false;
+
+            try
+            {
+                return !_process.HasExited;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+
+        public IntPtr TryGetMainWindowHandle()
+        {
+            if (_process == null)
+                return IntPtr.Zero;
+
+            try
+            {
+                if (_process.HasExited)
+                    return IntPtr.Zero;
+
+                _process.Refresh();
+                return _process.MainWindowHandle;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or ObjectDisposedException)
+            {
+                return IntPtr.Zero;
+            }
+        }
+
+        public bool TryTerminate(out string errorMessage)
+        {
+            errorMessage = null;
+
+            if (_handle is { IsInvalid: false, IsClosed: false })
+            {
+                var added = false;
+                try
+                {
+                    _handle.DangerousAddRef(ref added);
+                    if (TerminateProcess(_handle.DangerousGetHandle(), 0))
+                        return true;
+
+                    var err = Marshal.GetLastWin32Error();
+                    errorMessage = $"TerminateProcess failed with Win32 error {err}.";
+                }
+                catch (ObjectDisposedException ex)
+                {
+                    errorMessage = ex.Message;
+                }
+                finally
+                {
+                    if (added)
+                        _handle.DangerousRelease();
+                }
+            }
+
+            if (ProcessId > 0)
+            {
+                var termHandle = OpenProcess(PROCESS_TERMINATE, false, (uint)ProcessId);
+                if (termHandle != IntPtr.Zero)
+                {
+                    try
+                    {
+                        if (TerminateProcess(termHandle, 0))
+                            return true;
+
+                        var err = Marshal.GetLastWin32Error();
+                        errorMessage = $"OpenProcess+TerminateProcess failed with Win32 error {err}.";
+                    }
+                    finally
+                    {
+                        CloseHandle(termHandle);
+                    }
+                }
+            }
+
+            if (_process != null)
+            {
+                try
+                {
+                    _process.Kill();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    errorMessage = ex.Message;
+                }
+            }
+
+            if (!IsAlive())
+                return true;
+
+            errorMessage ??= "No accessible process handle available.";
+            return false;
+        }
+
+        private static bool IsIgnorableProcessException(Exception ex) =>
+            ex is Win32Exception or InvalidOperationException or NotSupportedException or ObjectDisposedException;
+
+        public void StartExitMonitor(Action<ClientSession> onExited)
+        {
+            if (_handle is { IsInvalid: false, IsClosed: false })
+            {
+                _ = Task.Factory.StartNew(
+                    () =>
+                    {
+                        var added = false;
+                        try
+                        {
+                            _handle.DangerousAddRef(ref added);
+                            var rawHandle = _handle.DangerousGetHandle();
+                            while (Volatile.Read(ref _sessionGeneration) == Generation)
+                            {
+                                var wait = WaitForSingleObject(rawHandle, 250);
+                                if (wait == WAIT_OBJECT_0)
+                                {
+                                    onExited(this);
+                                    return;
+                                }
+
+                                if (wait == WAIT_FAILED)
+                                {
+                                    var err = Marshal.GetLastWin32Error();
+                                    Log.Warn(
+                                        $"[ClientManager] Exit monitor failed for PID {ProcessId} (Win32 error {err})."
+                                    );
+                                    return;
+                                }
+                            }
+                        }
+                        catch (ObjectDisposedException) { }
+                        finally
+                        {
+                            if (added)
+                                _handle.DangerousRelease();
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default
+                );
+                return;
+            }
+
+            if (_process == null)
+                return;
+
+            try
+            {
+                _process.Exited += (_, _) => onExited(this);
+                _process.EnableRaisingEvents = true;
+            }
+            catch (Exception ex) when (IsIgnorableProcessException(ex))
+            {
+                Log.Warn($"[ClientManager] Could not subscribe to exit event for PID {ProcessId}: {ex.Message}");
+            }
+        }
+
+        public void Dispose()
+        {
+            _handle?.Dispose();
+            _process?.Dispose();
+        }
     }
 
     /// <summary>
