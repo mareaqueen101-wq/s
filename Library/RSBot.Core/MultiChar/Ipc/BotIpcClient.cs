@@ -132,9 +132,10 @@ public sealed class BotIpcClient : IDisposable
     {
         try
         {
+            var readerState = new BufferedLineReader(_reader, IpcProtocolConstants.MaxMessageBytes);
             while (!token.IsCancellationRequested && _pipe != null && _pipe.IsConnected)
             {
-                var line = await ReadBoundedLineAsync(_reader, token).ConfigureAwait(false);
+                var line = await readerState.ReadLineAsync(token).ConfigureAwait(false);
                 if (line == null)
                     break;
 
@@ -200,6 +201,27 @@ public sealed class BotIpcClient : IDisposable
                 case IpcCommandTypes.ReloadConfig:
                     ack = _handler.ReloadConfig();
                     break;
+                case IpcCommandTypes.GetLiveData:
+                    var liveData = _handler.GetLiveGameData();
+                    var liveResponse = IpcMessage.CreateResponse(
+                        request.Id,
+                        IpcCommandTypes.GetLiveData,
+                        new IpcLiveDataResponse
+                        {
+                            Success = liveData != null,
+                            Message = liveData?.DataSourceMessage ?? "No live data available.",
+                            Data = liveData,
+                        }
+                    );
+                    try
+                    {
+                        await WriteMessageAsync(liveResponse, token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Pipe may already have closed.
+                    }
+                    return;
                 case IpcCommandTypes.Shutdown:
                     ack = new IpcAckPayload
                     {
@@ -269,31 +291,9 @@ public sealed class BotIpcClient : IDisposable
         }
     }
 
-    private static async Task<string> ReadBoundedLineAsync(StreamReader reader, CancellationToken token)
-    {
-        var sb = new StringBuilder(256);
-        var buf = new char[1];
-        var maxChars = IpcProtocolConstants.MaxMessageBytes;
-
-        while (true)
-        {
-            var read = await reader.ReadAsync(buf.AsMemory(0, 1), token).ConfigureAwait(false);
-            if (read == 0)
-                return sb.Length > 0 ? sb.ToString() : null;
-
-            var ch = buf[0];
-            if (ch == '\n')
-                return sb.ToString();
-
-            if (ch == '\r')
-                continue;
-
-            if (sb.Length >= maxChars)
-                throw new InvalidDataException($"IPC line exceeded {maxChars} characters.");
-
-            sb.Append(ch);
-        }
-    }
+    // Replaced by shared BufferedLineReader (see IpcProtocol.cs).
+    private static Task<string> ReadBoundedLineAsync(StreamReader reader, CancellationToken token) =>
+        new BufferedLineReader(reader, IpcProtocolConstants.MaxMessageBytes).ReadLineAsync(token);
 
     public void Dispose()
     {

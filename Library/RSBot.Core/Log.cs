@@ -118,16 +118,22 @@ public class Log
 
         Warn(obj.Message);
 
-        var filePath = Path.Combine(Kernel.BasePath, "User", "Logs", "Exceptions", $"{DateTime.Now:dd-MM-yyyy}.txt");
+        var filePath = InstanceRuntimeContext.ResolveLogPath("Exceptions", $"{DateTime.Now:dd-MM-yyyy}.txt");
         var directory = Path.GetDirectoryName(filePath);
 
         lock (_fatalFileLock)
         {
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                Directory.CreateDirectory(directory);
+            ConfigFileLock.WithFileLock(
+                filePath,
+                () =>
+                {
+                    if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                        Directory.CreateDirectory(directory);
 
-            using var stream = File.AppendText(filePath);
-            stream.WriteLine(obj.ToString());
+                    using var stream = File.AppendText(filePath);
+                    stream.WriteLine(obj.ToString());
+                }
+            );
         }
     }
 }

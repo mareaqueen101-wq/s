@@ -80,6 +80,13 @@ public sealed class BotRuntimePollResult
     public DateTime? LastHeartbeatUtc { get; init; }
     public int ProcessId { get; init; }
     public long MemoryBytes { get; init; }
+    public double IpcLatencyMs { get; init; }
+    public ushort RegionId { get; init; }
+    public float PosX { get; init; }
+    public float PosY { get; init; }
+    public float PosZ { get; init; }
+    public bool IsDead { get; init; }
+    public bool IsTeleporting { get; init; }
     public string ActivityState { get; init; } = string.Empty;
     public string AreaName { get; init; } = string.Empty;
     public int Level { get; init; }
@@ -116,6 +123,13 @@ public sealed class BotRuntimeSnapshot
     public int RestartAttempts { get; init; }
     public int ProcessId { get; init; }
     public long MemoryBytes { get; init; }
+    public double IpcLatencyMs { get; init; }
+    public ushort RegionId { get; init; }
+    public float PosX { get; init; }
+    public float PosY { get; init; }
+    public float PosZ { get; init; }
+    public bool IsDead { get; init; }
+    public bool IsTeleporting { get; init; }
     public string ActivityState { get; init; } = string.Empty;
     public string AreaName { get; init; } = string.Empty;
     public int Level { get; init; }
@@ -148,6 +162,7 @@ public sealed class BotManagerSummary
     public int IpcConnectedCount { get; init; }
     public int MaxConcurrentInstances { get; init; }
     public long TotalMemoryBytes { get; init; }
+    public double AvgIpcLatencyMs { get; init; }
 }
 
 /// <summary>

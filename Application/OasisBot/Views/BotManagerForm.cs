@@ -29,8 +29,10 @@ public sealed class BotManagerForm : UIWindowBase
     private readonly System.Windows.Forms.Label _lblSummary = new();
     private readonly System.Windows.Forms.Label _lblStatusFeedback = new();
     private readonly System.Windows.Forms.Label _lblMaxLimit = new();
+    private readonly System.Windows.Forms.Label _lblRefreshRate = new();
     private readonly System.Windows.Forms.Label _lblLogTitle = new();
     private readonly System.Windows.Forms.NumericUpDown _numMaxInstances = new();
+    private readonly System.Windows.Forms.ComboBox _comboRefreshRate = new();
     private readonly System.Windows.Forms.Panel _headerPanel = new();
     private readonly System.Windows.Forms.Panel _globalBar = new();
     private readonly System.Windows.Forms.Panel _instanceBar = new();
@@ -51,11 +53,13 @@ public sealed class BotManagerForm : UIWindowBase
     private readonly System.Windows.Forms.Button _btnRestart = new();
     private readonly System.Windows.Forms.Button _btnEdit = new();
     private readonly System.Windows.Forms.Button _btnConfig = new();
+    private readonly System.Windows.Forms.Button _btnApplyConfigSelected = new();
     private readonly System.Windows.Forms.Button _btnRemove = new();
     private readonly System.Windows.Forms.Button _btnClearLogs = new();
 
     private bool _isBusy;
     private string _selectedId;
+    private string _lastLogRenderKey = string.Empty;
     private Font _monoFont;
 
     public BotManagerForm(BotManager manager = null)
@@ -118,6 +122,19 @@ public sealed class BotManagerForm : UIWindowBase
         _lblSummary.TextAlign = ContentAlignment.MiddleLeft;
         _lblSummary.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
 
+        _lblRefreshRate.Text = "Refresh:";
+        _lblRefreshRate.AutoSize = false;
+        _lblRefreshRate.Size = new Size(56, 24);
+        _lblRefreshRate.TextAlign = ContentAlignment.MiddleRight;
+        _lblRefreshRate.Dock = DockStyle.Right;
+
+        _comboRefreshRate.DropDownStyle = ComboBoxStyle.DropDownList;
+        _comboRefreshRate.Items.AddRange(new object[] { "500 ms", "1 s", "2 s", "5 s", "Paused" });
+        _comboRefreshRate.SelectedIndex = 1;
+        _comboRefreshRate.Width = 76;
+        _comboRefreshRate.Dock = DockStyle.Right;
+        _comboRefreshRate.SelectedIndexChanged += (_, _) => ApplyRefreshInterval();
+
         _lblMaxLimit.Text = "Max (0 = ∞):";
         _lblMaxLimit.AutoSize = false;
         _lblMaxLimit.Size = new Size(76, 24);
@@ -133,6 +150,8 @@ public sealed class BotManagerForm : UIWindowBase
         _btnApplyLimit.Dock = DockStyle.Right;
 
         _headerPanel.Controls.Add(_lblSummary);
+        _headerPanel.Controls.Add(_lblRefreshRate);
+        _headerPanel.Controls.Add(_comboRefreshRate);
         _headerPanel.Controls.Add(_lblMaxLimit);
         _headerPanel.Controls.Add(_numMaxInstances);
         _headerPanel.Controls.Add(_btnApplyLimit);
@@ -141,7 +160,7 @@ public sealed class BotManagerForm : UIWindowBase
         _globalBar.Height = 42;
         _globalBar.Padding = new Padding(10, 6, 10, 6);
         var globalFlow = CreateToolbarFlow();
-        ConfigureButton(_btnStartAll, "Start All", 84, async (_, _) => await RunGlobalStartAsync());
+        ConfigureButton(_btnStartAll, "Start Eligible", 102, async (_, _) => await RunGlobalStartAsync());
         ConfigureButton(_btnStopAll, "Stop All", 84, async (_, _) => await RunGlobalStopAsync());
         ConfigureButton(_btnRefresh, "Refresh", 76, (_, _) => SafeRefresh());
         ConfigureButton(_btnAdd, "Add Character", 108, (_, _) => AddCharacter());
@@ -160,12 +179,23 @@ public sealed class BotManagerForm : UIWindowBase
         _instanceBar.Height = 42;
         _instanceBar.Padding = new Padding(10, 6, 10, 6);
         var instanceFlow = CreateToolbarFlow();
-        ConfigureButton(_btnStart, "Start", 70, async (_, _) => await RunSelectedAsync(StartSelectedAsync));
-        ConfigureButton(_btnStop, "Stop", 70, async (_, _) => await RunSelectedAsync(StopSelectedAsync));
-        ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunSelectedAsync(TogglePauseSelectedAsync));
-        ConfigureButton(_btnRestart, "Restart", 76, async (_, _) => await RunSelectedAsync(RestartSelectedAsync));
+        ConfigureButton(
+            _btnStart,
+            "Start",
+            70,
+            async (_, _) => await RunBatchSelectedAsync("Start", _manager.StartManyAsync)
+        );
+        ConfigureButton(_btnStop, "Stop", 70, async (_, _) => await RunStopSelectedBatchAsync());
+        ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunTogglePauseSelectedBatchAsync());
+        ConfigureButton(_btnRestart, "Restart", 76, async (_, _) => await RunRestartSelectedBatchAsync());
         ConfigureButton(_btnEdit, "Edit Details", 94, (_, _) => EditSelectedCharacter());
         ConfigureButton(_btnConfig, "Configure", 86, (_, _) => ConfigureSelectedCharacter());
+        ConfigureButton(
+            _btnApplyConfigSelected,
+            "Copy Cfg -> Sel",
+            108,
+            async (_, _) => await ApplyConfigToSelectedAsync()
+        );
         ConfigureButton(_btnRemove, "Remove", 78, async (_, _) => await RemoveSelectedCharacterAsync());
 
         instanceFlow.Controls.Add(_btnStart);
@@ -174,6 +204,7 @@ public sealed class BotManagerForm : UIWindowBase
         instanceFlow.Controls.Add(_btnRestart);
         instanceFlow.Controls.Add(_btnEdit);
         instanceFlow.Controls.Add(_btnConfig);
+        instanceFlow.Controls.Add(_btnApplyConfigSelected);
         instanceFlow.Controls.Add(_btnRemove);
         _instanceBar.Controls.Add(instanceFlow);
 
@@ -185,7 +216,7 @@ public sealed class BotManagerForm : UIWindowBase
         _listCharacters.Dock = DockStyle.Fill;
         _listCharacters.View = View.Details;
         _listCharacters.FullRowSelect = true;
-        _listCharacters.MultiSelect = false;
+        _listCharacters.MultiSelect = true;
         _listCharacters.HideSelection = false;
         _listCharacters.BorderStyle = BorderStyle.None;
         _listCharacters.OwnerDraw = true;
@@ -195,20 +226,24 @@ public sealed class BotManagerForm : UIWindowBase
         _listCharacters.SelectedIndexChanged += (_, _) => OnSelectionChanged();
         _listCharacters.DoubleClick += (_, _) => ConfigureSelectedCharacter();
 
-        _listCharacters.Columns.Add("Character", 120);
-        _listCharacters.Columns.Add("Server", 90);
-        _listCharacters.Columns.Add("Profile", 86);
-        _listCharacters.Columns.Add("Mode", 82);
-        _listCharacters.Columns.Add("PID", 56);
-        _listCharacters.Columns.Add("Stage", 104);
-        _listCharacters.Columns.Add("IPC", 86);
-        _listCharacters.Columns.Add("Lvl", 42);
-        _listCharacters.Columns.Add("Activity", 112);
-        _listCharacters.Columns.Add("Area", 100);
-        _listCharacters.Columns.Add("HP / MP", 110);
-        _listCharacters.Columns.Add("Uptime", 70);
-        _listCharacters.Columns.Add("Rst", 38);
-        _listCharacters.Columns.Add("Last Error", 170);
+        _listCharacters.Columns.Add("Character", 112);
+        _listCharacters.Columns.Add("Server", 82);
+        _listCharacters.Columns.Add("Profile", 78);
+        _listCharacters.Columns.Add("Mode", 74);
+        _listCharacters.Columns.Add("PID", 52);
+        _listCharacters.Columns.Add("Stage", 96);
+        _listCharacters.Columns.Add("IPC", 78);
+        _listCharacters.Columns.Add("Lat", 48);
+        _listCharacters.Columns.Add("Conn", 68);
+        _listCharacters.Columns.Add("Lvl", 38);
+        _listCharacters.Columns.Add("Activity", 104);
+        _listCharacters.Columns.Add("Area", 90);
+        _listCharacters.Columns.Add("Location", 118);
+        _listCharacters.Columns.Add("HP / MP", 104);
+        _listCharacters.Columns.Add("RAM", 62);
+        _listCharacters.Columns.Add("Uptime", 64);
+        _listCharacters.Columns.Add("Rst", 34);
+        _listCharacters.Columns.Add("Last Error", 160);
 
         _split.Panel1.Controls.Add(_listCharacters);
 
@@ -362,20 +397,57 @@ public sealed class BotManagerForm : UIWindowBase
                 item.Selected = true;
         }
 
-        item.SubItems[0].Text = snap.CharacterName;
-        item.SubItems[1].Text = snap.ServerName;
-        item.SubItems[2].Text = snap.ProfileName;
-        item.SubItems[3].Text = snap.LaunchMode.ToString();
-        item.SubItems[4].Text = snap.ProcessId > 0 ? snap.ProcessId.ToString() : "-";
-        item.SubItems[5].Text = snap.Stage.ToString();
-        item.SubItems[6].Text = string.IsNullOrEmpty(snap.IpcStatus) ? "-" : snap.IpcStatus;
-        item.SubItems[7].Text = snap.Level > 0 ? snap.Level.ToString() : "-";
-        item.SubItems[8].Text = string.IsNullOrEmpty(snap.ActivityState) ? "-" : snap.ActivityState;
-        item.SubItems[9].Text = string.IsNullOrEmpty(snap.AreaName) ? "-" : snap.AreaName;
-        item.SubItems[10].Text = FormatVitals(snap);
-        item.SubItems[11].Text = snap.Uptime > TimeSpan.Zero ? snap.Uptime.ToString(@"hh\:mm\:ss") : "-";
-        item.SubItems[12].Text = snap.RestartAttempts > 0 ? snap.RestartAttempts.ToString() : "-";
-        item.SubItems[13].Text = snap.LastError;
+        SetSubItemIfChanged(item, 0, snap.CharacterName);
+        SetSubItemIfChanged(item, 1, snap.ServerName);
+        SetSubItemIfChanged(item, 2, snap.ProfileName);
+        SetSubItemIfChanged(item, 3, snap.LaunchMode.ToString());
+        SetSubItemIfChanged(item, 4, snap.ProcessId > 0 ? snap.ProcessId.ToString() : "-");
+        SetSubItemIfChanged(item, 5, snap.Stage.ToString());
+        SetSubItemIfChanged(item, 6, string.IsNullOrEmpty(snap.IpcStatus) ? "-" : snap.IpcStatus);
+        SetSubItemIfChanged(item, 7, snap.IpcConnected && snap.IpcLatencyMs > 0 ? $"{snap.IpcLatencyMs:F0}ms" : "-");
+        SetSubItemIfChanged(item, 8, FormatConnection(snap));
+        SetSubItemIfChanged(item, 9, snap.Level > 0 ? snap.Level.ToString() : "-");
+        SetSubItemIfChanged(item, 10, string.IsNullOrEmpty(snap.ActivityState) ? "-" : snap.ActivityState);
+        SetSubItemIfChanged(item, 11, string.IsNullOrEmpty(snap.AreaName) ? "-" : snap.AreaName);
+        SetSubItemIfChanged(item, 12, FormatLocation(snap));
+        SetSubItemIfChanged(item, 13, FormatVitals(snap));
+        SetSubItemIfChanged(item, 14, snap.MemoryBytes > 0 ? $"{snap.MemoryBytes / (1024d * 1024d):F1} MB" : "-");
+        SetSubItemIfChanged(item, 15, snap.Uptime > TimeSpan.Zero ? snap.Uptime.ToString(@"hh\:mm\:ss") : "-");
+        SetSubItemIfChanged(item, 16, snap.RestartAttempts > 0 ? snap.RestartAttempts.ToString() : "-");
+        SetSubItemIfChanged(item, 17, snap.LastError);
+    }
+
+    private static void SetSubItemIfChanged(ListViewItem item, int index, string value)
+    {
+        var next = value ?? string.Empty;
+        if (item.SubItems[index].Text != next)
+            item.SubItems[index].Text = next;
+    }
+
+    private static string FormatConnection(BotRuntimeSnapshot snap)
+    {
+        if (snap.CharacterLoggedIn)
+            return "Logged In";
+        if (snap.ClientConnected)
+            return "Connected";
+        if (snap.ProcessRunning)
+            return "No Game";
+
+        return "Offline";
+    }
+
+    private static string FormatLocation(BotRuntimeSnapshot snap)
+    {
+        if (snap.RegionId == 0 && Math.Abs(snap.PosX) < 0.01f && Math.Abs(snap.PosY) < 0.01f)
+            return snap.IsTeleporting ? "Teleporting" : "-";
+
+        var core = $"R{snap.RegionId} ({snap.PosX:F0},{snap.PosY:F0})";
+        if (snap.IsDead)
+            return core + " [DEAD]";
+        if (snap.IsTeleporting)
+            return core + " [TP]";
+
+        return core;
     }
 
     private static string FormatVitals(BotRuntimeSnapshot snap)
@@ -397,11 +469,54 @@ public sealed class BotManagerForm : UIWindowBase
         var summary = _manager.GetSummary();
         var memMb = summary.TotalMemoryBytes / (1024d * 1024d);
         var limitText = summary.MaxConcurrentInstances > 0 ? summary.MaxConcurrentInstances.ToString() : "∞";
+        var latText = summary.AvgIpcLatencyMs > 0 ? $"{summary.AvgIpcLatencyMs:F1} ms" : "-";
         _lblSummary.Text =
             $"Total: {summary.TotalCount}  |  Hunting: {summary.HuntingCount}  |  "
-            + $"Paused: {summary.PausedCount}  |  IPC: {summary.IpcConnectedCount}  |  "
+            + $"Paused: {summary.PausedCount}  |  IPC: {summary.IpcConnectedCount} ({latText})  |  "
             + $"Disc: {summary.DisconnectedCount}  |  Errors: {summary.ErrorCount}  |  "
             + $"Limit: {limitText}  |  Mem: {memMb:F1} MB";
+    }
+
+    private void ApplyRefreshInterval()
+    {
+        var label = _comboRefreshRate.SelectedItem as string;
+        switch (label)
+        {
+            case "500 ms":
+                _refreshTimer.Interval = 500;
+                _refreshTimer.Start();
+                break;
+            case "1 s":
+                _refreshTimer.Interval = 1000;
+                _refreshTimer.Start();
+                break;
+            case "2 s":
+                _refreshTimer.Interval = 2000;
+                _refreshTimer.Start();
+                break;
+            case "5 s":
+                _refreshTimer.Interval = 5000;
+                _refreshTimer.Start();
+                break;
+            case "Paused":
+                _refreshTimer.Stop();
+                break;
+        }
+    }
+
+    private string[] GetSelectedIds()
+    {
+        var ids = new List<string>();
+        foreach (ListViewItem item in _listCharacters.SelectedItems)
+        {
+            if (item.Tag is string id && !string.IsNullOrWhiteSpace(id))
+                ids.Add(id);
+        }
+
+        if (ids.Count == 0 && !string.IsNullOrEmpty(_selectedId))
+            ids.Add(_selectedId);
+
+        return ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private void OnSelectionChanged()
@@ -417,11 +532,21 @@ public sealed class BotManagerForm : UIWindowBase
 
     private void UpdateActionButtons()
     {
-        var snap = !string.IsNullOrEmpty(_selectedId) ? _manager?.GetSnapshot(_selectedId) : null;
-        var hasSelection = snap != null && !_isBusy;
-        var isRunning = snap?.Status == BotInstanceStatus.Running;
-        var isPaused = snap?.Status == BotInstanceStatus.Paused;
-        var isActive = isRunning || isPaused || snap?.Status == BotInstanceStatus.Starting;
+        var selectedIds = GetSelectedIds();
+        var selectedSnaps = selectedIds
+            .Select(id => _manager?.GetSnapshot(id))
+            .Where(s => s != null)
+            .ToArray();
+        var primarySnap = !string.IsNullOrEmpty(_selectedId) ? _manager?.GetSnapshot(_selectedId) : null;
+        var hasSelection = selectedSnaps.Length > 0 && !_isBusy;
+        var anyStopped = selectedSnaps.Any(s =>
+            s.Status is BotInstanceStatus.Stopped or BotInstanceStatus.Error or BotInstanceStatus.Disconnected
+        );
+        var anyActive = selectedSnaps.Any(s =>
+            s.Status is BotInstanceStatus.Running or BotInstanceStatus.Paused or BotInstanceStatus.Starting
+        );
+        var anyCanPause = selectedSnaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Running);
+        var anyCanResume = selectedSnaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Paused);
 
         _btnStartAll.Enabled = !_isBusy && _manager != null;
         _btnStopAll.Enabled = !_isBusy && _manager != null;
@@ -431,15 +556,16 @@ public sealed class BotManagerForm : UIWindowBase
         _btnImportLegacy.Enabled = !_isBusy && _manager != null;
         _btnApplyLimit.Enabled = !_isBusy && _manager != null;
 
-        _btnStart.Enabled = hasSelection && !isActive;
-        _btnStop.Enabled = hasSelection && isActive;
-        _btnPauseResume.Enabled = hasSelection && snap.SupportsPause && (isRunning || isPaused);
-        _btnPauseResume.Text = isPaused ? "Resume" : "Pause";
+        _btnStart.Enabled = hasSelection && anyStopped;
+        _btnStop.Enabled = hasSelection && anyActive;
+        _btnPauseResume.Enabled = hasSelection && (anyCanPause || anyCanResume);
+        _btnPauseResume.Text = anyCanResume && !anyCanPause ? "Resume" : "Pause";
         _btnRestart.Enabled = hasSelection;
-        _btnEdit.Enabled = hasSelection;
-        _btnConfig.Enabled = hasSelection;
+        _btnEdit.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length == 1;
+        _btnConfig.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length == 1;
+        _btnApplyConfigSelected.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length > 1;
         _btnRemove.Enabled = hasSelection;
-        _btnClearLogs.Enabled = hasSelection;
+        _btnClearLogs.Enabled = primarySnap != null && !_isBusy;
     }
 
     private void RefreshSelectedLogs()
@@ -447,7 +573,11 @@ public sealed class BotManagerForm : UIWindowBase
         if (string.IsNullOrEmpty(_selectedId) || _manager == null)
         {
             _lblLogTitle.Text = "Character Logs (select a character)";
-            _txtLogs.Text = string.Empty;
+            if (_lastLogRenderKey != "NONE")
+            {
+                _txtLogs.Text = string.Empty;
+                _lastLogRenderKey = "NONE";
+            }
             return;
         }
 
@@ -459,6 +589,12 @@ public sealed class BotManagerForm : UIWindowBase
 
         var filter = _comboLogFilter.SelectedItem as string ?? "All";
         var entries = _manager.GetLogs(_selectedId);
+        var lastTs = entries.Count > 0 ? entries[^1].TimestampUtc.Ticks : 0L;
+        var renderKey = $"{_selectedId}|{filter}|{entries.Count}|{lastTs}";
+        if (renderKey == _lastLogRenderKey)
+            return;
+
+        _lastLogRenderKey = renderKey;
         if (filter != "All")
             entries = entries.Where(e => MatchesLogFilter(e, filter)).ToArray();
 
@@ -482,6 +618,7 @@ public sealed class BotManagerForm : UIWindowBase
             return;
 
         _manager.ClearLogs(_selectedId);
+        _lastLogRenderKey = string.Empty;
         RefreshSelectedLogs();
     }
 
@@ -558,7 +695,11 @@ public sealed class BotManagerForm : UIWindowBase
         try
         {
             var config = _manager.GetConfiguration(_selectedId);
-            using var dialog = new CharacterConfigDialog(profile, config);
+            using var dialog = new CharacterConfigDialog(
+                profile,
+                config,
+                () => _manager.GetLiveGameDataAsync(profile.Id)
+            );
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return;
 
@@ -628,20 +769,65 @@ public sealed class BotManagerForm : UIWindowBase
         }
     }
 
-    private async Task RemoveSelectedCharacterAsync()
+    private async Task ApplyConfigToSelectedAsync()
     {
         if (_manager == null || string.IsNullOrEmpty(_selectedId))
             return;
 
-        var profile = _manager.GetProfile(_selectedId);
-        if (profile == null)
+        var selectedIds = GetSelectedIds();
+        var targets = selectedIds
+            .Where(id => !string.Equals(id, _selectedId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (targets.Length == 0)
             return;
+
+        var sourceProfile = _manager.GetProfile(_selectedId);
+        if (sourceProfile == null)
+            return;
+
+        var answer = MessageBox.Show(
+            this,
+            $"Copy configuration from '{sourceProfile.CharacterName}' to {targets.Length} selected character(s)?\n"
+                + "Yes: Copy settings, keep each character's Training Areas.\n"
+                + "No: Cancel.",
+            "Copy Configuration to Selected",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question
+        );
+        if (answer != DialogResult.Yes)
+            return;
+
+        await RunBusyAsync(async () =>
+        {
+            var sourceCfg = _manager.GetConfiguration(sourceProfile.Id);
+            var results = await _manager.ApplyConfigurationToManyAsync(
+                targets,
+                sourceCfg,
+                includeTrainingAreas: false
+            );
+            ShowBatchOutcome("Copy Configuration", results);
+        });
+    }
+
+    private async Task RemoveSelectedCharacterAsync()
+    {
+        if (_manager == null)
+            return;
+
+        var ids = GetSelectedIds();
+        if (ids.Length == 0)
+            return;
+
+        var names = ids.Select(id => _manager.GetProfile(id)?.CharacterName ?? id).ToArray();
+        var prompt =
+            ids.Length == 1
+                ? $"Remove '{names[0]}' from Bot Manager?"
+                : $"Remove {ids.Length} selected character(s) from Bot Manager?\n({string.Join(", ", names.Take(6))})";
 
         var confirm = MessageBox.Show(
             this,
-            $"Remove '{profile.CharacterName}' ({profile.ServerName}) from Bot Manager?\n"
-                + "Only this character's Bot Manager JSON file will be deleted. Legacy User/ files stay untouched.",
-            "Remove Character",
+            prompt + "\nOnly Bot Manager JSON files will be deleted. Legacy User/ files stay untouched.",
+            "Remove Character(s)",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning
         );
@@ -650,41 +836,125 @@ public sealed class BotManagerForm : UIWindowBase
 
         await RunBusyAsync(async () =>
         {
-            await _manager.RemoveCharacterAsync(profile.Id);
+            var removedCount = 0;
+            var failedCount = 0;
+            foreach (var id in ids)
+            {
+                try
+                {
+                    if (await _manager.RemoveCharacterAsync(id))
+                        removedCount++;
+                }
+                catch
+                {
+                    failedCount++;
+                }
+            }
+
             _selectedId = null;
-            SetFeedback($"Removed '{profile.CharacterName}'.");
+            _lastLogRenderKey = string.Empty;
+            SetFeedback($"Removed {removedCount} character(s) ({failedCount} failed).");
         });
     }
 
-    private Task<BotOperationResult> StartSelectedAsync(string id) => _manager.StartInstanceAsync(id);
-
-    private Task<BotOperationResult> StopSelectedAsync(string id) => _manager.StopInstanceAsync(id);
-
-    private Task<BotOperationResult> RestartSelectedAsync(string id) => _manager.RestartInstanceAsync(id);
-
-    private Task<BotOperationResult> TogglePauseSelectedAsync(string id)
+    private async Task RunStopSelectedBatchAsync()
     {
-        var snap = _manager.GetSnapshot(id);
-        if (snap?.Status == BotInstanceStatus.Paused)
-            return _manager.ResumeInstanceAsync(id);
-
-        return _manager.PauseInstanceAsync(id);
-    }
-
-    private async Task RunSelectedAsync(Func<string, Task<BotOperationResult>> action)
-    {
-        if (_manager == null || string.IsNullOrEmpty(_selectedId))
+        var ids = GetSelectedIds();
+        if (ids.Length == 0 || _manager == null)
             return;
 
-        var targetId = _selectedId;
+        if (ids.Length > 1)
+        {
+            var confirm = MessageBox.Show(
+                this,
+                $"Stop {ids.Length} selected character instance(s)?",
+                "Stop Selected",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            );
+            if (confirm != DialogResult.Yes)
+                return;
+        }
+
+        await RunBatchSelectedAsync("Stop", _manager.StopManyAsync);
+    }
+
+    private async Task RunRestartSelectedBatchAsync()
+    {
+        var ids = GetSelectedIds();
+        if (ids.Length == 0 || _manager == null)
+            return;
+
+        if (ids.Length > 1)
+        {
+            var confirm = MessageBox.Show(
+                this,
+                $"Restart {ids.Length} selected character instance(s)?",
+                "Restart Selected",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            );
+            if (confirm != DialogResult.Yes)
+                return;
+        }
+
+        await RunBatchSelectedAsync("Restart", _manager.RestartManyAsync);
+    }
+
+    private async Task RunTogglePauseSelectedBatchAsync()
+    {
+        var ids = GetSelectedIds();
+        if (ids.Length == 0 || _manager == null)
+            return;
+
+        var snaps = ids.Select(id => _manager.GetSnapshot(id)).Where(s => s != null).ToArray();
+        var shouldResume =
+            snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Paused)
+            && !snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Running);
+
+        if (shouldResume)
+            await RunBatchSelectedAsync("Resume", _manager.ResumeManyAsync);
+        else
+            await RunBatchSelectedAsync("Pause", _manager.PauseManyAsync);
+    }
+
+    private async Task RunBatchSelectedAsync(
+        string actionName,
+        Func<IEnumerable<string>, System.Threading.CancellationToken, Task<IReadOnlyList<BotOperationResult>>> batchOp
+    )
+    {
+        var ids = GetSelectedIds();
+        if (_manager == null || ids.Length == 0)
+            return;
+
         await RunBusyAsync(async () =>
         {
-            var result = await action(targetId);
-            if (!result.Success)
-                ShowError("Operation Failed", result.ErrorMessage);
-            else
-                SetFeedback($"{result.CharacterName}: {result.Status}.");
+            var results = await batchOp(ids, default);
+            ShowBatchOutcome(actionName, results);
         });
+    }
+
+    private void ShowBatchOutcome(string actionName, IReadOnlyList<BotOperationResult> results)
+    {
+        var ok = results.Count(r => r.Success);
+        var failed = results.Where(r => !r.Success).ToArray();
+        SetFeedback($"{actionName}: {ok} succeeded, {failed.Length} failed.");
+
+        if (failed.Length > 0)
+        {
+            var lines = failed
+                .Take(10)
+                .Select(f =>
+                    $"- {(string.IsNullOrEmpty(f.CharacterName) ? f.InstanceId : f.CharacterName)}: {f.ErrorMessage}"
+                );
+            MessageBox.Show(
+                this,
+                $"{ok} succeeded, {failed.Length} failed:\n" + string.Join(Environment.NewLine, lines),
+                $"{actionName} Results",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+        }
     }
 
     private async Task RunGlobalStartAsync()
@@ -694,10 +964,8 @@ public sealed class BotManagerForm : UIWindowBase
 
         await RunBusyAsync(async () =>
         {
-            var results = await _manager.StartAllAsync();
-            var ok = results.Count(r => r.Success);
-            var fail = results.Count - ok;
-            SetFeedback($"Start All finished: {ok} succeeded, {fail} failed.");
+            var results = await _manager.StartEligibleAsync(autoStartOnly: false);
+            ShowBatchOutcome("Start Eligible", results);
         });
     }
 
@@ -706,12 +974,24 @@ public sealed class BotManagerForm : UIWindowBase
         if (_manager == null)
             return;
 
+        var summary = _manager.GetSummary();
+        if (summary.ActiveCount > 0)
+        {
+            var confirm = MessageBox.Show(
+                this,
+                $"Stop all {summary.ActiveCount} active managed instance(s)?",
+                "Stop All Instances",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning
+            );
+            if (confirm != DialogResult.Yes)
+                return;
+        }
+
         await RunBusyAsync(async () =>
         {
             var results = await _manager.StopAllAsync();
-            var ok = results.Count(r => r.Success);
-            var fail = results.Count - ok;
-            SetFeedback($"Stop All finished: {ok} succeeded, {fail} failed.");
+            ShowBatchOutcome("Stop All", results);
         });
     }
 
@@ -819,7 +1099,10 @@ public sealed class BotManagerForm : UIWindowBase
         )
             return palette.Success;
 
-        if (string.Equals(ipcText, "Timeout", StringComparison.OrdinalIgnoreCase))
+        if (
+            string.Equals(ipcText, "Timeout", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ipcText, "Probing", StringComparison.OrdinalIgnoreCase)
+        )
             return palette.Warning;
 
         if (string.Equals(ipcText, "Error", StringComparison.OrdinalIgnoreCase))
@@ -851,9 +1134,12 @@ public sealed class BotManagerForm : UIWindowBase
         _lblStatusFeedback.ForeColor = palette.StatusBarForeground;
         _lblSummary.ForeColor = palette.TextPrimary;
         _lblMaxLimit.ForeColor = palette.TextSecondary;
+        _lblRefreshRate.ForeColor = palette.TextSecondary;
         _lblLogTitle.ForeColor = palette.TextPrimary;
         _numMaxInstances.BackColor = palette.Surface;
         _numMaxInstances.ForeColor = palette.TextPrimary;
+        _comboRefreshRate.BackColor = palette.Surface;
+        _comboRefreshRate.ForeColor = palette.TextPrimary;
         _comboLogFilter.BackColor = palette.Surface;
         _comboLogFilter.ForeColor = palette.TextPrimary;
         _split.BackColor = palette.Border;
@@ -877,6 +1163,7 @@ public sealed class BotManagerForm : UIWindowBase
         StyleNeutralButton(_btnApplyLimit, palette);
         StyleNeutralButton(_btnRestart, palette);
         StyleNeutralButton(_btnEdit, palette);
+        StyleNeutralButton(_btnApplyConfigSelected, palette);
         StyleNeutralButton(_btnClearLogs, palette);
 
         Invalidate(true);

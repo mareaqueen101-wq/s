@@ -1,36 +1,21 @@
 using System;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using RSBot.Core.Components;
 
 namespace RSBot.Core;
 
 public class Config<T>
     where T : class, new()
 {
-    private const int CrossProcessLockTimeoutMs = 5000;
-    private const int IoRetryCount = 3;
-    private const int IoRetryDelayMs = 50;
-
     private readonly object _syncRoot = new();
-
-    /// <summary>
-    ///     Gets the path.
-    /// </summary>
     private readonly string _path;
-
-    private readonly string _mutexName;
 
     public string FilePath => _path;
 
     public T Data { get; set; } = new();
 
-    /// <summary>
-    ///     The JSON settings for serialization and deserialization
-    /// </summary>
     private static readonly JsonSerializerSettings _jsonSettings = new()
     {
         Formatting = Formatting.Indented,
@@ -42,7 +27,6 @@ public class Config<T>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(file);
         _path = Path.GetFullPath(file);
-        _mutexName = BuildMutexName(_path);
         EnsureDirectoryExists();
     }
 
@@ -53,7 +37,7 @@ public class Config<T>
     {
         lock (_syncRoot)
         {
-            WithCrossProcessLock(LoadInternal);
+            ConfigFileLock.WithFileLock(_path, LoadInternal);
         }
     }
 
@@ -64,7 +48,7 @@ public class Config<T>
     {
         lock (_syncRoot)
         {
-            WithCrossProcessLock(SaveInternal);
+            ConfigFileLock.WithFileLock(_path, SaveInternal);
         }
     }
 
@@ -78,12 +62,15 @@ public class Config<T>
 
         lock (_syncRoot)
         {
-            WithCrossProcessLock(() =>
-            {
-                LoadInternal();
-                mutate(Data);
-                SaveInternal();
-            });
+            ConfigFileLock.WithFileLock(
+                _path,
+                () =>
+                {
+                    LoadInternal();
+                    mutate(Data);
+                    SaveInternal();
+                }
+            );
         }
     }
 
@@ -99,7 +86,7 @@ public class Config<T>
 
         try
         {
-            var json = ReadTextWithRetry(_path);
+            var json = ConfigFileLock.ReadAllTextWithRetry(_path);
             if (string.IsNullOrWhiteSpace(json))
             {
                 Data = new T();
@@ -132,7 +119,7 @@ public class Config<T>
                 stream.Flush(flushToDisk: true);
             }
 
-            MoveWithRetry(tempPath, _path);
+            ConfigFileLock.MoveWithRetry(tempPath, _path);
             tempPath = null;
         }
         catch (Exception ex)
@@ -147,91 +134,9 @@ public class Config<T>
                 {
                     File.Delete(tempPath);
                 }
-                catch
-                {
-                    // Best-effort cleanup of temporary config file.
-                }
+                catch { }
             }
         }
-    }
-
-    private void WithCrossProcessLock(Action action)
-    {
-        Mutex mutex = null;
-        var acquired = false;
-        try
-        {
-            try
-            {
-                mutex = new Mutex(initiallyOwned: false, _mutexName);
-                acquired = mutex.WaitOne(CrossProcessLockTimeoutMs);
-            }
-            catch (AbandonedMutexException)
-            {
-                acquired = true;
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[Config] Cross-process mutex unavailable for '{_path}': {ex.Message}");
-            }
-
-            if (mutex != null && !acquired)
-                Log.Debug($"[Config] Timed out waiting for config lock on '{_path}'; proceeding safely.");
-
-            action();
-        }
-        finally
-        {
-            if (acquired && mutex != null)
-            {
-                try
-                {
-                    mutex.ReleaseMutex();
-                }
-                catch (ApplicationException) { }
-            }
-
-            mutex?.Dispose();
-        }
-    }
-
-    private static string ReadTextWithRetry(string path)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                return File.ReadAllText(path);
-            }
-            catch (IOException) when (attempt < IoRetryCount)
-            {
-                Thread.Sleep(IoRetryDelayMs * attempt);
-            }
-        }
-    }
-
-    private static void MoveWithRetry(string sourcePath, string destinationPath)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(sourcePath, destinationPath, overwrite: true);
-                return;
-            }
-            catch (IOException) when (attempt < IoRetryCount)
-            {
-                Thread.Sleep(IoRetryDelayMs * attempt);
-            }
-        }
-    }
-
-    private static string BuildMutexName(string fullPath)
-    {
-        var normalized = fullPath.ToUpperInvariant();
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
-        var hex = Convert.ToHexString(hash)[..16];
-        return $@"Local\OasisBot_Cfg_{hex}";
     }
 
     private void BackupCorruptFile()

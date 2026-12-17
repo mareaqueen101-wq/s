@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.Objects;
 
 namespace RSBot.Core.MultiChar.Ipc;
 
@@ -94,9 +97,136 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
             MaxMana = player?.MaximumMana ?? 0,
             ProcessId = Environment.ProcessId,
             MemoryBytes = memoryBytes,
+            RegionId = player != null ? player.Position.Region.Id : (ushort)0,
+            PosX = player != null ? player.Position.X : 0f,
+            PosY = player != null ? player.Position.Y : 0f,
+            PosZ = player != null ? player.Position.ZOffset : 0f,
+            IsDead = player != null && player.State.LifeState == LifeState.Dead,
+            IsTeleporting = player?.Teleportation?.IsTeleporting == true,
             LastError = _lastError,
             TimestampUtc = DateTime.UtcNow,
         };
+    }
+
+    public IpcLiveGameDataPayload GetLiveGameData() => CaptureLiveGameData();
+
+    /// <summary>
+    /// Captures real learned skills, active position, party members, and inventory items from the
+    /// live OasisBot session. Returns an honest offline payload when no game session is active.
+    /// </summary>
+    public static IpcLiveGameDataPayload CaptureLiveGameData()
+    {
+        var proxy = Kernel.Proxy;
+        var player = Game.Player;
+        var clientConnected =
+            proxy != null && (Game.Clientless ? proxy.IsConnectedToAgentserver : proxy.ClientConnected);
+        var hasLiveSession = Game.Ready && player != null && !string.IsNullOrWhiteSpace(player.Name);
+
+        var payload = new IpcLiveGameDataPayload
+        {
+            HasLiveSession = hasLiveSession,
+            ClientConnected = clientConnected,
+            CharacterName = player?.Name ?? ProfileManager.SelectedCharacter ?? string.Empty,
+            ServerName = Game.JoinedServer ?? string.Empty,
+            CurrentAreaName = Kernel.Bot?.Botbase?.Area.Name ?? string.Empty,
+            CapturedAtUtc = DateTime.UtcNow,
+        };
+
+        if (!hasLiveSession)
+        {
+            payload.DataSourceMessage = clientConnected
+                ? "Game client connected, waiting for character login to populate live game data."
+                : "No active game session. Log in to populate live skills, party members, inventory, and coordinates.";
+            return payload;
+        }
+
+        payload.RegionId = player.Position.Region.Id;
+        payload.PosX = player.Position.X;
+        payload.PosY = player.Position.Y;
+        payload.PosZ = player.Position.ZOffset;
+        payload.IsDead = player.State.LifeState == LifeState.Dead;
+        payload.IsTeleporting = player.Teleportation?.IsTeleporting == true;
+
+        try
+        {
+            var skills = player.Skills?.KnownSkills;
+            if (skills != null)
+            {
+                foreach (var skill in skills)
+                {
+                    if (skill == null)
+                        continue;
+
+                    var rec = skill.Record;
+                    payload.KnownSkills.Add(
+                        new IpcSkillInfo
+                        {
+                            Id = skill.Id,
+                            Name = rec?.GetRealName() ?? $"Skill #{skill.Id}",
+                            CodeName = rec?.Basic_Code ?? string.Empty,
+                            Level = (byte)(rec?.Basic_Level ?? 0),
+                            MasteryId = (uint)(rec?.ReqCommon_Mastery1 ?? 0),
+                            IsPassive = rec != null && rec.Basic_Activity == 0,
+                            TargetsEnemy = rec != null && (rec.TargetGroup_Enemy_M || rec.TargetGroup_Enemy_P),
+                            TargetsSelf = rec != null && rec.TargetGroup_Self,
+                            TargetsParty = rec != null && (rec.TargetGroup_Party || rec.TargetGroup_Ally),
+                        }
+                    );
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[IPC] Unable to snapshot known skills: {ex.Message}");
+        }
+
+        try
+        {
+            var members = Game.Party?.Members;
+            if (members != null)
+            {
+                foreach (var member in members.Where(m => m != null && !string.IsNullOrWhiteSpace(m.Name)))
+                    payload.PartyMembers.Add(member.Name);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[IPC] Unable to snapshot party members: {ex.Message}");
+        }
+
+        try
+        {
+            var items = player.Inventory?.GetNormalPartItems();
+            if (items != null)
+            {
+                foreach (var item in items.Take(128))
+                {
+                    if (item == null)
+                        continue;
+
+                    var rec = item.Record;
+                    payload.InventoryItems.Add(
+                        new IpcItemInfo
+                        {
+                            ItemId = item.ItemId,
+                            CodeName = rec?.CodeName ?? string.Empty,
+                            Name = rec?.GetRealName() ?? $"Item #{item.ItemId}",
+                            Slot = item.Slot,
+                            Amount = item.Amount,
+                        }
+                    );
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[IPC] Unable to snapshot inventory items: {ex.Message}");
+        }
+
+        payload.DataSourceMessage =
+            $"Live data captured for '{payload.CharacterName}' ({payload.KnownSkills.Count} skills, "
+            + $"{payload.PartyMembers.Count} party members, {payload.InventoryItems.Count} inventory items).";
+        return payload;
     }
 
     public IpcAckPayload StartBot()

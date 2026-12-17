@@ -56,10 +56,7 @@ public partial class Main : DoubleBufferedControl
         var safeProfile = RSBot.Core.Components.ProfileManager.SanitizeFileSegment(
             RSBot.Core.Components.ProfileManager.SelectedProfile
         );
-        var logFile = Path.Combine(
-            Kernel.BasePath,
-            "User",
-            "Logs",
+        var logFile = RSBot.Core.Components.InstanceRuntimeContext.ResolveLogPath(
             Game.Player == null
                 ? "Environment"
                 : $"{safeProfile}-{RSBot.Core.Components.ProfileManager.SanitizeFileSegment(Game.Player.Name)}",

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using RSBot.Core;
+using RSBot.Core.Components;
 using RSBot.Core.Objects;
 
 namespace RSBot.Training.Bot;
@@ -147,11 +148,17 @@ internal static class NavigationManager
             if (directory != null && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
 
-            // Use temporary file for safer replace
-            tempPath = LinkagePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(tempPath, json);
-            File.Move(tempPath, LinkagePath, true);
-            tempPath = null;
+            ConfigFileLock.WithFileLock(
+                LinkagePath,
+                () =>
+                {
+                    // Use temporary file for safer replace
+                    tempPath = LinkagePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.WriteAllText(tempPath, json);
+                    ConfigFileLock.MoveWithRetry(tempPath, LinkagePath);
+                    tempPath = null;
+                }
+            );
 
             Log.Notify("Successfully updated local navigation linkage data.");
 

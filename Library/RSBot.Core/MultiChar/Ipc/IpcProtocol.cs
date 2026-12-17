@@ -38,6 +38,7 @@ public static class IpcCommandTypes
     public const string PauseBot = "pause_bot";
     public const string ResumeBot = "resume_bot";
     public const string ReloadConfig = "reload_config";
+    public const string GetLiveData = "get_live_data";
     public const string Shutdown = "shutdown";
     public const string StatusUpdate = "status_update";
     public const string LogEntry = "log_entry";
@@ -239,6 +240,55 @@ public sealed class IpcAckPayload
     public IpcTelemetryPayload Telemetry { get; set; }
 }
 
+public sealed class IpcSkillInfo
+{
+    public uint Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string CodeName { get; set; } = string.Empty;
+    public byte Level { get; set; }
+    public uint MasteryId { get; set; }
+    public bool IsPassive { get; set; }
+    public bool TargetsEnemy { get; set; }
+    public bool TargetsSelf { get; set; }
+    public bool TargetsParty { get; set; }
+}
+
+public sealed class IpcItemInfo
+{
+    public uint ItemId { get; set; }
+    public string CodeName { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public byte Slot { get; set; }
+    public ushort Amount { get; set; }
+}
+
+public sealed class IpcLiveGameDataPayload
+{
+    public bool HasLiveSession { get; set; }
+    public bool ClientConnected { get; set; }
+    public string DataSourceMessage { get; set; } = string.Empty;
+    public string CharacterName { get; set; } = string.Empty;
+    public string ServerName { get; set; } = string.Empty;
+    public ushort RegionId { get; set; }
+    public float PosX { get; set; }
+    public float PosY { get; set; }
+    public float PosZ { get; set; }
+    public string CurrentAreaName { get; set; } = string.Empty;
+    public bool IsDead { get; set; }
+    public bool IsTeleporting { get; set; }
+    public System.Collections.Generic.List<IpcSkillInfo> KnownSkills { get; set; } = new();
+    public System.Collections.Generic.List<string> PartyMembers { get; set; } = new();
+    public System.Collections.Generic.List<IpcItemInfo> InventoryItems { get; set; } = new();
+    public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class IpcLiveDataResponse
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public IpcLiveGameDataPayload Data { get; set; }
+}
+
 public sealed class IpcLogPayload
 {
     public LogLevel Level { get; set; }
@@ -268,6 +318,12 @@ public sealed class IpcTelemetryPayload
     public int MaxMana { get; set; }
     public int ProcessId { get; set; }
     public long MemoryBytes { get; set; }
+    public ushort RegionId { get; set; }
+    public float PosX { get; set; }
+    public float PosY { get; set; }
+    public float PosZ { get; set; }
+    public bool IsDead { get; set; }
+    public bool IsTeleporting { get; set; }
     public string LastError { get; set; } = string.Empty;
     public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
 
@@ -379,5 +435,54 @@ public static class IpcPipeName
         }
 
         return sb.Length == 0 ? "inst" : sb.ToString();
+    }
+}
+
+/// <summary>
+/// Chunked async line reader enforcing a strict character bound without per-byte async overhead.
+/// </summary>
+internal sealed class BufferedLineReader
+{
+    private readonly StreamReader _reader;
+    private readonly int _maxChars;
+    private readonly char[] _buffer = new char[1024];
+    private int _offset;
+    private int _count;
+
+    public BufferedLineReader(StreamReader reader, int maxChars)
+    {
+        _reader = reader;
+        _maxChars = maxChars;
+    }
+
+    public async System.Threading.Tasks.Task<string> ReadLineAsync(System.Threading.CancellationToken token)
+    {
+        var sb = new StringBuilder(256);
+
+        while (true)
+        {
+            if (_offset >= _count)
+            {
+                _offset = 0;
+                _count = await _reader.ReadAsync(_buffer.AsMemory(0, _buffer.Length), token).ConfigureAwait(false);
+                if (_count == 0)
+                    return sb.Length > 0 ? sb.ToString() : null;
+            }
+
+            while (_offset < _count)
+            {
+                var ch = _buffer[_offset++];
+                if (ch == '\n')
+                    return sb.ToString();
+
+                if (ch == '\r')
+                    continue;
+
+                if (sb.Length >= _maxChars)
+                    throw new InvalidDataException($"IPC line exceeded {_maxChars} characters.");
+
+                sb.Append(ch);
+            }
+        }
     }
 }

@@ -70,6 +70,21 @@ public static class GlobalConfig
         EventManager.FireEvent("OnSaveGlobalConfig");
     }
 
+    public static void Update(System.Action<GlobalConfigProfile> mutate)
+    {
+        System.ArgumentNullException.ThrowIfNull(mutate);
+        Config<GlobalConfigProfile> target;
+        lock (_loadLock)
+        {
+            _config ??= LoadGlobalConfig();
+            target = _config;
+        }
+
+        target.Update(mutate);
+        Log.Notify("[Global] settings have been saved!");
+        EventManager.FireEvent("OnSaveGlobalConfig");
+    }
+
     public static string GetSilkroadDirectoryFromProfile(string profileName)
     {
         if (!ProfileManager.IsValidProfileName(profileName))

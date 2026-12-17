@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
@@ -19,7 +21,7 @@ namespace RSBot.Views.Dialog;
 /// Tabbed editor bound directly to a character's isolated <see cref="CharacterConfiguration" />
 /// reusing OasisBot's existing PlayerConfigProfile models.
 /// </summary>
-public sealed class CharacterConfigDialog : UIWindowBase
+public sealed partial class CharacterConfigDialog : UIWindowBase
 {
     private readonly CharacterProfile _profile;
     private readonly CharacterConfiguration _config;
@@ -254,7 +256,11 @@ public sealed class CharacterConfigDialog : UIWindowBase
 
     public CharacterConfiguration ResultConfiguration => _config.DeepClone();
 
-    public CharacterConfigDialog(CharacterProfile profile, CharacterConfiguration configuration)
+    public CharacterConfigDialog(
+        CharacterProfile profile,
+        CharacterConfiguration configuration,
+        Func<Task<IpcLiveGameDataPayload>> liveDataProvider = null
+    )
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -262,12 +268,13 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _profile = profile.Clone();
         _config = configuration.DeepClone();
         _config.Settings ??= new();
+        _liveDataProvider = liveDataProvider;
 
         DwmMargin = 0;
         Text = $"Configure - {_profile.CharacterName} ({_profile.ServerName})";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(840, 610);
-        MinimumSize = new Size(760, 560);
+        ClientSize = new Size(960, 660);
+        MinimumSize = new Size(860, 600);
 
         BuildLayout();
         LoadFromConfig();
@@ -302,23 +309,28 @@ public sealed class CharacterConfigDialog : UIWindowBase
             $"Isolated Profile: {_profile.CharacterName}  |  Server: {_profile.ServerName}  |  "
             + $"OasisBot Profile: {_profile.ProfileName}  |  ID: {_profile.Id}";
         _lblHeader.Font = UiDesignTokens.GetFont(UiFontRole.Secondary);
-        _lblHeader.Bounds = new Rectangle(16, 12, ClientSize.Width - 32, 22);
+        _lblHeader.Bounds = new Rectangle(16, 10, ClientSize.Width - 32, 20);
         _lblHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(_lblHeader);
 
-        _tabs.Bounds = new Rectangle(16, 40, ClientSize.Width - 32, ClientSize.Height - 98);
+        BuildLiveDataBar();
+
+        _tabs.Bounds = new Rectangle(16, 68, ClientSize.Width - 32, ClientSize.Height - 126);
         _tabs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
         _tabs.SizeMode = TabSizeMode.Fixed;
-        _tabs.ItemSize = new Size(98, 28);
+        _tabs.ItemSize = new Size(80, 28);
         _tabs.DrawItem += OnDrawTabItem;
 
         _tabs.TabPages.Add(BuildTrainingTab());
         _tabs.TabPages.Add(BuildSkillsTab());
+        _tabs.TabPages.Add(BuildSkillMatrixTab());
         _tabs.TabPages.Add(BuildProtectionTab());
         _tabs.TabPages.Add(BuildPickupTab());
         _tabs.TabPages.Add(BuildTownPartyTab());
+        _tabs.TabPages.Add(BuildTownBuffsTab());
         _tabs.TabPages.Add(BuildLureTradeTab());
+        _tabs.TabPages.Add(BuildRoutesLureTab());
         _tabs.TabPages.Add(BuildInventoryMiscTab());
         _tabs.TabPages.Add(BuildAlarmsStatsTab());
         Controls.Add(_tabs);
@@ -919,6 +931,8 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _chkStatExp.Checked = stats.EXPGained;
         _chkStatDeaths.Checked = stats.Deaths;
         _chkStatTime.Checked = stats.BottingTime;
+
+        LoadAdvancedConfig(s);
     }
 
     private void OnSaveClick(object sender, EventArgs e)
@@ -1213,6 +1227,9 @@ public sealed class CharacterConfigDialog : UIWindowBase
         stats.Deaths = _chkStatDeaths.Checked;
         stats.BottingTime = _chkStatTime.Checked;
 
+        if (!SaveAdvancedConfig(s))
+            return;
+
         DialogResult = DialogResult.OK;
         Close();
     }
@@ -1260,6 +1277,7 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _btnCancel.BackColor = palette.Surface;
         _btnCancel.ForeColor = palette.TextPrimary;
         _btnCancel.FlatAppearance.BorderColor = palette.Border;
+        ApplyAdvancedTheme(palette);
 
         _tabs.Invalidate();
         Invalidate(true);

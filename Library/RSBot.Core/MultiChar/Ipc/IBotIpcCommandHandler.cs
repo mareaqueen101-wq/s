@@ -11,5 +11,7 @@ public interface IBotIpcCommandHandler
     IpcAckPayload PauseBot();
     IpcAckPayload ResumeBot();
     IpcAckPayload ReloadConfig();
+    IpcLiveGameDataPayload GetLiveGameData() =>
+        new() { HasLiveSession = false, DataSourceMessage = "Live game data handler is not available." };
     void RequestShutdown();
 }

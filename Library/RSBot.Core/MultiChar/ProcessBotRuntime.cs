@@ -31,6 +31,8 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
     private string _lastExitError = string.Empty;
     private string _characterName = string.Empty;
     private string _instanceId = string.Empty;
+    private int _heartbeatProbeInFlight;
+    private int _failedHeartbeatProbes;
     private bool _stopRequested;
     private bool _disposed;
 
@@ -138,6 +140,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             _lastExitError = string.Empty;
             _characterName = profile.CharacterName;
             _instanceId = profile.Id;
+            Interlocked.Exchange(ref _failedHeartbeatProbes, 0);
 
             lock (_telemetryLock)
             {
@@ -387,6 +390,38 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         }
     }
 
+    public async Task<IpcLiveGameDataPayload> GetLiveGameDataAsync(CancellationToken token)
+    {
+        BotIpcServer server;
+        lock (_sync)
+            server = _ipcServer;
+
+        if (server == null || !server.IsConnected)
+        {
+            return new IpcLiveGameDataPayload
+            {
+                HasLiveSession = false,
+                DataSourceMessage = "Child process IPC channel is not connected. Start the instance first.",
+            };
+        }
+
+        try
+        {
+            return await server.RequestLiveGameDataAsync(_ipcCommandTimeoutMs, token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_telemetryLock)
+                _lastIpcError = ex.Message;
+
+            return new IpcLiveGameDataPayload
+            {
+                HasLiveSession = false,
+                DataSourceMessage = $"Failed to query live game data over IPC: {ex.Message}",
+            };
+        }
+    }
+
     public BotRuntimePollResult PollStatus()
     {
         Process process;
@@ -462,13 +497,24 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             ? (DateTime.UtcNow - lastHeartbeat.Value).TotalMilliseconds
             : double.MaxValue;
         var staleHeartbeat = lastHeartbeat.HasValue && heartbeatAgeMs > IpcProtocolConstants.HeartbeatTimeoutMs;
-        var ipcTimedOut = ipcConnected && (server.ConsecutiveTimeouts > 0 || staleHeartbeat);
+        if (ipcConnected && staleHeartbeat && !_stopRequested)
+            TriggerHeartbeatRecoveryProbe(server);
+
+        var ipcTimedOut =
+            ipcConnected
+            && (
+                server.ConsecutiveTimeouts >= 2
+                || (staleHeartbeat && Volatile.Read(ref _failedHeartbeatProbes) >= 2)
+            );
+        var latencyMs = server?.LastLatencyMs ?? 0;
 
         string ipcStatus;
         if (!ipcConnected)
             ipcStatus = "Disconnected";
         else if (ipcTimedOut)
             ipcStatus = "Timeout";
+        else if (staleHeartbeat)
+            ipcStatus = "Probing";
         else
             ipcStatus = "Connected";
 
@@ -495,6 +541,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 LastHeartbeatUtc = lastHeartbeat,
                 ProcessId = processId,
                 MemoryBytes = memoryBytes,
+                IpcLatencyMs = latencyMs,
                 ActivityState = ipcTimedOut ? "IPC timeout" : "Awaiting telemetry",
                 ErrorMessage = ipcTimedOut ? "IPC heartbeat timed out." : lastIpcError,
             };
@@ -538,6 +585,13 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             LastHeartbeatUtc = lastHeartbeat,
             ProcessId = processId,
             MemoryBytes = memoryBytes > 0 ? memoryBytes : telemetry.MemoryBytes,
+            IpcLatencyMs = latencyMs,
+            RegionId = telemetry.RegionId,
+            PosX = telemetry.PosX,
+            PosY = telemetry.PosY,
+            PosZ = telemetry.PosZ,
+            IsDead = telemetry.IsDead,
+            IsTeleporting = telemetry.IsTeleporting,
             ActivityState = ipcTimedOut ? "IPC timeout" : telemetry.ActivityState,
             AreaName = telemetry.AreaName,
             Level = telemetry.Level,
@@ -578,12 +632,45 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         if (telemetry == null)
             return;
 
+        Interlocked.Exchange(ref _failedHeartbeatProbes, 0);
         lock (_telemetryLock)
         {
             _lastTelemetry = telemetry;
             _lastIpcHeartbeatUtc = DateTime.UtcNow;
             _lastIpcError = telemetry.LastError ?? string.Empty;
         }
+    }
+
+    private void TriggerHeartbeatRecoveryProbe(BotIpcServer server)
+    {
+        if (Interlocked.CompareExchange(ref _heartbeatProbeInFlight, 1, 0) != 0)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var ack = await server
+                    .SendAckCommandAsync(IpcCommandTypes.Ping, Math.Min(_ipcCommandTimeoutMs, 2000))
+                    .ConfigureAwait(false);
+                Interlocked.Exchange(ref _failedHeartbeatProbes, 0);
+                if (ack?.Telemetry != null)
+                    ApplyTelemetry(ack.Telemetry);
+                else
+                {
+                    lock (_telemetryLock)
+                        _lastIpcHeartbeatUtc = DateTime.UtcNow;
+                }
+            }
+            catch
+            {
+                Interlocked.Increment(ref _failedHeartbeatProbes);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _heartbeatProbeInFlight, 0);
+            }
+        });
     }
 
     private async Task<IpcAckPayload> SendIpcCommandOrThrowAsync(string commandType, CancellationToken token)

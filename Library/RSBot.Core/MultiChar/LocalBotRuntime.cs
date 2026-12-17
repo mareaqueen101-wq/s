@@ -123,6 +123,9 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
         return Task.FromResult(BotOperationResult.Ok(string.Empty, charName, status));
     }
 
+    public Task<IpcLiveGameDataPayload> GetLiveGameDataAsync(CancellationToken token) =>
+        Task.FromResult(LocalBotIpcHost.CaptureLiveGameData());
+
     public BotRuntimePollResult PollStatus()
     {
         var bot = Kernel.Bot;
@@ -177,6 +180,12 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
             LastHeartbeatUtc = DateTime.UtcNow,
             ProcessId = processId,
             MemoryBytes = memoryBytes,
+            RegionId = player != null ? player.Position.Region.Id : (ushort)0,
+            PosX = player != null ? player.Position.X : 0f,
+            PosY = player != null ? player.Position.Y : 0f,
+            PosZ = player != null ? player.Position.ZOffset : 0f,
+            IsDead = player != null && player.State.LifeState == RSBot.Core.Objects.LifeState.Dead,
+            IsTeleporting = player?.Teleportation?.IsTeleporting == true,
             ActivityState = bot?.ActivityState ?? string.Empty,
             AreaName = bot?.Botbase?.Area.Name ?? string.Empty,
             Level = player?.Level ?? 0,

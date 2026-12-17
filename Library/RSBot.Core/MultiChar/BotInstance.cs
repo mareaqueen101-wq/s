@@ -37,6 +37,13 @@ public sealed class BotInstance : IDisposable
     private string _lastError = string.Empty;
     private int _processId;
     private long _memoryBytes;
+    private double _ipcLatencyMs;
+    private ushort _regionId;
+    private float _posX;
+    private float _posY;
+    private float _posZ;
+    private bool _isDead;
+    private bool _isTeleporting;
     private string _activityState = string.Empty;
     private string _areaName = string.Empty;
     private int _level;
@@ -417,6 +424,13 @@ public sealed class BotInstance : IDisposable
                 RestartAttempts = _restartAttempts,
                 ProcessId = _processId,
                 MemoryBytes = _memoryBytes,
+                IpcLatencyMs = _ipcLatencyMs,
+                RegionId = _regionId,
+                PosX = _posX,
+                PosY = _posY,
+                PosZ = _posZ,
+                IsDead = _isDead,
+                IsTeleporting = _isTeleporting,
                 ActivityState = _activityState,
                 AreaName = _areaName,
                 Level = _level,
@@ -438,6 +452,13 @@ public sealed class BotInstance : IDisposable
     public IReadOnlyList<CharacterLogEntry> GetLogs() => _logs.GetEntries();
 
     public void ClearLogs() => _logs.Clear();
+
+    public Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(CancellationToken token) =>
+        _disposed
+            ? Task.FromResult(
+                new Ipc.IpcLiveGameDataPayload { HasLiveSession = false, DataSourceMessage = "Instance is disposed." }
+            )
+            : _runtime.GetLiveGameDataAsync(token);
 
     public void AppendLog(LogLevel level, string message)
     {
@@ -493,6 +514,13 @@ public sealed class BotInstance : IDisposable
                 _lastHeartbeatUtc = poll.LastHeartbeatUtc;
                 _processId = poll.ProcessId;
                 _memoryBytes = poll.MemoryBytes;
+                _ipcLatencyMs = poll.IpcLatencyMs;
+                _regionId = poll.RegionId;
+                _posX = poll.PosX;
+                _posY = poll.PosY;
+                _posZ = poll.PosZ;
+                _isDead = poll.IsDead;
+                _isTeleporting = poll.IsTeleporting;
                 _activityState = poll.ActivityState ?? string.Empty;
                 _areaName = poll.AreaName ?? string.Empty;
                 _level = poll.Level;

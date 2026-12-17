@@ -242,9 +242,18 @@ internal static class Program
         {
             var profile = options.Profile;
             if (ProfileManager.ProfileExists(profile))
-                ProfileManager.SetSelectedProfile(profile);
+            {
+                if (InstanceRuntimeContext.IsIsolated)
+                    ProfileManager.OverrideSelectedProfile(profile);
+                else
+                    ProfileManager.SetSelectedProfile(profile);
+            }
             else
+            {
                 ProfileManager.Add(profile);
+                if (InstanceRuntimeContext.IsIsolated)
+                    ProfileManager.OverrideSelectedProfile(profile);
+            }
 
             ProfileManager.IsProfileLoadedByArgs = true;
             Log.Debug($"Selected profile by args: {profile}");

@@ -19,6 +19,8 @@ public class ProfileManager
     /// </summary>
     private static readonly ObservableCollection<string> _profiles;
 
+    private static string _sessionProfileOverride;
+
     /// <summary>
     ///     Initialize static ctor
     /// </summary>
@@ -72,8 +74,31 @@ public class ProfileManager
     /// <summary>
     ///     The selected profile
     /// </summary>
-    public static string SelectedProfile =>
-        IsValidProfileName(_config.Data.SelectedProfile) ? _config.Data.SelectedProfile : "Default";
+    public static string SelectedProfile
+    {
+        get
+        {
+            if (IsValidProfileName(_sessionProfileOverride))
+                return _sessionProfileOverride;
+
+            return IsValidProfileName(_config.Data.SelectedProfile) ? _config.Data.SelectedProfile : "Default";
+        }
+    }
+
+    /// <summary>
+    ///     Overrides the active profile for the current process only without modifying User/Profiles.json.
+    ///     Used by isolated child instances launched via --instance-id.
+    /// </summary>
+    public static bool OverrideSelectedProfile(string profile)
+    {
+        if (!IsValidProfileName(profile))
+            return false;
+
+        _sessionProfileOverride = profile;
+        return true;
+    }
+
+    public static void ClearSelectedProfileOverride() => _sessionProfileOverride = null;
 
     /// <summary>
     ///     Show the profile dialog <c>true</c>; otherwise <c>false</c>
@@ -81,11 +106,7 @@ public class ProfileManager
     public static bool ShowProfileDialog
     {
         get => _config.Data.ShowProfileDialog;
-        set
-        {
-            _config.Data.ShowProfileDialog = value;
-            _config.Save();
-        }
+        set => _config.Update(data => data.ShowProfileDialog = value);
     }
 
     /// <summary>
@@ -101,8 +122,8 @@ public class ProfileManager
     /// </summary>
     private static void Profiles_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
-        _config.Data.Profiles = _profiles.ToList();
-        _config.Save();
+        var snapshot = _profiles.ToList();
+        _config.Update(data => data.Profiles = snapshot);
     }
 
     /// <summary>
@@ -114,8 +135,13 @@ public class ProfileManager
         if (!_profiles.Any(p => p.Equals(profile, StringComparison.InvariantCultureIgnoreCase)))
             return false;
 
-        _config.Data.SelectedProfile = profile;
-        _config.Save();
+        if (InstanceRuntimeContext.IsIsolated)
+        {
+            _sessionProfileOverride = profile;
+            return true;
+        }
+
+        _config.Update(data => data.SelectedProfile = profile);
 
         return true;
     }
@@ -177,10 +203,7 @@ public class ProfileManager
 
         var removed = _profiles.Remove(profile);
         if (removed && string.Equals(_config.Data.SelectedProfile, profile, StringComparison.OrdinalIgnoreCase))
-        {
-            _config.Data.SelectedProfile = "Default";
-            _config.Save();
-        }
+            _config.Update(data => data.SelectedProfile = "Default");
 
         return removed;
     }

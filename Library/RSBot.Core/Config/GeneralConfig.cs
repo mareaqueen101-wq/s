@@ -64,6 +64,8 @@ public static class GeneralConfig
         var instancePath = Path.Combine(instanceDir, "Settings.json");
         var sharedPath = Path.Combine(rootUser, "Settings.json");
 
+        InstanceRuntimeContext.SetInstance(instanceId, rootUser);
+
         lock (_sync)
         {
             SeedInstanceSettings(sharedPath, instancePath);
@@ -77,6 +79,7 @@ public static class GeneralConfig
     /// </summary>
     public static void ClearInstanceIsolation()
     {
+        InstanceRuntimeContext.Clear();
         lock (_sync)
         {
             _overrideSettingsPath = null;

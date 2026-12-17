@@ -32,6 +32,7 @@ public sealed class CharacterConfigStore
         "Exceptions",
         "Cache",
         "Temp",
+        "Instances",
     };
 
     private readonly string _configurationsRoot;
@@ -71,32 +72,42 @@ public sealed class CharacterConfigStore
         warning = null;
         var fileLock = GetLock(_manifestPath);
 
+        string localWarning = null;
+        var result = new BotManagerManifest();
         lock (fileLock)
         {
-            EnsureDirectory(_configurationsRoot);
-            if (!File.Exists(_manifestPath))
-                return new BotManagerManifest();
+            ConfigFileLock.WithFileLock(
+                _manifestPath,
+                () =>
+                {
+                    EnsureDirectory(_configurationsRoot);
+                    if (!File.Exists(_manifestPath))
+                        return;
 
-            try
-            {
-                var json = File.ReadAllText(_manifestPath);
-                if (string.IsNullOrWhiteSpace(json))
-                    return new BotManagerManifest();
+                    try
+                    {
+                        var json = ConfigFileLock.ReadAllTextWithRetry(_manifestPath);
+                        if (string.IsNullOrWhiteSpace(json))
+                            return;
 
-                var manifest = JsonConvert.DeserializeObject<BotManagerManifest>(json, JsonSettings);
-                if (manifest == null)
-                    return new BotManagerManifest();
+                        var manifest = JsonConvert.DeserializeObject<BotManagerManifest>(json, JsonSettings);
+                        if (manifest == null)
+                            return;
 
-                manifest.Characters ??= new List<CharacterProfile>();
-                return MigrateManifest(manifest);
-            }
-            catch (Exception ex)
-            {
-                warning = $"Corrupt BotManager manifest backed up ({ex.Message}).";
-                BackupCorruptFile(_manifestPath);
-                return new BotManagerManifest();
-            }
+                        manifest.Characters ??= new List<CharacterProfile>();
+                        result = MigrateManifest(manifest);
+                    }
+                    catch (Exception ex)
+                    {
+                        localWarning = $"Corrupt BotManager manifest backed up ({ex.Message}).";
+                        BackupCorruptFile(_manifestPath);
+                    }
+                }
+            );
         }
+
+        warning = localWarning;
+        return result;
     }
 
     public void SaveManifest(BotManagerManifest manifest)
@@ -130,7 +141,7 @@ public sealed class CharacterConfigStore
 
             try
             {
-                var json = File.ReadAllText(path);
+                var json = ConfigFileLock.WithFileLock(path, () => ConfigFileLock.ReadAllTextWithRetry(path));
                 if (string.IsNullOrWhiteSpace(json))
                     return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
 
@@ -174,11 +185,17 @@ public sealed class CharacterConfigStore
 
         lock (fileLock)
         {
-            if (!File.Exists(path))
-                return false;
+            return ConfigFileLock.WithFileLock(
+                path,
+                () =>
+                {
+                    if (!File.Exists(path))
+                        return false;
 
-            File.Delete(path);
-            return true;
+                    File.Delete(path);
+                    return true;
+                }
+            );
         }
     }
 
@@ -341,41 +358,44 @@ public sealed class CharacterConfigStore
 
     private static void WriteJsonAtomic<T>(string path, T data)
     {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-            EnsureDirectory(directory);
-
-        string tempPath = null;
-        try
-        {
-            var json = JsonConvert.SerializeObject(data, JsonSettings);
-            tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
-
-            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var writer = new StreamWriter(stream))
+        ConfigFileLock.WithFileLock(
+            path,
+            () =>
             {
-                writer.Write(json);
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
-            }
+                var directory = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(directory))
+                    EnsureDirectory(directory);
 
-            File.Move(tempPath, path, overwrite: true);
-            tempPath = null;
-        }
-        finally
-        {
-            if (tempPath != null && File.Exists(tempPath))
-            {
+                string tempPath = null;
                 try
                 {
-                    File.Delete(tempPath);
+                    var json = JsonConvert.SerializeObject(data, JsonSettings);
+                    tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+
+                    using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (var writer = new StreamWriter(stream))
+                    {
+                        writer.Write(json);
+                        writer.Flush();
+                        stream.Flush(flushToDisk: true);
+                    }
+
+                    ConfigFileLock.MoveWithRetry(tempPath, path);
+                    tempPath = null;
                 }
-                catch
+                finally
                 {
-                    // Best-effort cleanup of temp file.
+                    if (tempPath != null && File.Exists(tempPath))
+                    {
+                        try
+                        {
+                            File.Delete(tempPath);
+                        }
+                        catch { }
+                    }
                 }
             }
-        }
+        );
     }
 
     private static void BackupCorruptFile(string path)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -56,7 +56,10 @@ internal class Accounts
             if (!File.Exists(_filePath))
                 return;
 
-            var buffer = File.ReadAllBytes(_filePath);
+            var buffer = ConfigFileLock.WithFileLock(
+                _filePath,
+                () => File.Exists(_filePath) ? ConfigFileLock.ReadAllBytesWithRetry(_filePath) : Array.Empty<byte>()
+            );
             if (buffer.Length == 0)
                 return;
 
@@ -102,15 +105,21 @@ internal class Accounts
             if (buffer == null)
                 return;
 
-            tempPath = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(buffer, 0, buffer.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            ConfigFileLock.WithFileLock(
+                _filePath,
+                () =>
+                {
+                    tempPath = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        stream.Write(buffer, 0, buffer.Length);
+                        stream.Flush(flushToDisk: true);
+                    }
 
-            File.Move(tempPath, _filePath, overwrite: true);
-            tempPath = null;
+                    ConfigFileLock.MoveWithRetry(tempPath, _filePath);
+                    tempPath = null;
+                }
+            );
         }
         catch (Exception ex)
         {

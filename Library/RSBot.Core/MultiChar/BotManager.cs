@@ -538,6 +538,186 @@ public sealed class BotManager : IDisposable
         return await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<BotOperationResult>> StartManyAsync(
+        IEnumerable<string> characterIds,
+        CancellationToken token = default
+    ) => ExecuteBatchSequentialAsync(characterIds, StartInstanceAsync, token);
+
+    public Task<IReadOnlyList<BotOperationResult>> StopManyAsync(
+        IEnumerable<string> characterIds,
+        CancellationToken token = default
+    ) => ExecuteBatchParallelAsync(characterIds, StopInstanceAsync, token);
+
+    public Task<IReadOnlyList<BotOperationResult>> PauseManyAsync(
+        IEnumerable<string> characterIds,
+        CancellationToken token = default
+    ) => ExecuteBatchParallelAsync(characterIds, PauseInstanceAsync, token);
+
+    public Task<IReadOnlyList<BotOperationResult>> ResumeManyAsync(
+        IEnumerable<string> characterIds,
+        CancellationToken token = default
+    ) => ExecuteBatchParallelAsync(characterIds, ResumeInstanceAsync, token);
+
+    public Task<IReadOnlyList<BotOperationResult>> RestartManyAsync(
+        IEnumerable<string> characterIds,
+        CancellationToken token = default
+    ) => ExecuteBatchSequentialAsync(characterIds, RestartInstanceAsync, token);
+
+    public async Task<IReadOnlyList<BotOperationResult>> StartEligibleAsync(
+        bool autoStartOnly = false,
+        CancellationToken token = default
+    )
+    {
+        ThrowIfDisposed();
+
+        var eligibleIds = _instances
+            .Values.Where(i => !i.IsActive)
+            .Select(i => i.GetProfileCopy())
+            .Where(p => !autoStartOnly || p.AutoStart)
+            .OrderByDescending(p => p.AutoStart)
+            .ThenBy(p => p.CharacterName, StringComparer.OrdinalIgnoreCase)
+            .Select(p => p.Id)
+            .ToArray();
+
+        return await StartManyAsync(eligibleIds, token).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<BotOperationResult>> ApplyConfigurationToManyAsync(
+        IEnumerable<string> targetIds,
+        CharacterConfiguration sourceConfiguration,
+        bool includeTrainingAreas = false,
+        CancellationToken token = default
+    )
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(targetIds);
+        ArgumentNullException.ThrowIfNull(sourceConfiguration);
+
+        var results = new List<BotOperationResult>();
+        var distinctIds = targetIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var id in distinctIds)
+        {
+            if (token.IsCancellationRequested)
+                break;
+
+            var profile = GetProfile(id);
+            if (profile == null)
+            {
+                results.Add(BotOperationResult.Fail(id, string.Empty, BotInstanceStatus.Error, "Character not found."));
+                continue;
+            }
+
+            try
+            {
+                var targetConfig = GetConfiguration(id);
+                var existingAreas = targetConfig.Settings?.Training?.Areas;
+                var clonedSettings = CharacterConfiguration.CloneSettings(sourceConfiguration.Settings);
+                if (!includeTrainingAreas && existingAreas != null)
+                    clonedSettings.Training.Areas = existingAreas;
+
+                targetConfig.Settings = clonedSettings;
+                targetConfig.CharacterId = id;
+                SaveConfiguration(id, targetConfig, syncLegacyFile: true);
+                var status = GetSnapshot(id)?.Status ?? BotInstanceStatus.Stopped;
+                results.Add(BotOperationResult.Ok(id, profile.CharacterName, status));
+            }
+            catch (Exception ex)
+            {
+                var status = GetSnapshot(id)?.Status ?? BotInstanceStatus.Error;
+                results.Add(BotOperationResult.Fail(id, profile.CharacterName, status, ex.Message));
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<BotOperationResult>>(results);
+    }
+
+    public Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(
+        string characterId,
+        CancellationToken token = default
+    )
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+        {
+            return Task.FromResult(
+                new Ipc.IpcLiveGameDataPayload
+                {
+                    HasLiveSession = false,
+                    DataSourceMessage = "Character instance was not found.",
+                }
+            );
+        }
+
+        return instance.GetLiveGameDataAsync(token);
+    }
+
+    private async Task<IReadOnlyList<BotOperationResult>> ExecuteBatchSequentialAsync(
+        IEnumerable<string> characterIds,
+        Func<string, CancellationToken, Task<BotOperationResult>> operation,
+        CancellationToken token
+    )
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(characterIds);
+
+        var distinctIds = characterIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var results = new List<BotOperationResult>(distinctIds.Length);
+
+        foreach (var id in distinctIds)
+        {
+            if (token.IsCancellationRequested)
+                break;
+
+            try
+            {
+                results.Add(await operation(id, token).ConfigureAwait(false));
+            }
+            catch (Exception ex)
+            {
+                var name = GetProfile(id)?.CharacterName ?? string.Empty;
+                results.Add(BotOperationResult.Fail(id, name, BotInstanceStatus.Error, ex.Message));
+            }
+        }
+
+        return results;
+    }
+
+    private async Task<IReadOnlyList<BotOperationResult>> ExecuteBatchParallelAsync(
+        IEnumerable<string> characterIds,
+        Func<string, CancellationToken, Task<BotOperationResult>> operation,
+        CancellationToken token
+    )
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(characterIds);
+
+        var distinctIds = characterIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var tasks = distinctIds.Select(async id =>
+        {
+            try
+            {
+                return await operation(id, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var name = GetProfile(id)?.CharacterName ?? string.Empty;
+                return BotOperationResult.Fail(id, name, BotInstanceStatus.Error, ex.Message);
+            }
+        });
+
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
     public IReadOnlyList<BotRuntimeSnapshot> RefreshStatuses()
     {
         if (_disposed)
@@ -596,7 +776,14 @@ public sealed class BotManager : IDisposable
             IpcConnectedCount = snapshots.Count(s => s.IpcConnected && !s.IsCurrentProcess),
             MaxConcurrentInstances = MaxConcurrentInstances,
             TotalMemoryBytes = snapshots.Sum(s => s.MemoryBytes),
+            AvgIpcLatencyMs = ComputeAverageLatency(snapshots),
         };
+    }
+
+    private static double ComputeAverageLatency(IReadOnlyList<BotRuntimeSnapshot> snapshots)
+    {
+        var samples = snapshots.Where(s => s.IpcConnected && s.IpcLatencyMs > 0).ToArray();
+        return samples.Length == 0 ? 0 : samples.Average(s => s.IpcLatencyMs);
     }
 
     public async Task ShutdownAllAsync(bool stopChildProcesses, CancellationToken token = default)

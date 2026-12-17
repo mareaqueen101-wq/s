@@ -38,4 +38,17 @@ public interface IBotInstanceRuntime : IDisposable
         Task.FromResult(
             BotOperationResult.Fail(string.Empty, string.Empty, BotInstanceStatus.Stopped, "Config reload unsupported.")
         );
+
+    /// <summary>
+    /// Requests a live game-data snapshot (learned skills, position, party members, inventory).
+    /// Returns an honest offline payload when no game session is active.
+    /// </summary>
+    Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(CancellationToken token) =>
+        Task.FromResult(
+            new Ipc.IpcLiveGameDataPayload
+            {
+                HasLiveSession = false,
+                DataSourceMessage = "Live game data query is not supported by this runtime.",
+            }
+        );
 }

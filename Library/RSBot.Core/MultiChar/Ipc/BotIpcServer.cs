@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -28,6 +29,7 @@ public sealed class BotIpcServer : IDisposable
     private StreamWriter _writer;
     private Task _readTask;
     private int _consecutiveTimeouts;
+    private double _lastLatencyMs;
     private volatile bool _isConnected;
     private volatile bool _disposed;
     private DateTime? _lastHeartbeatUtc;
@@ -36,6 +38,8 @@ public sealed class BotIpcServer : IDisposable
     public bool IsConnected => _isConnected && !_disposed && _pipe.IsConnected;
 
     public int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
+
+    public double LastLatencyMs => Volatile.Read(ref _lastLatencyMs);
 
     public DateTime? LastHeartbeatUtc
     {
@@ -106,6 +110,7 @@ public sealed class BotIpcServer : IDisposable
         if (!_pending.TryAdd(request.Id, tcs))
             throw new InvalidOperationException("Duplicate IPC request ID generated.");
 
+        var sw = Stopwatch.StartNew();
         try
         {
             await WriteMessageAsync(request, token).ConfigureAwait(false);
@@ -115,6 +120,8 @@ public sealed class BotIpcServer : IDisposable
             using var reg = timeoutCts.Token.Register(() => tcs.TrySetCanceled(timeoutCts.Token));
 
             var response = await tcs.Task.ConfigureAwait(false);
+            sw.Stop();
+            Volatile.Write(ref _lastLatencyMs, sw.Elapsed.TotalMilliseconds);
             Interlocked.Exchange(ref _consecutiveTimeouts, 0);
             _lastHeartbeatUtc = DateTime.UtcNow;
             return response;
@@ -128,6 +135,22 @@ public sealed class BotIpcServer : IDisposable
         {
             _pending.TryRemove(request.Id, out _);
         }
+    }
+
+    public async Task<IpcLiveGameDataPayload> RequestLiveGameDataAsync(
+        int timeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,
+        CancellationToken token = default
+    )
+    {
+        var response = await SendCommandAsync(IpcCommandTypes.GetLiveData, null, timeoutMs, token)
+            .ConfigureAwait(false);
+        var envelope = response.ReadPayload<IpcLiveDataResponse>();
+        return envelope?.Data
+            ?? new IpcLiveGameDataPayload
+            {
+                HasLiveSession = false,
+                DataSourceMessage = envelope?.Message ?? "Empty live game data response.",
+            };
     }
 
     public async Task<IpcAckPayload> SendAckCommandAsync(
@@ -163,9 +186,10 @@ public sealed class BotIpcServer : IDisposable
     {
         try
         {
+            var readerState = new BufferedLineReader(_reader, IpcProtocolConstants.MaxMessageBytes);
             while (!token.IsCancellationRequested && _pipe.IsConnected)
             {
-                var line = await ReadBoundedLineAsync(_reader, token).ConfigureAwait(false);
+                var line = await readerState.ReadLineAsync(token).ConfigureAwait(false);
                 if (line == null)
                     break;
 
@@ -222,31 +246,9 @@ public sealed class BotIpcServer : IDisposable
         }
     }
 
-    private static async Task<string> ReadBoundedLineAsync(StreamReader reader, CancellationToken token)
-    {
-        var sb = new StringBuilder(256);
-        var buf = new char[1];
-        var maxChars = IpcProtocolConstants.MaxMessageBytes;
-
-        while (true)
-        {
-            var read = await reader.ReadAsync(buf.AsMemory(0, 1), token).ConfigureAwait(false);
-            if (read == 0)
-                return sb.Length > 0 ? sb.ToString() : null;
-
-            var ch = buf[0];
-            if (ch == '\n')
-                return sb.ToString();
-
-            if (ch == '\r')
-                continue;
-
-            if (sb.Length >= maxChars)
-                throw new InvalidDataException($"IPC line exceeded {maxChars} characters.");
-
-            sb.Append(ch);
-        }
-    }
+    // Replaced by shared BufferedLineReader (see IpcProtocol.cs).
+    private static Task<string> ReadBoundedLineAsync(StreamReader reader, CancellationToken token) =>
+        new BufferedLineReader(reader, IpcProtocolConstants.MaxMessageBytes).ReadLineAsync(token);
 
     private void MarkDisconnected()
     {

@@ -75,8 +75,13 @@ public class PluginManager
         }
         catch (Exception ex)
         {
+            var bootLogPath = Components.InstanceRuntimeContext.ResolveBootErrorLogPath();
+            var bootLogDir = Path.GetDirectoryName(bootLogPath);
+            if (!string.IsNullOrEmpty(bootLogDir) && !Directory.Exists(bootLogDir))
+                Directory.CreateDirectory(bootLogDir);
+
             File.WriteAllText(
-                Path.Combine(Kernel.BasePath, "Data", "Logs", "boot-error.log"),
+                bootLogPath,
                 $"The plugin manager encountered a problem: \n{ex.Message} at {ex.StackTrace}"
             );
             return false;
