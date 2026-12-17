@@ -18,7 +18,7 @@ namespace RSBot.Views;
 /// Centralized Bot Manager window for adding, configuring, launching, pausing/resuming
 /// (when supported), stopping, restarting, and monitoring multiple character instances.
 /// </summary>
-public sealed class BotManagerForm : UIWindowBase
+public sealed class BotManagerForm : UIWindow
 {
     private readonly BotManager _manager;
     private readonly Timer _refreshTimer = new();
@@ -66,10 +66,15 @@ public sealed class BotManagerForm : UIWindowBase
     {
         _manager = manager ?? Kernel.BotManager;
 
+        ControlBox = false;
+        ShowTitle = true;
+        Movable = true;
+        MinimizeBox = true;
+        MaximizeBox = true;
         DwmMargin = 0;
         Text = "OasisBot - Multi-Character Bot Manager";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(1280, 720);
+        ClientSize = new Size(1280, 756);
         MinimumSize = new Size(980, 560);
 
         BuildLayout();
@@ -96,20 +101,6 @@ public sealed class BotManagerForm : UIWindowBase
         _monoFont = null;
         UnhookEvents();
         base.OnFormClosed(e);
-    }
-
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        var bg = BackColor.A == 255 ? BackColor : UiThemeManager.Current.AppBackground;
-        using var brush = new SolidBrush(bg);
-        e.Graphics.FillRectangle(brush, ClientRectangle);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using var pen = new Pen(UiThemeManager.Current.Border, 1f);
-        e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
 
     private void BuildLayout()
@@ -1183,8 +1174,16 @@ public sealed class BotManagerForm : UIWindowBase
     {
         button.BackColor = bg;
         button.ForeColor = fg;
-        button.FlatAppearance.BorderSize = border == Color.Transparent ? 0 : 1;
-        button.FlatAppearance.BorderColor = border;
+        if (border == Color.Transparent || border.A < 255)
+        {
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.BorderColor = Color.FromArgb(255, bg.R, bg.G, bg.B);
+        }
+        else
+        {
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderColor = border;
+        }
     }
 
     private static void StyleNeutralButton(System.Windows.Forms.Button button, UiPalette palette)

@@ -539,7 +539,7 @@ public partial class Main : UIWindow
     {
         if (_botManagerForm == null || _botManagerForm.IsDisposed)
         {
-            _botManagerForm = new BotManagerForm();
+            _botManagerForm = new BotManagerForm { Icon = Icon };
             _botManagerForm.FormClosed += (_, _) => _botManagerForm = null;
         }
 
