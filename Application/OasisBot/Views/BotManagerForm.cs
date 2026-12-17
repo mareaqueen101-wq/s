@@ -190,7 +190,7 @@ public sealed class BotManagerForm : UIWindowBase
         _listCharacters.BorderStyle = BorderStyle.None;
         _listCharacters.OwnerDraw = true;
         _listCharacters.DrawColumnHeader += OnDrawColumnHeader;
-        _listCharacters.DrawItem += (_, _) => { };
+        _listCharacters.DrawItem += OnDrawItemIgnore;
         _listCharacters.DrawSubItem += OnDrawSubItem;
         _listCharacters.SelectedIndexChanged += (_, _) => OnSelectionChanged();
         _listCharacters.DoubleClick += (_, _) => ConfigureSelectedCharacter();
@@ -650,7 +650,9 @@ public sealed class BotManagerForm : UIWindowBase
     }
 
     private Task<BotOperationResult> StartSelectedAsync(string id) => _manager.StartInstanceAsync(id);
+
     private Task<BotOperationResult> StopSelectedAsync(string id) => _manager.StopInstanceAsync(id);
+
     private Task<BotOperationResult> RestartSelectedAsync(string id) => _manager.RestartInstanceAsync(id);
 
     private Task<BotOperationResult> TogglePauseSelectedAsync(string id)
@@ -747,6 +749,8 @@ public sealed class BotManagerForm : UIWindowBase
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
         );
     }
+
+    private static void OnDrawItemIgnore(object sender, DrawListViewItemEventArgs e) { }
 
     private void OnDrawSubItem(object sender, DrawListViewSubItemEventArgs e)
     {
