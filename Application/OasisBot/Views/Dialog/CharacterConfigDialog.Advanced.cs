@@ -87,10 +87,10 @@ public sealed partial class CharacterConfigDialog
         _btnQueryLive.Enabled = _liveDataProvider != null;
         _btnQueryLive.Click += async (_, _) => await QueryLiveDataAsync();
 
-        _lblLiveStatus.Text =
-            _liveDataProvider != null
-                ? "Offline — click 'Query Live Data' when logged in. Manual editing remains available."
-                : "Offline preview — connect a live session to load skills, party, inventory, and coordinates.";
+        if (_liveDataProvider != null)
+            _lblLiveStatus.Text = "Offline — click 'Query Live Data' when logged in. Manual editing stays available.";
+        else
+            _lblLiveStatus.Text = "Offline preview — connect a live session for skills, party, items, and coords.";
         _lblLiveStatus.Font = UiDesignTokens.GetFont(UiFontRole.Caption);
         _lblLiveStatus.TextAlign = ContentAlignment.MiddleLeft;
         _lblLiveStatus.Bounds = new Rectangle(152, 36, ClientSize.Width - 168, 25);
@@ -167,9 +167,8 @@ public sealed partial class CharacterConfigDialog
         _comboLiveItems.Bounds = new Rectangle(0, 332, 248, 24);
         left.Controls.Add(_comboLiveItems);
         _comboItemTarget.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboItemTarget.Items.AddRange(
-            new object[] { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" }
-        );
+        object[] itemTargets = { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" };
+        _comboItemTarget.Items.AddRange(itemTargets);
         _comboItemTarget.SelectedIndex = 0;
         _comboItemTarget.Bounds = new Rectangle(254, 332, 152, 24);
         left.Controls.Add(_comboItemTarget);
@@ -255,8 +254,10 @@ public sealed partial class CharacterConfigDialog
         var byRarity = s.Skills?.AttackSkillsByRarity ?? new Dictionary<int, List<uint>>();
         for (var i = 0; i < SkillRarityNames.Length; i++)
         {
-            _attackMatrix[i] =
-                byRarity.TryGetValue(i, out var list) && list != null ? new List<uint>(list) : new List<uint>();
+            if (byRarity.TryGetValue(i, out var list) && list != null)
+                _attackMatrix[i] = new List<uint>(list);
+            else
+                _attackMatrix[i] = new List<uint>();
         }
         _activeRarityIndex = 0;
         _comboMatrixRarity.SelectedIndex = 0;
@@ -381,21 +382,25 @@ public sealed partial class CharacterConfigDialog
         var training = s.Training ??= new TrainingConfig();
         if (_trainingAreas.Count > 0)
         {
-            training.Areas = _trainingAreas
-                .Select(
-                    (a, idx) =>
-                        new TrainingAreaConfig
-                        {
-                            Name = a.Name,
-                            Region = a.Region,
-                            X = a.X,
-                            Y = a.Y,
-                            Z = a.Z,
-                            Radius = a.Radius,
-                            IsActive = idx == _activeAreaIndex,
-                        }
-                )
-                .ToList();
+            var nextAreas = new List<TrainingAreaConfig>(_trainingAreas.Count);
+            for (var idx = 0; idx < _trainingAreas.Count; idx++)
+            {
+                var a = _trainingAreas[idx];
+                nextAreas.Add(
+                    new TrainingAreaConfig
+                    {
+                        Name = a.Name,
+                        Region = a.Region,
+                        X = a.X,
+                        Y = a.Y,
+                        Z = a.Z,
+                        Radius = a.Radius,
+                        IsActive = idx == _activeAreaIndex,
+                    }
+                );
+            }
+
+            training.Areas = nextAreas;
             training.Index = Math.Clamp(_activeAreaIndex, 0, training.Areas.Count - 1);
         }
 
@@ -469,9 +474,11 @@ public sealed partial class CharacterConfigDialog
         if (_comboLiveParty.Items.Count > 0)
             _comboLiveParty.SelectedIndex = 0;
 
-        _lblLiveStatus.Text =
-            $"Live: {data.CharacterName} @ {data.ServerName} | R{data.RegionId} ({data.PosX:F0},{data.PosY:F0}) | "
-            + $"{data.KnownSkills.Count} skills | {data.PartyMembers.Count} party | {data.InventoryItems.Count} items";
+        var pos = $"R{data.RegionId} ({data.PosX:F0},{data.PosY:F0})";
+        var sk = data.KnownSkills.Count;
+        var pm = data.PartyMembers.Count;
+        var it = data.InventoryItems.Count;
+        _lblLiveStatus.Text = $"Live: {data.CharacterName} @ {data.ServerName} | {pos} | {sk}sk {pm}pt {it}it";
     }
 
     private void OnMatrixRarityChanged()
@@ -653,9 +660,7 @@ public sealed partial class CharacterConfigDialog
         var group = string.IsNullOrWhiteSpace(_txtBuffMemberGroup.Text)
             ? "Default"
             : _txtBuffMemberGroup.Text.Trim();
-        var existing = _buffMembers.FirstOrDefault(m =>
-            string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)
-        );
+        var existing = _buffMembers.FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
             existing.Group = group;

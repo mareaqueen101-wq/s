@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
-using RSBot.Core.Objects;
 
 namespace RSBot.Core.MultiChar.Ipc;
 
@@ -101,7 +100,7 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
             PosX = player != null ? player.Position.X : 0f,
             PosY = player != null ? player.Position.Y : 0f,
             PosZ = player != null ? player.Position.ZOffset : 0f,
-            IsDead = player != null && player.State.LifeState == LifeState.Dead,
+            IsDead = player != null && player.State.LifeState == Objects.LifeState.Dead,
             IsTeleporting = player?.Teleportation?.IsTeleporting == true,
             LastError = _lastError,
             TimestampUtc = DateTime.UtcNow,
@@ -144,7 +143,7 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         payload.PosX = player.Position.X;
         payload.PosY = player.Position.Y;
         payload.PosZ = player.Position.ZOffset;
-        payload.IsDead = player.State.LifeState == LifeState.Dead;
+        payload.IsDead = player.State.LifeState == Objects.LifeState.Dead;
         payload.IsTeleporting = player.Teleportation?.IsTeleporting == true;
 
         try

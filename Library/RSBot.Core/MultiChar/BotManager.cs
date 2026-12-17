@@ -606,7 +606,7 @@ public sealed class BotManager : IDisposable
             var profile = GetProfile(id);
             if (profile == null)
             {
-                results.Add(BotOperationResult.Fail(id, string.Empty, BotInstanceStatus.Error, "Character not found."));
+                results.Add(BotOperationResult.Fail(id, string.Empty, BotInstanceStatus.Error, "Not found."));
                 continue;
             }
 
@@ -634,10 +634,7 @@ public sealed class BotManager : IDisposable
         return Task.FromResult<IReadOnlyList<BotOperationResult>>(results);
     }
 
-    public Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(
-        string characterId,
-        CancellationToken token = default
-    )
+    public Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(string characterId, CancellationToken token = default)
     {
         ThrowIfDisposed();
 

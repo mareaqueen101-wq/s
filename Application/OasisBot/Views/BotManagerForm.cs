@@ -179,23 +179,13 @@ public sealed class BotManagerForm : UIWindowBase
         _instanceBar.Height = 42;
         _instanceBar.Padding = new Padding(10, 6, 10, 6);
         var instanceFlow = CreateToolbarFlow();
-        ConfigureButton(
-            _btnStart,
-            "Start",
-            70,
-            async (_, _) => await RunBatchSelectedAsync("Start", _manager.StartManyAsync)
-        );
+        ConfigureButton(_btnStart, "Start", 70, async (_, _) => await RunStartSelectedBatchAsync());
         ConfigureButton(_btnStop, "Stop", 70, async (_, _) => await RunStopSelectedBatchAsync());
         ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunTogglePauseSelectedBatchAsync());
         ConfigureButton(_btnRestart, "Restart", 76, async (_, _) => await RunRestartSelectedBatchAsync());
         ConfigureButton(_btnEdit, "Edit Details", 94, (_, _) => EditSelectedCharacter());
         ConfigureButton(_btnConfig, "Configure", 86, (_, _) => ConfigureSelectedCharacter());
-        ConfigureButton(
-            _btnApplyConfigSelected,
-            "Copy Cfg -> Sel",
-            108,
-            async (_, _) => await ApplyConfigToSelectedAsync()
-        );
+        ConfigureButton(_btnApplyConfigSelected, "Copy Cfg -> Sel", 108, OnCopyConfigSelectedClick);
         ConfigureButton(_btnRemove, "Remove", 78, async (_, _) => await RemoveSelectedCharacterAsync());
 
         instanceFlow.Controls.Add(_btnStart);
@@ -533,10 +523,7 @@ public sealed class BotManagerForm : UIWindowBase
     private void UpdateActionButtons()
     {
         var selectedIds = GetSelectedIds();
-        var selectedSnaps = selectedIds
-            .Select(id => _manager?.GetSnapshot(id))
-            .Where(s => s != null)
-            .ToArray();
+        var selectedSnaps = selectedIds.Select(id => _manager?.GetSnapshot(id)).Where(s => s != null).ToArray();
         var primarySnap = !string.IsNullOrEmpty(_selectedId) ? _manager?.GetSnapshot(_selectedId) : null;
         var hasSelection = selectedSnaps.Length > 0 && !_isBusy;
         var anyStopped = selectedSnaps.Any(s =>
@@ -695,11 +682,9 @@ public sealed class BotManagerForm : UIWindowBase
         try
         {
             var config = _manager.GetConfiguration(_selectedId);
-            using var dialog = new CharacterConfigDialog(
-                profile,
-                config,
-                () => _manager.GetLiveGameDataAsync(profile.Id)
-            );
+            Task<RSBot.Core.MultiChar.Ipc.IpcLiveGameDataPayload> QueryLive() =>
+                _manager.GetLiveGameDataAsync(profile.Id);
+            using var dialog = new CharacterConfigDialog(profile, config, QueryLive);
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return;
 
@@ -769,6 +754,8 @@ public sealed class BotManagerForm : UIWindowBase
         }
     }
 
+    private async void OnCopyConfigSelectedClick(object sender, EventArgs e) => await ApplyConfigToSelectedAsync();
+
     private async Task ApplyConfigToSelectedAsync()
     {
         if (_manager == null || string.IsNullOrEmpty(_selectedId))
@@ -800,11 +787,7 @@ public sealed class BotManagerForm : UIWindowBase
         await RunBusyAsync(async () =>
         {
             var sourceCfg = _manager.GetConfiguration(sourceProfile.Id);
-            var results = await _manager.ApplyConfigurationToManyAsync(
-                targets,
-                sourceCfg,
-                includeTrainingAreas: false
-            );
+            var results = await _manager.ApplyConfigurationToManyAsync(targets, sourceCfg, false);
             ShowBatchOutcome("Copy Configuration", results);
         });
     }
@@ -819,10 +802,11 @@ public sealed class BotManagerForm : UIWindowBase
             return;
 
         var names = ids.Select(id => _manager.GetProfile(id)?.CharacterName ?? id).ToArray();
-        var prompt =
-            ids.Length == 1
-                ? $"Remove '{names[0]}' from Bot Manager?"
-                : $"Remove {ids.Length} selected character(s) from Bot Manager?\n({string.Join(", ", names.Take(6))})";
+        string prompt;
+        if (ids.Length == 1)
+            prompt = $"Remove '{names[0]}' from Bot Manager?";
+        else
+            prompt = $"Remove {ids.Length} selected character(s)?\n({string.Join(", ", names.Take(6))})";
 
         var confirm = MessageBox.Show(
             this,
@@ -856,6 +840,8 @@ public sealed class BotManagerForm : UIWindowBase
             SetFeedback($"Removed {removedCount} character(s) ({failedCount} failed).");
         });
     }
+
+    private Task RunStartSelectedBatchAsync() => RunBatchSelectedAsync("Start", _manager.StartManyAsync);
 
     private async Task RunStopSelectedBatchAsync()
     {
@@ -908,11 +894,9 @@ public sealed class BotManagerForm : UIWindowBase
             return;
 
         var snaps = ids.Select(id => _manager.GetSnapshot(id)).Where(s => s != null).ToArray();
-        var shouldResume =
-            snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Paused)
-            && !snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Running);
-
-        if (shouldResume)
+        var hasPaused = snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Paused);
+        var hasRunning = snaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Running);
+        if (hasPaused && !hasRunning)
             await RunBatchSelectedAsync("Resume", _manager.ResumeManyAsync);
         else
             await RunBatchSelectedAsync("Pause", _manager.PauseManyAsync);
@@ -942,11 +926,13 @@ public sealed class BotManagerForm : UIWindowBase
 
         if (failed.Length > 0)
         {
-            var lines = failed
-                .Take(10)
-                .Select(f =>
-                    $"- {(string.IsNullOrEmpty(f.CharacterName) ? f.InstanceId : f.CharacterName)}: {f.ErrorMessage}"
-                );
+            var lines = new List<string>();
+            foreach (var f in failed.Take(10))
+            {
+                var label = string.IsNullOrEmpty(f.CharacterName) ? f.InstanceId : f.CharacterName;
+                lines.Add($"- {label}: {f.ErrorMessage}");
+            }
+
             MessageBox.Show(
                 this,
                 $"{ok} succeeded, {failed.Length} failed:\n" + string.Join(Environment.NewLine, lines),

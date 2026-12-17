@@ -500,12 +500,8 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         if (ipcConnected && staleHeartbeat && !_stopRequested)
             TriggerHeartbeatRecoveryProbe(server);
 
-        var ipcTimedOut =
-            ipcConnected
-            && (
-                server.ConsecutiveTimeouts >= 2
-                || (staleHeartbeat && Volatile.Read(ref _failedHeartbeatProbes) >= 2)
-            );
+        var probeFailed = staleHeartbeat && Volatile.Read(ref _failedHeartbeatProbes) >= 2;
+        var ipcTimedOut = ipcConnected && (server.ConsecutiveTimeouts >= 2 || probeFailed);
         var latencyMs = server?.LastLatencyMs ?? 0;
 
         string ipcStatus;
