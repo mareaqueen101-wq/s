@@ -236,6 +236,7 @@ jobs:
       # Stage 6 — Tests (Core headless tests, no WinForms window launched)
       - name: Run Core unit and regression tests
         id: tests
+        timeout-minutes: 3
         if: ${{ !cancelled() && steps.build_release.outcome == 'success' }}
         shell: pwsh
         run: |

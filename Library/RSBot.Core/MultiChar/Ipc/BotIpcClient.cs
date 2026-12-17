@@ -161,6 +161,14 @@ public sealed class BotIpcClient : IDisposable
         catch (Exception ex)
         {
             ErrorReceived?.Invoke($"IPC read error: {ex.Message}");
+            var wasConnected = Interlocked.Exchange(ref _isConnected, 0) == 1;
+            try
+            {
+                _pipe?.Dispose();
+            }
+            catch { }
+            if (wasConnected && !_disposed)
+                Disconnected?.Invoke();
         }
         finally
         {

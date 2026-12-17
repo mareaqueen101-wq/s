@@ -213,6 +213,12 @@ public sealed class BotIpcServer : IDisposable
         catch (Exception ex)
         {
             ErrorReceived?.Invoke($"IPC read error: {ex.Message}");
+            MarkDisconnected();
+            try
+            {
+                _pipe.Dispose();
+            }
+            catch { }
         }
         finally
         {

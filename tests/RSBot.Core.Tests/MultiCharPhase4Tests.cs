@@ -141,20 +141,26 @@ public sealed class MultiCharPhase4Tests : IDisposable
         await client.ConnectAsync(5000);
         await accept;
 
-        using var writer = new StreamWriter(
-            serverPipe,
-            new System.Text.UTF8Encoding(false),
-            4096,
-            leaveOpen: true
-        )
+        using var writer = new StreamWriter(serverPipe, new System.Text.UTF8Encoding(false), 4096, leaveOpen: true)
         {
             AutoFlush = true,
             NewLine = "\n",
         };
-        await writer.WriteLineAsync(new string('x', IpcProtocolConstants.MaxMessageBytes + 128));
+        var writeTask = Task.Run(async () =>
+        {
+            try
+            {
+                await writer
+                    .WriteLineAsync(new string('x', IpcProtocolConstants.MaxMessageBytes + 128))
+                    .ConfigureAwait(false);
+            }
+            catch (IOException) { }
+        });
 
         var error = await errorTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains("exceeded", error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(client.IsConnected);
     }
 
     [Fact]
