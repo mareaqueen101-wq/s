@@ -16,6 +16,7 @@ using Xunit;
 
 namespace RSBot.Core.Tests;
 
+[Collection("GlobalConfigIsolation")]
 public sealed class MultiCharPhase3Tests : IDisposable
 {
     private readonly ITestOutputHelper _output;
@@ -426,12 +427,20 @@ public sealed class MultiCharPhase3Tests : IDisposable
                 s.Dispose();
             swStop.Stop();
 
-            _output.WriteLine(
+            var benchLine =
                 $"[BENCH N={count, 2}] start={swStart.ElapsedMilliseconds, 4}ms | "
-                    + $"avgPing={avgMs:F2}ms p95={p95Ms:F2}ms | "
-                    + $"stop={swStop.ElapsedMilliseconds, 3}ms | "
-                    + $"dMem={memDeltaMb:+0.0;-0.0}MB dThr={threadDelta:+0;-0} dHnd={handleDelta:+0;-0}"
-            );
+                + $"avgPing={avgMs:F2}ms p95={p95Ms:F2}ms | "
+                + $"stop={swStop.ElapsedMilliseconds, 3}ms | "
+                + $"dMem={memDeltaMb:+0.0;-0.0}MB dThr={threadDelta:+0;-0} dHnd={handleDelta:+0;-0}";
+            _output.WriteLine(benchLine);
+            try
+            {
+                File.AppendAllText(
+                    Path.Combine(Path.GetTempPath(), "oasisbot-phase3-bench.txt"),
+                    benchLine + Environment.NewLine
+                );
+            }
+            catch { }
 
             Assert.True(avgMs < 250, $"Unexpected IPC ping latency ({avgMs:F1}ms) at N={count}.");
         }

@@ -29,7 +29,7 @@ public sealed class BotIpcServer : IDisposable
     private StreamWriter _writer;
     private Task _readTask;
     private int _consecutiveTimeouts;
-    private double _lastLatencyMs;
+    private long _lastLatencyTicks;
     private volatile bool _isConnected;
     private volatile bool _disposed;
     private DateTime? _lastHeartbeatUtc;
@@ -39,7 +39,7 @@ public sealed class BotIpcServer : IDisposable
 
     public int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
 
-    public double LastLatencyMs => Volatile.Read(ref _lastLatencyMs);
+    public double LastLatencyMs => TimeSpan.FromTicks(Interlocked.Read(ref _lastLatencyTicks)).TotalMilliseconds;
 
     public DateTime? LastHeartbeatUtc
     {
@@ -121,7 +121,7 @@ public sealed class BotIpcServer : IDisposable
 
             var response = await tcs.Task.ConfigureAwait(false);
             sw.Stop();
-            Volatile.Write(ref _lastLatencyMs, sw.Elapsed.TotalMilliseconds);
+            Interlocked.Exchange(ref _lastLatencyTicks, sw.Elapsed.Ticks);
             Interlocked.Exchange(ref _consecutiveTimeouts, 0);
             _lastHeartbeatUtc = DateTime.UtcNow;
             return response;

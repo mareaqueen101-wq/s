@@ -152,8 +152,19 @@ jobs:
             } else {
               $fmtOut.Trim()
             }
+            $paths = @($unformatted | ForEach-Object { if ($_ -match '^Error\s+(.+?)\s+-\s+Was not formatted') { $Matches[1] } })
+            $diffText = ""
+            if ($paths.Count -gt 0 -and $paths.Count -le 5) {
+              $null = dotnet tool run csharpier format $paths 2>&1
+              $diffText = (git diff -- $paths | Out-String)
+              $null = git checkout -- $paths 2>&1
+              if ($diffText.Length -gt 2000) { $diffText = $diffText.Substring(0, 2000) }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($diffText)) {
+              $summary = "$summary`n$diffText"
+            }
             $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
             Write-Host "::error title=CSharpier check failed::$esc"
             exit $fmtExit
           }
@@ -238,16 +249,33 @@ jobs:
             Write-Host "::error title=Core Tests failed::$msg"
             exit 1
           }
-          $out = (& $testExe 2>&1 | Out-String)
+          $testLog = Join-Path $env:RUNNER_TEMP 'core-tests.log'
+          cmd /c "`"$testExe`" > `"$testLog`" 2>&1"
           $exit = $LASTEXITCODE
+          $out = if (Test-Path $testLog) { Get-Content -Path $testLog -Raw } else { '' }
           Write-Host $out
           $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n"
-          $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-          if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
           if ($exit -ne 0) {
-            Write-Host "::error title=Core Tests failed::exit=$exit | $esc"
+            $crashInfo = ''
+            try {
+              $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 3 -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'RSBot\.Core\.Tests' } |
+                Select-Object -First 1
+              if ($ev) { $crashInfo = "EVENT: " + (($ev.Message -split "`r?`n" | Select-Object -First 8) -join " | ") }
+            } catch {}
+            $summary = "exit=$exit | $tail | $crashInfo"
+            $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+            Write-Host "::error title=Core Tests failed::$esc"
             exit $exit
           }
+          $benchFile = Join-Path $env:TEMP 'oasisbot-phase3-bench.txt'
+          if (Test-Path $benchFile) {
+            $benchText = (Get-Content -Path $benchFile -Raw).Trim()
+            $tail = "$tail`n$benchText"
+          }
+          $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+          if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
           Write-Host "::notice title=Core Tests::$esc"
 
       # Stage 7 — Security (dependency vulnerability audit across all managed .csproj files)
