@@ -26,11 +26,12 @@ public sealed class BotIpcClient : IDisposable
     private StreamWriter _writer;
     private Task _readTask;
     private Task _telemetryTask;
-    private volatile bool _isConnected;
+    private int _isConnected;
     private volatile bool _disposed;
 
-    public bool IsConnected => _isConnected && !_disposed && _pipe != null && _pipe.IsConnected;
+    public bool IsConnected => Volatile.Read(ref _isConnected) == 1 && !_disposed && _pipe != null && _pipe.IsConnected;
 
+    public event Action<string> ErrorReceived;
     public event Action Disconnected;
     public event Action ShutdownRequested;
 
@@ -57,7 +58,12 @@ public sealed class BotIpcClient : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        _pipe = new NamedPipeClientStream(
+            ".",
+            _pipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+        );
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _cts.Token);
         linked.CancelAfter(Math.Max(200, timeoutMs));
 
@@ -72,7 +78,7 @@ public sealed class BotIpcClient : IDisposable
 
         _reader = new StreamReader(_pipe, Utf8NoBom, detectEncodingFromByteOrderMarks: false, 4096, leaveOpen: true);
         _writer = new StreamWriter(_pipe, Utf8NoBom, 4096, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
-        _isConnected = true;
+        Volatile.Write(ref _isConnected, 1);
 
         _readTask = Task.Run(() => ReadLoopAsync(_cts.Token), _cts.Token);
         _telemetryTask = Task.Run(() => TelemetryLoopAsync(_cts.Token), _cts.Token);
@@ -152,10 +158,13 @@ public sealed class BotIpcClient : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (IOException) { }
         catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            ErrorReceived?.Invoke($"IPC read error: {ex.Message}");
+        }
         finally
         {
-            var wasConnected = _isConnected;
-            _isConnected = false;
+            var wasConnected = Interlocked.Exchange(ref _isConnected, 0) == 1;
             if (wasConnected && !_disposed)
                 Disconnected?.Invoke();
         }
@@ -301,7 +310,7 @@ public sealed class BotIpcClient : IDisposable
             return;
 
         _disposed = true;
-        _isConnected = false;
+        Volatile.Write(ref _isConnected, 0);
 
         try
         {

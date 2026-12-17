@@ -132,11 +132,38 @@ internal static class Program
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
-            Main mainForm = new Main();
+            Main mainForm = null;
+            var shutdownRequestedEarly = 0;
+            using var ipcHost = StartIpcHostIfConfigured(
+                ipcPipe,
+                () =>
+                {
+                    System.Threading.Interlocked.Exchange(ref shutdownRequestedEarly, 1);
+                    var form = mainForm;
+                    if (form != null && !form.IsDisposed)
+                    {
+                        form.RequestIpcShutdown();
+                    }
+                    else
+                    {
+                        _ = Task.Run(async () =>
+                        {
+                            await Task.Delay(150).ConfigureAwait(false);
+                            Environment.Exit(0);
+                        });
+                    }
+                }
+            );
+
+            mainForm = new Main();
+            if (System.Threading.Volatile.Read(ref shutdownRequestedEarly) == 1)
+                return;
+
             SplashScreen splashScreen = new SplashScreen(mainForm);
             splashScreen.ShowDialog();
+            if (System.Threading.Volatile.Read(ref shutdownRequestedEarly) == 1 || mainForm.IsDisposed)
+                return;
 
-            using var ipcHost = StartIpcHostIfConfigured(ipcPipe, () => mainForm.RequestIpcShutdown());
             Application.Run(mainForm);
         }
     }
@@ -149,24 +176,27 @@ internal static class Program
         );
         EventManager.SubscribeEvent("OnChangeStatusText", (string status) => Terminal.WriteLog($"[Status] {status}"));
 
-        BotCL.Initialize(ProfileManager.SelectedProfile);
-
-        var shutdownTriggered = false;
+        var shutdownTriggered = 0;
         using var ipcHost = StartIpcHostIfConfigured(
             ipcPipe,
             () =>
             {
-                shutdownTriggered = true;
+                if (System.Threading.Interlocked.Exchange(ref shutdownTriggered, 1) != 0)
+                    return;
+
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(150).ConfigureAwait(false);
+                    // Allow the IPC Shutdown ACK to flush before terminating the blocking stdin loop.
+                    await Task.Delay(250).ConfigureAwait(false);
                     Environment.Exit(0);
                 });
             }
         );
 
+        BotCL.Initialize(ProfileManager.SelectedProfile);
+
         bool running = true;
-        while (running && !shutdownTriggered)
+        while (running && System.Threading.Volatile.Read(ref shutdownTriggered) == 0)
         {
             var inputLine = Terminal.ReadLine();
             if (inputLine == null)

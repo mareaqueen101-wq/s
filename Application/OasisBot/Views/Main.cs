@@ -858,7 +858,7 @@ public partial class Main : UIWindow
             try
             {
                 var stopChildren = _stopManagedChildrenOnExit;
-                Task.Run(() => Kernel.BotManager.ShutdownAllAsync(stopChildren)).Wait(TimeSpan.FromSeconds(5));
+                Task.Run(() => Kernel.BotManager.ShutdownAllAsync(stopChildren)).Wait(TimeSpan.FromSeconds(7));
             }
             catch (Exception ex)
             {

@@ -28,6 +28,7 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
     {
         _onShutdownRequested = onShutdownRequested;
         _client = new BotIpcClient(pipeName, this);
+        _client.ErrorReceived += err => Log.Debug($"[IPC] Client read error: {err}");
         _stateChangedHandler = OnStateChanged;
         _logHandler = OnLogAdded;
     }
@@ -143,12 +144,12 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         payload.PosX = player.Position.X;
         payload.PosY = player.Position.Y;
         payload.PosZ = player.Position.ZOffset;
-        payload.IsDead = player.State.LifeState == Objects.LifeState.Dead;
+        payload.IsDead = player.State?.LifeState == Objects.LifeState.Dead;
         payload.IsTeleporting = player.Teleportation?.IsTeleporting == true;
 
         try
         {
-            var skills = player.Skills?.KnownSkills;
+            var skills = player.Skills?.KnownSkills?.ToArray();
             if (skills != null)
             {
                 foreach (var skill in skills)
@@ -176,12 +177,14 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         }
         catch (Exception ex)
         {
+            payload.IsPartial = true;
+            payload.Warnings.Add($"Skills snapshot incomplete: {ex.Message}");
             Log.Debug($"[IPC] Unable to snapshot known skills: {ex.Message}");
         }
 
         try
         {
-            var members = Game.Party?.Members;
+            var members = Game.Party?.Members?.ToArray();
             if (members != null)
             {
                 foreach (var member in members.Where(m => m != null && !string.IsNullOrWhiteSpace(m.Name)))
@@ -190,15 +193,25 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         }
         catch (Exception ex)
         {
+            payload.IsPartial = true;
+            payload.Warnings.Add($"Party snapshot incomplete: {ex.Message}");
             Log.Debug($"[IPC] Unable to snapshot party members: {ex.Message}");
         }
 
         try
         {
-            var items = player.Inventory?.GetNormalPartItems();
+            var items = player.Inventory?.GetNormalPartItems()?.ToArray();
             if (items != null)
             {
-                foreach (var item in items.Take(128))
+                payload.TotalInventoryCount = items.Length;
+                const int maxInventoryItems = 128;
+                if (items.Length > maxInventoryItems)
+                {
+                    payload.InventoryTruncated = true;
+                    payload.Warnings.Add($"Inventory capped at {maxInventoryItems} of {items.Length} items.");
+                }
+
+                foreach (var item in items.Take(maxInventoryItems))
                 {
                     if (item == null)
                         continue;
@@ -219,11 +232,21 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         }
         catch (Exception ex)
         {
+            payload.IsPartial = true;
+            payload.Warnings.Add($"Inventory snapshot incomplete: {ex.Message}");
             Log.Debug($"[IPC] Unable to snapshot inventory items: {ex.Message}");
         }
 
+        var stateTags = new List<string>();
+        if (payload.IsDead)
+            stateTags.Add("dead");
+        if (payload.IsTeleporting)
+            stateTags.Add("teleporting");
+        if (payload.IsPartial)
+            stateTags.Add("partial");
+        var suffix = stateTags.Count > 0 ? $" [{string.Join(", ", stateTags)}]" : string.Empty;
         payload.DataSourceMessage =
-            $"Live data captured for '{payload.CharacterName}' ({payload.KnownSkills.Count} skills, "
+            $"Live data captured for '{payload.CharacterName}'{suffix} ({payload.KnownSkills.Count} skills, "
             + $"{payload.PartyMembers.Count} party members, {payload.InventoryItems.Count} inventory items).";
         return payload;
     }

@@ -54,6 +54,7 @@ public sealed class BotInstance : IDisposable
     private int _restartAttempts;
     private bool _manualStopRequested;
     private bool _restartScheduled;
+    private bool _restartLimitLogged;
     private bool _disposed;
 
     public event Action<BotRuntimeSnapshot> SnapshotChanged;
@@ -148,7 +149,10 @@ public sealed class BotInstance : IDisposable
                 CancelPendingRestartLocked();
                 _manualStopRequested = false;
                 if (resetRestartCount)
+                {
                     _restartAttempts = 0;
+                    _restartLimitLogged = false;
+                }
 
                 if (configuration != null)
                     _lastConfiguration = configuration.DeepClone();
@@ -229,6 +233,13 @@ public sealed class BotInstance : IDisposable
                 _healthySinceUtc = null;
                 _processId = 0;
                 _memoryBytes = 0;
+                _ipcLatencyMs = 0;
+                _regionId = 0;
+                _posX = 0f;
+                _posY = 0f;
+                _posZ = 0f;
+                _isDead = false;
+                _isTeleporting = false;
                 _activityState = string.Empty;
                 _areaName = string.Empty;
                 _level = 0;
@@ -477,9 +488,11 @@ public sealed class BotInstance : IDisposable
     private void ApplyPoll(bool safeOnlyActiveFields, bool allowAutoRestart)
     {
         var shouldTriggerRestart = false;
+        var shouldLogRestartExhausted = false;
         var restartReason = string.Empty;
         var backoffSeconds = 5;
         var attemptNumber = 0;
+        var maxRestartsForLog = 0;
 
         try
         {
@@ -546,7 +559,10 @@ public sealed class BotInstance : IDisposable
                         var policy = _profile.RestartPolicy ?? new RestartPolicy();
                         var healthySec = (DateTime.UtcNow - _healthySinceUtc.Value).TotalSeconds;
                         if (healthySec >= policy.EffectiveResetWindowSeconds)
+                        {
                             _restartAttempts = 0;
+                            _restartLimitLogged = false;
+                        }
                     }
                     else if (_status is BotInstanceStatus.Error or BotInstanceStatus.Disconnected)
                     {
@@ -559,11 +575,32 @@ public sealed class BotInstance : IDisposable
                             _restartCts = new CancellationTokenSource();
                             shouldTriggerRestart = true;
                         }
+                        else if (
+                            !_manualStopRequested
+                            && !_restartScheduled
+                            && !_restartLimitLogged
+                            && _profile.RestartPolicy?.Enabled == true
+                            && _restartAttempts >= _profile.RestartPolicy.EffectiveMaxRestarts
+                        )
+                        {
+                            _restartLimitLogged = true;
+                            maxRestartsForLog = _profile.RestartPolicy.EffectiveMaxRestarts;
+                            shouldLogRestartExhausted = true;
+                        }
                     }
                 }
             }
 
             RaiseSnapshotChanged();
+
+            if (shouldLogRestartExhausted)
+            {
+                AppendLog(
+                    LogLevel.Warning,
+                    $"Auto-restart limit reached ({maxRestartsForLog}/{maxRestartsForLog}); "
+                        + "manual restart required."
+                );
+            }
 
             if (shouldTriggerRestart)
                 ScheduleAutoRestart(restartReason, backoffSeconds, attemptNumber);

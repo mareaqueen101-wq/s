@@ -436,16 +436,23 @@ public sealed partial class CharacterConfigDialog
         try
         {
             var data = await _liveDataProvider();
+            if (IsDisposed || Disposing)
+                return;
+
             _lastLiveData = data;
             PopulateLivePickers(data);
         }
         catch (Exception ex)
         {
+            if (IsDisposed || Disposing)
+                return;
+
             _lblLiveStatus.Text = $"Live query failed: {ex.Message}";
         }
         finally
         {
-            _btnQueryLive.Enabled = true;
+            if (!IsDisposed && !Disposing)
+                _btnQueryLive.Enabled = true;
         }
     }
 
@@ -480,7 +487,25 @@ public sealed partial class CharacterConfigDialog
         var sk = data.KnownSkills.Count;
         var pm = data.PartyMembers.Count;
         var it = data.InventoryItems.Count;
-        _lblLiveStatus.Text = $"Live: {data.CharacterName} @ {data.ServerName} | {pos} | {sk}sk {pm}pt {it}it";
+        var tags = new List<string>();
+        if (data.IsStale())
+        {
+            var age = Math.Max(0, (int)(DateTime.UtcNow - data.CapturedAtUtc).TotalSeconds);
+            tags.Add($"STALE {age}s");
+        }
+        if (data.IsDead)
+            tags.Add("DEAD");
+        if (data.IsTeleporting)
+            tags.Add("TP");
+        if (data.IsPartial)
+            tags.Add("PARTIAL");
+        if (data.InventoryTruncated)
+            tags.Add($"INV {it}/{data.TotalInventoryCount}");
+
+        var prefix = data.IsStale() ? "Stale" : "Live";
+        var suffix = tags.Count > 0 ? $" [{string.Join(", ", tags)}]" : string.Empty;
+        _lblLiveStatus.Text =
+            $"{prefix}: {data.CharacterName} @ {data.ServerName} | {pos} | {sk}sk {pm}pt {it}it{suffix}";
     }
 
     private void OnMatrixRarityChanged()

@@ -33,8 +33,8 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
     private string _instanceId = string.Empty;
     private int _heartbeatProbeInFlight;
     private int _failedHeartbeatProbes;
-    private bool _stopRequested;
-    private bool _disposed;
+    private volatile bool _stopRequested;
+    private volatile bool _disposed;
 
     public bool IsCurrentProcess => false;
     public bool SupportsPause => _ipcServer != null && _ipcServer.IsConnected;
@@ -639,6 +639,9 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
 
     private void TriggerHeartbeatRecoveryProbe(BotIpcServer server)
     {
+        if (_disposed || _stopRequested || server == null || !server.IsConnected)
+            return;
+
         if (Interlocked.CompareExchange(ref _heartbeatProbeInFlight, 1, 0) != 0)
             return;
 
@@ -646,6 +649,9 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         {
             try
             {
+                if (_disposed || _stopRequested || !server.IsConnected)
+                    return;
+
                 var ack = await server
                     .SendAckCommandAsync(IpcCommandTypes.Ping, Math.Min(_ipcCommandTimeoutMs, 2000))
                     .ConfigureAwait(false);
@@ -660,7 +666,8 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             }
             catch
             {
-                Interlocked.Increment(ref _failedHeartbeatProbes);
+                if (!_disposed && !_stopRequested)
+                    Interlocked.Increment(ref _failedHeartbeatProbes);
             }
             finally
             {
@@ -738,15 +745,17 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
 
         var exitCode = SafeExitCode(proc);
         bool unexpected;
+        string exitError;
         lock (_sync)
         {
             unexpected = !_stopRequested && exitCode != 0;
+            exitError = unexpected ? $"Child process exited unexpectedly (code {exitCode})." : string.Empty;
             if (unexpected)
-                _lastExitError = $"Child process exited unexpectedly (code {exitCode}).";
+                _lastExitError = exitError;
         }
 
         if (unexpected)
-            LogEmitted?.Invoke(_lastExitError, LogLevel.Error);
+            LogEmitted?.Invoke(exitError, LogLevel.Error);
         else
             LogEmitted?.Invoke($"Child process exited (code {exitCode}).", LogLevel.Notify);
     }

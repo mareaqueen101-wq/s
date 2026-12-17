@@ -134,14 +134,13 @@ public sealed class CharacterConfigStore
         lock (fileLock)
         {
             EnsureDirectory(_charactersRoot);
-            if (!File.Exists(path))
-            {
-                return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
-            }
 
             try
             {
-                var json = ConfigFileLock.WithFileLock(path, () => ConfigFileLock.ReadAllTextWithRetry(path));
+                var json = ConfigFileLock.WithFileLock(
+                    path,
+                    () => File.Exists(path) ? ConfigFileLock.ReadAllTextWithRetry(path) : null
+                );
                 if (string.IsNullOrWhiteSpace(json))
                     return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
 
@@ -325,7 +324,7 @@ public sealed class CharacterConfigStore
         return config;
     }
 
-    private static string BuildIdentityKey(CharacterProfile profile) =>
+    internal static string BuildIdentityKey(CharacterProfile profile) =>
         $"{profile.ProfileName}|{profile.ServerName}|{profile.CharacterName}";
 
     private static (string ServerName, string CharacterName) ParseLegacyFileName(string stem)

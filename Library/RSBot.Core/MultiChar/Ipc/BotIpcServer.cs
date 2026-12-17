@@ -30,12 +30,12 @@ public sealed class BotIpcServer : IDisposable
     private Task _readTask;
     private int _consecutiveTimeouts;
     private long _lastLatencyTicks;
-    private volatile bool _isConnected;
+    private int _isConnected;
     private volatile bool _disposed;
-    private DateTime? _lastHeartbeatUtc;
+    private long _lastHeartbeatUtcTicks;
 
     public string PipeName => _pipeName;
-    public bool IsConnected => _isConnected && !_disposed && _pipe.IsConnected;
+    public bool IsConnected => Volatile.Read(ref _isConnected) == 1 && !_disposed && _pipe.IsConnected;
 
     public int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
 
@@ -45,8 +45,8 @@ public sealed class BotIpcServer : IDisposable
     {
         get
         {
-            var raw = _lastHeartbeatUtc;
-            return raw;
+            var ticks = Interlocked.Read(ref _lastHeartbeatUtcTicks);
+            return ticks > 0 ? new DateTime(ticks, DateTimeKind.Utc) : null;
         }
     }
 
@@ -66,7 +66,7 @@ public sealed class BotIpcServer : IDisposable
             PipeDirection.InOut,
             maxNumberOfServerInstances: 1,
             PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
         );
     }
 
@@ -90,8 +90,8 @@ public sealed class BotIpcServer : IDisposable
 
         _reader = new StreamReader(_pipe, Utf8NoBom, detectEncodingFromByteOrderMarks: false, 4096, leaveOpen: true);
         _writer = new StreamWriter(_pipe, Utf8NoBom, 4096, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
-        _isConnected = true;
-        _lastHeartbeatUtc = DateTime.UtcNow;
+        Volatile.Write(ref _isConnected, 1);
+        Interlocked.Exchange(ref _lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
         _readTask = Task.Run(() => ReadLoopAsync(_cts.Token), _cts.Token);
     }
 
@@ -123,7 +123,7 @@ public sealed class BotIpcServer : IDisposable
             sw.Stop();
             Interlocked.Exchange(ref _lastLatencyTicks, sw.Elapsed.Ticks);
             Interlocked.Exchange(ref _consecutiveTimeouts, 0);
-            _lastHeartbeatUtc = DateTime.UtcNow;
+            Interlocked.Exchange(ref _lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
             return response;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && !_cts.IsCancellationRequested)
@@ -199,7 +199,7 @@ public sealed class BotIpcServer : IDisposable
                     continue;
                 }
 
-                _lastHeartbeatUtc = DateTime.UtcNow;
+                Interlocked.Exchange(ref _lastHeartbeatUtcTicks, DateTime.UtcNow.Ticks);
                 Interlocked.Exchange(ref _consecutiveTimeouts, 0);
                 DispatchIncoming(message);
             }
@@ -252,8 +252,7 @@ public sealed class BotIpcServer : IDisposable
 
     private void MarkDisconnected()
     {
-        var wasConnected = _isConnected;
-        _isConnected = false;
+        var wasConnected = Interlocked.Exchange(ref _isConnected, 0) == 1;
 
         foreach (var pair in _pending)
         {
@@ -276,7 +275,7 @@ public sealed class BotIpcServer : IDisposable
             return;
 
         _disposed = true;
-        _isConnected = false;
+        Volatile.Write(ref _isConnected, 0);
 
         try
         {

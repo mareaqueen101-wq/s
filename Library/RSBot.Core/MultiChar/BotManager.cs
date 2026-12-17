@@ -15,6 +15,9 @@ namespace RSBot.Core.MultiChar;
 public sealed class BotManager : IDisposable
 {
     private readonly object _manifestLock = new();
+    private readonly object _launchLock = new();
+    private readonly HashSet<string> _reservedLaunchKeys = new(StringComparer.OrdinalIgnoreCase);
+    private int _reservedLaunchSlots;
     private readonly CharacterConfigStore _store;
     private readonly Func<CharacterProfile, CharacterConfigStore, IBotInstanceRuntime> _runtimeFactory;
     private readonly ConcurrentDictionary<string, BotInstance> _instances = new(StringComparer.OrdinalIgnoreCase);
@@ -372,7 +375,27 @@ public sealed class BotManager : IDisposable
             instance.SetCachedConfiguration(configuration);
             instance.AppendLog(LogLevel.Notify, "Configuration saved.");
             if (instance.IsActive && !instance.IsCurrentProcess)
-                _ = instance.ReloadConfigAsync(CancellationToken.None);
+            {
+                _ = instance
+                    .ReloadConfigAsync(CancellationToken.None)
+                    .ContinueWith(
+                        t =>
+                        {
+                            if (t.IsFaulted && t.Exception != null)
+                            {
+                                instance.AppendLog(
+                                    LogLevel.Warning,
+                                    $"Config reload faulted: {t.Exception.GetBaseException().Message}"
+                                );
+                            }
+                            else if (t.IsCompletedSuccessfully && !t.Result.Success)
+                            {
+                                instance.AppendLog(LogLevel.Warning, $"Config reload failed: {t.Result.ErrorMessage}");
+                            }
+                        },
+                        TaskScheduler.Default
+                    );
+            }
         }
     }
 
@@ -412,31 +435,65 @@ public sealed class BotManager : IDisposable
             return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
 
         var profile = instance.GetProfileCopy();
-        if (!instance.IsActive && HasDuplicateActiveInstance(instance, profile))
-        {
-            var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
-            var dupMessage = $"Duplicate launch blocked: {label} is already active.";
-            instance.AppendLog(LogLevel.Warning, dupMessage);
-            return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, dupMessage);
-        }
+        var identityKey = CharacterConfigStore.BuildIdentityKey(profile);
+        var reserved = false;
 
         if (!instance.IsActive)
         {
-            var limit = MaxConcurrentInstances;
-            if (limit > 0)
+            lock (_launchLock)
             {
-                var activeCount = _instances.Values.Count(i => i.IsActive);
-                if (activeCount >= limit)
+                if (_reservedLaunchKeys.Contains(identityKey) || HasDuplicateActiveInstance(instance, profile))
                 {
-                    var message = $"Concurrent instance limit reached ({limit}).";
-                    instance.AppendLog(LogLevel.Warning, message);
-                    return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, message);
+                    var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
+                    var dupMessage = $"Duplicate launch blocked: {label} is already active.";
+                    instance.AppendLog(LogLevel.Warning, dupMessage);
+                    return BotOperationResult.Fail(
+                        characterId,
+                        profile.CharacterName,
+                        instance.CurrentStatus,
+                        dupMessage
+                    );
                 }
+
+                var limit = MaxConcurrentInstances;
+                if (limit > 0)
+                {
+                    var activeCount = _instances.Values.Count(i => i.IsActive) + _reservedLaunchSlots;
+                    if (activeCount >= limit)
+                    {
+                        var message = $"Concurrent instance limit reached ({limit}).";
+                        instance.AppendLog(LogLevel.Warning, message);
+                        return BotOperationResult.Fail(
+                            characterId,
+                            profile.CharacterName,
+                            instance.CurrentStatus,
+                            message
+                        );
+                    }
+                }
+
+                _reservedLaunchKeys.Add(identityKey);
+                _reservedLaunchSlots++;
+                reserved = true;
             }
         }
 
-        var config = GetConfiguration(characterId);
-        return await instance.StartAsync(config, token).ConfigureAwait(false);
+        try
+        {
+            var config = GetConfiguration(characterId);
+            return await instance.StartAsync(config, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (reserved)
+            {
+                lock (_launchLock)
+                {
+                    _reservedLaunchKeys.Remove(identityKey);
+                    _reservedLaunchSlots = Math.Max(0, _reservedLaunchSlots - 1);
+                }
+            }
+        }
     }
 
     public async Task<BotOperationResult> StopInstanceAsync(string characterId, CancellationToken token = default)
@@ -482,6 +539,15 @@ public sealed class BotManager : IDisposable
 
         if (!_instances.TryGetValue(characterId, out var instance))
             return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        var profile = instance.GetProfileCopy();
+        if (!instance.IsActive && HasDuplicateActiveInstance(instance, profile))
+        {
+            var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
+            var dupMessage = $"Duplicate restart blocked: {label} is already active.";
+            instance.AppendLog(LogLevel.Warning, dupMessage);
+            return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, dupMessage);
+        }
 
         var config = GetConfiguration(characterId);
         return await instance.RestartAsync(config, token).ConfigureAwait(false);
@@ -785,21 +851,27 @@ public sealed class BotManager : IDisposable
 
     public async Task ShutdownAllAsync(bool stopChildProcesses, CancellationToken token = default)
     {
-        foreach (var instance in _instances.Values.ToArray())
+        var targets = _instances
+            .Values.ToArray()
+            .Where(instance => (instance.IsCurrentProcess || stopChildProcesses) && instance.IsActive)
+            .ToArray();
+
+        if (targets.Length == 0)
+            return;
+
+        var tasks = targets.Select(async instance =>
         {
-            if (instance.IsCurrentProcess || stopChildProcesses)
+            try
             {
-                try
-                {
-                    if (instance.IsActive)
-                        await instance.StopAsync(token).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug($"[BotManager] Shutdown error for '{instance.Id}': {ex.Message}");
-                }
+                await instance.StopAsync(token).ConfigureAwait(false);
             }
-        }
+            catch (Exception ex)
+            {
+                Log.Debug($"[BotManager] Shutdown error for '{instance.Id}': {ex.Message}");
+            }
+        });
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     private bool HasDuplicateActiveInstance(BotInstance target, CharacterProfile profile)

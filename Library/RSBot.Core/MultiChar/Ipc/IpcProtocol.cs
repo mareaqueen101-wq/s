@@ -13,11 +13,12 @@ namespace RSBot.Core.MultiChar.Ipc;
 public static class IpcProtocolConstants
 {
     public const int CurrentVersion = 1;
-    public const int MaxMessageBytes = 65536;
+    public const int MaxMessageBytes = 262144;
     public const int DefaultCommandTimeoutMs = 5000;
     public const int DefaultConnectTimeoutMs = 15000;
     public const int DefaultTelemetryIntervalMs = 1000;
     public const int HeartbeatTimeoutMs = 10000;
+    public const int LiveDataStaleAfterSeconds = 30;
 }
 
 public enum IpcMessageKind
@@ -276,10 +277,23 @@ public sealed class IpcLiveGameDataPayload
     public string CurrentAreaName { get; set; } = string.Empty;
     public bool IsDead { get; set; }
     public bool IsTeleporting { get; set; }
+    public bool IsPartial { get; set; }
+    public bool InventoryTruncated { get; set; }
+    public int TotalInventoryCount { get; set; }
+    public System.Collections.Generic.List<string> Warnings { get; set; } = new();
     public System.Collections.Generic.List<IpcSkillInfo> KnownSkills { get; set; } = new();
     public System.Collections.Generic.List<string> PartyMembers { get; set; } = new();
     public System.Collections.Generic.List<IpcItemInfo> InventoryItems { get; set; } = new();
     public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public bool IsStale(int maxAgeSeconds = IpcProtocolConstants.LiveDataStaleAfterSeconds)
+    {
+        if (CapturedAtUtc == default)
+            return true;
+
+        var ageSeconds = (DateTime.UtcNow - CapturedAtUtc).TotalSeconds;
+        return ageSeconds > Math.Max(1, maxAgeSeconds);
+    }
 }
 
 public sealed class IpcLiveDataResponse

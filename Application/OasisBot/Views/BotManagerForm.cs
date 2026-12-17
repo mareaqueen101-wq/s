@@ -530,7 +530,12 @@ public sealed class BotManagerForm : UIWindowBase
             s.Status is BotInstanceStatus.Stopped or BotInstanceStatus.Error or BotInstanceStatus.Disconnected
         );
         var anyActive = selectedSnaps.Any(s =>
-            s.Status is BotInstanceStatus.Running or BotInstanceStatus.Paused or BotInstanceStatus.Starting
+            s.Status
+                is BotInstanceStatus.Running
+                    or BotInstanceStatus.Pausing
+                    or BotInstanceStatus.Paused
+                    or BotInstanceStatus.Starting
+                    or BotInstanceStatus.Restarting
         );
         var anyCanPause = selectedSnaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Running);
         var anyCanResume = selectedSnaps.Any(s => s.SupportsPause && s.Status == BotInstanceStatus.Paused);
@@ -920,6 +925,9 @@ public sealed class BotManagerForm : UIWindowBase
 
     private void ShowBatchOutcome(string actionName, IReadOnlyList<BotOperationResult> results)
     {
+        if (IsDisposed || Disposing)
+            return;
+
         var ok = results.Count(r => r.Success);
         var failed = results.Where(r => !r.Success).ToArray();
         SetFeedback($"{actionName}: {ok} succeeded, {failed.Length} failed.");
@@ -1187,10 +1195,17 @@ public sealed class BotManagerForm : UIWindowBase
         button.FlatAppearance.BorderColor = palette.Border;
     }
 
-    private void SetFeedback(string message) => _lblStatusFeedback.Text = message;
+    private void SetFeedback(string message)
+    {
+        if (!IsDisposed && !Disposing)
+            _lblStatusFeedback.Text = message;
+    }
 
     private void ShowError(string title, string message)
     {
+        if (IsDisposed || Disposing)
+            return;
+
         SetFeedback($"Error: {message}");
         MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
     }

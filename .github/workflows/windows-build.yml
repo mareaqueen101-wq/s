@@ -272,7 +272,8 @@ jobs:
               $classes = @(
                 'AssistantBotConfigTests', 'CommandCenterTests', 'ConfigTests', 'EventManagerTests',
                 'HardeningRegressionTests', 'MultiCharTests', 'MultiCharPhase2Tests', 'MultiCharPhase3Tests',
-                'PacketAndFileReaderTests', 'ProfileManagerTests', 'RepairHammerTests', 'SummaryOverlayTests',
+                'MultiCharPhase4Tests', 'PacketAndFileReaderTests', 'ProfileManagerTests', 'RepairHammerTests',
+                'SummaryOverlayTests',
                 'UiDesignAndPerfTests'
               )
               $bad = @()
