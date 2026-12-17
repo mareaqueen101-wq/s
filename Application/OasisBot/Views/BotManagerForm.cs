@@ -148,9 +148,12 @@ public sealed class BotManagerForm : UIWindowBase
         ConfigureButton(_btnImportCurrent, "Import Current", 112, (_, _) => ImportCurrentCharacter());
         ConfigureButton(_btnImportLegacy, "Import Legacy", 108, (_, _) => ImportLegacyProfiles());
 
-        globalFlow.Controls.AddRange(
-            new Control[] { _btnStartAll, _btnStopAll, _btnRefresh, _btnAdd, _btnImportCurrent, _btnImportLegacy }
-        );
+        globalFlow.Controls.Add(_btnStartAll);
+        globalFlow.Controls.Add(_btnStopAll);
+        globalFlow.Controls.Add(_btnRefresh);
+        globalFlow.Controls.Add(_btnAdd);
+        globalFlow.Controls.Add(_btnImportCurrent);
+        globalFlow.Controls.Add(_btnImportLegacy);
         _globalBar.Controls.Add(globalFlow);
 
         _instanceBar.Dock = DockStyle.Top;
@@ -165,9 +168,13 @@ public sealed class BotManagerForm : UIWindowBase
         ConfigureButton(_btnConfig, "Configure", 86, (_, _) => ConfigureSelectedCharacter());
         ConfigureButton(_btnRemove, "Remove", 78, async (_, _) => await RemoveSelectedCharacterAsync());
 
-        instanceFlow.Controls.AddRange(
-            new Control[] { _btnStart, _btnStop, _btnPauseResume, _btnRestart, _btnEdit, _btnConfig, _btnRemove }
-        );
+        instanceFlow.Controls.Add(_btnStart);
+        instanceFlow.Controls.Add(_btnStop);
+        instanceFlow.Controls.Add(_btnPauseResume);
+        instanceFlow.Controls.Add(_btnRestart);
+        instanceFlow.Controls.Add(_btnEdit);
+        instanceFlow.Controls.Add(_btnConfig);
+        instanceFlow.Controls.Add(_btnRemove);
         _instanceBar.Controls.Add(instanceFlow);
 
         _split.Dock = DockStyle.Fill;
@@ -446,19 +453,20 @@ public sealed class BotManagerForm : UIWindowBase
         var filter = _comboLogFilter.SelectedItem as string ?? "All";
         var entries = _manager.GetLogs(_selectedId);
         if (filter != "All")
-        {
-            entries = entries
-                .Where(e =>
-                    string.Equals(e.Level.ToString(), filter, StringComparison.OrdinalIgnoreCase)
-                    || (filter == "Error" && e.Level == LogLevel.Fatal)
-                )
-                .ToArray();
-        }
+            entries = entries.Where(e => MatchesLogFilter(e, filter)).ToArray();
 
         var lines = entries.Select(e => $"[{e.TimestampUtc.ToLocalTime():HH:mm:ss}] [{e.Level}] {e.Message}");
         _txtLogs.Text = string.Join(Environment.NewLine, lines);
         _txtLogs.SelectionStart = _txtLogs.TextLength;
         _txtLogs.ScrollToCaret();
+    }
+
+    private static bool MatchesLogFilter(CharacterLogEntry entry, string filter)
+    {
+        if (string.Equals(entry.Level.ToString(), filter, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return filter == "Error" && entry.Level == LogLevel.Fatal;
     }
 
     private void ClearSelectedLogs()

@@ -280,14 +280,17 @@ public sealed class MultiCharTests : IDisposable
     {
         var legacyDir = Path.Combine(_userRoot, "Default");
         Directory.CreateDirectory(legacyDir);
-        var legacyFile = Path.Combine(legacyDir, "Aege_CharA.json");
-        File.WriteAllText(legacyFile, "{}");
 
         using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
         manager.Load();
 
         var charA = manager.AddCharacter(MakeProfile("CharA"));
         var charB = manager.AddCharacter(MakeProfile("CharB"));
+
+        // Write a legacy User/ config file for CharA after Load() (so auto-migration didn't duplicate it)
+        // and verify deleting CharA removes only Configurations/Characters/<idA>.json.
+        var legacyFile = Path.Combine(legacyDir, "Aege_CharA.json");
+        File.WriteAllText(legacyFile, "{}");
 
         var pathA = manager.Store.GetCharacterConfigPath(charA.Id);
         var pathB = manager.Store.GetCharacterConfigPath(charB.Id);
