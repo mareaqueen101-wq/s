@@ -99,6 +99,7 @@ internal sealed class AssistantBot
             if (sameRegion && masterPlayer != null && distanceToMaster <= followDistance)
             {
                 _navigator.Clear();
+                StopFollowingMovement(playerPos);
             }
             else
             {
@@ -127,16 +128,17 @@ internal sealed class AssistantBot
             if (distanceToMaster > followDistance)
             {
                 SetState(AssistantState.Returning);
-                MoveToward(playerPos, masterPos, master.Name);
+                MoveToward(playerPos, masterPos, followDistance, master.Name);
             }
             else
             {
+                StopFollowingMovement(playerPos);
+
                 // Reuse the Items tab pickup configuration anchored on the party master instead of a saved training spot.
                 Bundles.Loot.Invoke(masterPos, followDistance);
                 if (PickupManager.RunningPlayerPickup)
                     return;
 
-                _hasLastMoveDestination = false;
                 SetState(AssistantState.Following);
                 Log.Status($"Assistant: following {master.Name} (combat off)");
             }
@@ -150,7 +152,7 @@ internal sealed class AssistantBot
                 ClearSelectedTarget();
 
             SetState(AssistantState.Returning);
-            MoveToward(playerPos, masterPos, master.Name);
+            MoveToward(playerPos, masterPos, followDistance, master.Name);
             return;
         }
 
@@ -187,21 +189,28 @@ internal sealed class AssistantBot
         if (distanceToMaster > followDistance)
         {
             SetState(AssistantState.Returning);
-            MoveToward(playerPos, masterPos, master.Name);
+            MoveToward(playerPos, masterPos, followDistance, master.Name);
             return;
         }
 
-        _hasLastMoveDestination = false;
+        StopFollowingMovement(playerPos);
         SetState(AssistantState.Following);
         Log.Status($"Assistant: following {master.Name}");
     }
 
-    private void MoveToward(Position playerPos, Position masterPos, string masterName)
+    private void MoveToward(Position playerPos, Position masterPos, int followDistance, string masterName)
     {
         if (Game.Player.InAction)
             return;
 
-        var clampedStep = ClampStepPosition(playerPos, masterPos, MaxMoveStepDistance);
+        var followTarget = ComputeFollowTarget(playerPos, masterPos, followDistance);
+        if (followTarget.DistanceTo(playerPos) <= 0.25)
+        {
+            StopFollowingMovement(playerPos);
+            return;
+        }
+
+        var clampedStep = ClampStepPosition(playerPos, followTarget, MaxMoveStepDistance);
         var hasClearStep = _navigator.TryComputeAvoidanceStep(
             playerPos,
             clampedStep,
@@ -316,6 +325,30 @@ internal sealed class AssistantBot
             return true;
 
         return !hasTarget && distanceToMaster > followDistance;
+    }
+
+    private void StopFollowingMovement(Position playerPos)
+    {
+        if (_hasLastMoveDestination && Game.Player.Movement.Moving && !Game.Player.InAction)
+            Game.Player.MoveTo(playerPos, sleep: false);
+
+        _hasLastMoveDestination = false;
+    }
+
+    internal static Position ComputeFollowTarget(Position playerPos, Position masterPos, int followDistance)
+    {
+        var distance = playerPos.DistanceTo(masterPos);
+        if (distance <= followDistance || distance <= 0.001)
+            return playerPos;
+
+        // Stop slightly inside followDistance so rounding or minor drift doesn't immediately re-trigger movement.
+        var stopMargin = Math.Min(0.5, followDistance * 0.1);
+        var desiredDistanceFromMaster = Math.Max(0.0, followDistance - stopMargin);
+        var travelDistance = Math.Max(0.0, distance - desiredDistanceFromMaster);
+        if (travelDistance <= 0.001)
+            return playerPos;
+
+        return ClampStepPosition(playerPos, masterPos, travelDistance);
     }
 
     internal static Position ClampStepPosition(Position from, Position to, double maxStep)
