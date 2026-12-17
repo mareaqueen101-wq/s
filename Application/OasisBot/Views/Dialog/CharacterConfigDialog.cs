@@ -1394,26 +1394,20 @@ public sealed class CharacterConfigDialog : UIWindowBase
         return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
     }
 
-    private static void AddMultilineField(
-        Control parent,
-        string label,
-        System.Windows.Forms.TextBox textBox,
-        int y,
-        int height
-    )
+    private static void AddMultilineField(Control p, string lbl, System.Windows.Forms.TextBox tb, int y, int h)
     {
-        parent.Controls.Add(
+        p.Controls.Add(
             new System.Windows.Forms.Label
             {
-                Text = label,
+                Text = lbl,
                 Bounds = new Rectangle(0, y + 2, 120, 20),
                 TextAlign = ContentAlignment.MiddleLeft,
             }
         );
-        textBox.Multiline = true;
-        textBox.ScrollBars = ScrollBars.Vertical;
-        textBox.Bounds = new Rectangle(124, y, parent.Width - 132, height);
-        parent.Controls.Add(textBox);
+        tb.Multiline = true;
+        tb.ScrollBars = ScrollBars.Vertical;
+        tb.Bounds = new Rectangle(124, y, p.Width - 132, h);
+        p.Controls.Add(tb);
     }
 
     private static void AddAlarmRow(
@@ -1436,13 +1430,19 @@ public sealed class CharacterConfigDialog : UIWindowBase
 
     private static List<string> SplitLines(string text)
     {
+        var result = new List<string>();
         if (string.IsNullOrWhiteSpace(text))
-            return new List<string>();
+            return result;
 
-        return text.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
-            .ToList();
+        var lines = text.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length > 0)
+                result.Add(trimmed);
+        }
+
+        return result;
     }
 
     private static bool TryParseMonsterRarities(string text, out List<MonsterRarity> rarities, out string badToken)

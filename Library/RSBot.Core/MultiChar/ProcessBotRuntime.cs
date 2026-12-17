@@ -230,7 +230,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 process.Exited -= CancelOnExit;
             }
 
-            LogEmitted?.Invoke($"IPC channel connected for PID {process.Id}.", LogLevel.Info);
+            LogEmitted?.Invoke($"IPC channel connected for PID {process.Id}.", LogLevel.Notify);
         }
         catch (Exception ex)
         {
@@ -417,13 +417,13 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         {
             var exitCode = SafeExitCode(process);
             var cleanStop = stopRequested || exitCode == 0;
-            var err = cleanStop
-                ? string.Empty
-                : (
-                    string.IsNullOrEmpty(lastExitError)
-                        ? $"Process exited unexpectedly (code {exitCode})."
-                        : lastExitError
-                );
+            var err = string.Empty;
+            if (!cleanStop)
+            {
+                err = string.IsNullOrEmpty(lastExitError)
+                    ? $"Process exited unexpectedly (code {exitCode})."
+                    : lastExitError;
+            }
 
             return new BotRuntimePollResult
             {
@@ -461,29 +461,34 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         var heartbeatAgeMs = lastHeartbeat.HasValue
             ? (DateTime.UtcNow - lastHeartbeat.Value).TotalMilliseconds
             : double.MaxValue;
-        var ipcTimedOut =
-            ipcConnected
-            && (
-                server.ConsecutiveTimeouts > 0
-                || (lastHeartbeat.HasValue && heartbeatAgeMs > IpcProtocolConstants.HeartbeatTimeoutMs)
-            );
-        var ipcStatus = !ipcConnected
-            ? "Disconnected"
-            : ipcTimedOut
-                ? "Timeout"
-                : "Connected";
+        var staleHeartbeat = lastHeartbeat.HasValue && heartbeatAgeMs > IpcProtocolConstants.HeartbeatTimeoutMs;
+        var ipcTimedOut = ipcConnected && (server.ConsecutiveTimeouts > 0 || staleHeartbeat);
+
+        string ipcStatus;
+        if (!ipcConnected)
+            ipcStatus = "Disconnected";
+        else if (ipcTimedOut)
+            ipcStatus = "Timeout";
+        else
+            ipcStatus = "Connected";
 
         if (telemetry == null)
         {
-            var fallbackStage = !string.IsNullOrWhiteSpace(lastIpcError)
-                ? BotHealthStage.Error
-                : BotHealthStage.ProcessRunning;
+            var fallbackStage = BotHealthStage.ProcessRunning;
+            if (!string.IsNullOrWhiteSpace(lastIpcError))
+                fallbackStage = BotHealthStage.Error;
+
+            var fallbackStatus = IpcTelemetryPayload.ComputeStatus(fallbackStage);
+            if (ipcTimedOut)
+            {
+                fallbackStage = BotHealthStage.Disconnected;
+                fallbackStatus = BotInstanceStatus.Disconnected;
+            }
+
             return new BotRuntimePollResult
             {
-                Status = ipcTimedOut
-                    ? BotInstanceStatus.Disconnected
-                    : IpcTelemetryPayload.ComputeStatus(fallbackStage),
-                Stage = ipcTimedOut ? BotHealthStage.Disconnected : fallbackStage,
+                Status = fallbackStatus,
+                Stage = fallbackStage,
                 ProcessRunning = true,
                 IpcConnected = ipcConnected,
                 IpcStatus = ipcStatus,
@@ -495,15 +500,18 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             };
         }
 
-        var effectiveError = ipcTimedOut
-            ? "IPC heartbeat timed out."
-            : !string.IsNullOrWhiteSpace(telemetry.LastError)
-                ? telemetry.LastError
-                : lastIpcError;
+        string effectiveError;
+        if (ipcTimedOut)
+            effectiveError = "IPC heartbeat timed out.";
+        else if (!string.IsNullOrWhiteSpace(telemetry.LastError))
+            effectiveError = telemetry.LastError;
+        else
+            effectiveError = lastIpcError;
 
-        var stage = ipcTimedOut
-            ? BotHealthStage.Disconnected
-            : IpcTelemetryPayload.ComputeStage(
+        var stage = BotHealthStage.Disconnected;
+        if (!ipcTimedOut)
+        {
+            stage = IpcTelemetryPayload.ComputeStage(
                 processRunning: true,
                 telemetry.BotInitialized,
                 telemetry.ClientConnected,
@@ -513,6 +521,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 telemetry.BotDisconnected,
                 effectiveError
             );
+        }
 
         return new BotRuntimePollResult
         {
@@ -630,7 +639,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
     private void OnOutputDataReceived(object sender, DataReceivedEventArgs e)
     {
         if (!string.IsNullOrEmpty(e.Data))
-            LogEmitted?.Invoke(e.Data, LogLevel.Info);
+            LogEmitted?.Invoke(e.Data, LogLevel.Notify);
     }
 
     private void OnErrorDataReceived(object sender, DataReceivedEventArgs e)

@@ -376,17 +376,22 @@ public sealed class BotManager : IDisposable
         }
     }
 
-    public async Task<BotOperationResult> ReloadInstanceConfigAsync(
-        string characterId,
-        CancellationToken token = default
-    )
+    public Task<BotOperationResult> ReloadInstanceConfigAsync(string characterId, CancellationToken token = default)
     {
         ThrowIfDisposed();
 
         if (!_instances.TryGetValue(characterId, out var instance))
-            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+        {
+            var notFound = BotOperationResult.Fail(
+                characterId,
+                string.Empty,
+                BotInstanceStatus.Error,
+                "Character not found."
+            );
+            return Task.FromResult(notFound);
+        }
 
-        return await instance.ReloadConfigAsync(token).ConfigureAwait(false);
+        return instance.ReloadConfigAsync(token);
     }
 
     public CharacterProfile GetProfile(string characterId)
@@ -409,9 +414,8 @@ public sealed class BotManager : IDisposable
         var profile = instance.GetProfileCopy();
         if (!instance.IsActive && HasDuplicateActiveInstance(instance, profile))
         {
-            var dupMessage =
-                $"Duplicate launch blocked: '{profile.CharacterName}' ({profile.ServerName} / "
-                + $"{profile.ProfileName}) is already active.";
+            var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
+            var dupMessage = $"Duplicate launch blocked: {label} is already active.";
             instance.AppendLog(LogLevel.Warning, dupMessage);
             return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, dupMessage);
         }
@@ -426,12 +430,7 @@ public sealed class BotManager : IDisposable
                 {
                     var message = $"Concurrent instance limit reached ({limit}).";
                     instance.AppendLog(LogLevel.Warning, message);
-                    return BotOperationResult.Fail(
-                        characterId,
-                        profile.CharacterName,
-                        instance.CurrentStatus,
-                        message
-                    );
+                    return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, message);
                 }
             }
         }

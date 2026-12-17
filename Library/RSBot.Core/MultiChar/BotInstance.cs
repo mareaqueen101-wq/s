@@ -343,7 +343,7 @@ public sealed class BotInstance : IDisposable
             var result = await _runtime.ReloadConfigAsync(callerToken).ConfigureAwait(false);
             ApplyPoll(safeOnlyActiveFields: true, allowAutoRestart: false);
             if (result.Success)
-                AppendLog(LogLevel.Info, "Configuration reloaded on active runtime.");
+                AppendLog(LogLevel.Notify, "Configuration reloaded on active runtime.");
 
             return new BotOperationResult
             {

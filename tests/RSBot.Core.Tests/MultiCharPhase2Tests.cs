@@ -594,7 +594,7 @@ public sealed class MultiCharPhase2Tests : IDisposable
             StartCount++;
             _crashed = false;
             _running = true;
-            LogEmitted?.Invoke($"Started #{StartCount}", LogLevel.Info);
+            LogEmitted?.Invoke($"Started #{StartCount}", LogLevel.Notify);
             return Task.CompletedTask;
         }
 

@@ -118,7 +118,7 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
             }
         }
 
-        LogEmitted?.Invoke($"Reloaded local configuration for '{charName}'.", LogLevel.Info);
+        LogEmitted?.Invoke($"Reloaded local configuration for '{charName}'.", LogLevel.Notify);
         var status = PollStatus().Status;
         return Task.FromResult(BotOperationResult.Ok(string.Empty, charName, status));
     }
