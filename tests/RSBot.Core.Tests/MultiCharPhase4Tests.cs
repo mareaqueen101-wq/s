@@ -127,6 +127,22 @@ public sealed class MultiCharPhase4Tests : IDisposable
         var handler = new Phase4IpcHandler(new IpcLiveGameDataPayload());
         var errorTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        var trace = Path.Combine(Path.GetTempPath(), "p4-over-trace.txt");
+        void Mark(string s)
+        {
+            try
+            {
+                File.AppendAllText(trace, $"{DateTime.UtcNow:HH:mm:ss.fff} {s}\n");
+            }
+            catch { }
+        }
+        try
+        {
+            File.Delete(trace);
+        }
+        catch { }
+
+        Mark("1:start");
         using var serverPipe = new System.IO.Pipes.NamedPipeServerStream(
             pipeName,
             System.IO.Pipes.PipeDirection.InOut,
@@ -135,11 +151,18 @@ public sealed class MultiCharPhase4Tests : IDisposable
             System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly
         );
         using var client = new BotIpcClient(pipeName, handler, telemetryIntervalMs: 5000);
-        client.ErrorReceived += err => errorTcs.TrySetResult(err);
+        client.ErrorReceived += err =>
+        {
+            Mark($"err:{err}");
+            errorTcs.TrySetResult(err);
+        };
+        client.Disconnected += () => Mark("disconnected");
 
+        Mark("2:accepting");
         var accept = serverPipe.WaitForConnectionAsync();
         await client.ConnectAsync(5000);
         await accept;
+        Mark("3:connected");
 
         var payloadBytes = new System.Text.UTF8Encoding(false).GetBytes(
             new string('x', IpcProtocolConstants.MaxMessageBytes + 128) + "\n"
@@ -158,16 +181,23 @@ public sealed class MultiCharPhase4Tests : IDisposable
                         .ConfigureAwait(false);
                     offset += len;
                 }
+                Mark($"4:write-done offset={offset}");
             }
-            catch (IOException) { }
-            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Mark($"4:write-ex {ex.GetType().Name} offset={offset}");
+            }
         });
 
+        Mark("5:await-error");
         var error = await errorTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Mark("6:got-error");
         writeCts.Cancel();
         await writeTask.WaitAsync(TimeSpan.FromSeconds(3));
+        Mark("7:write-awaited");
         Assert.Contains("exceeded", error, StringComparison.OrdinalIgnoreCase);
         Assert.False(client.IsConnected);
+        Mark("8:exiting-using");
     }
 
     [Fact]

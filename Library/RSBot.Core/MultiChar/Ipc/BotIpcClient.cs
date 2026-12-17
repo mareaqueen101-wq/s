@@ -29,7 +29,23 @@ public sealed class BotIpcClient : IDisposable
     private int _isConnected;
     private volatile bool _disposed;
 
-    public bool IsConnected => Volatile.Read(ref _isConnected) == 1 && !_disposed && _pipe != null && _pipe.IsConnected;
+    public bool IsConnected
+    {
+        get
+        {
+            if (Volatile.Read(ref _isConnected) != 1 || _disposed || _pipe == null)
+                return false;
+
+            try
+            {
+                return _pipe.IsConnected;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+    }
 
     public event Action<string> ErrorReceived;
     public event Action Disconnected;

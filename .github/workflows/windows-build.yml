@@ -300,6 +300,11 @@ jobs:
               }
               if ($bad.Count -gt 0) { $diag = "$diag | FAIL_CLASSES: $($bad -join ', ')" }
             } catch {}
+            $traceFile = Join-Path $env:TEMP 'p4-over-trace.txt'
+            if (Test-Path $traceFile) {
+              $traceTxt = (Get-Content -Path $traceFile -Raw).Trim()
+              $diag = "$diag | TRACE: $traceTxt"
+            }
             $esc = ($diag -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
             if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
             Write-Host "::error title=Core Tests failed::$esc"

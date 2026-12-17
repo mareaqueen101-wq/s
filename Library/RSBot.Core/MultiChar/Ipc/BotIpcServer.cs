@@ -35,7 +35,23 @@ public sealed class BotIpcServer : IDisposable
     private long _lastHeartbeatUtcTicks;
 
     public string PipeName => _pipeName;
-    public bool IsConnected => Volatile.Read(ref _isConnected) == 1 && !_disposed && _pipe.IsConnected;
+    public bool IsConnected
+    {
+        get
+        {
+            if (Volatile.Read(ref _isConnected) != 1 || _disposed)
+                return false;
+
+            try
+            {
+                return _pipe.IsConnected;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+    }
 
     public int ConsecutiveTimeouts => Volatile.Read(ref _consecutiveTimeouts);
 
