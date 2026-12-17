@@ -292,9 +292,10 @@ public sealed class BotInstance : IDisposable
     {
         lock (_stateLock)
         {
-            var uptime = _startedAtUtc.HasValue && _status is BotInstanceStatus.Running or BotInstanceStatus.Paused
-                ? DateTime.UtcNow - _startedAtUtc.Value
-                : TimeSpan.Zero;
+            var uptime =
+                _startedAtUtc.HasValue && _status is BotInstanceStatus.Running or BotInstanceStatus.Paused
+                    ? DateTime.UtcNow - _startedAtUtc.Value
+                    : TimeSpan.Zero;
 
             return new BotRuntimeSnapshot
             {

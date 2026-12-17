@@ -195,8 +195,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
                 "Spawns an isolated OasisBot.exe --headless child process with captured console logs.",
             BotLaunchMode.Clientless =>
                 "Spawns an isolated OasisBot.exe --launch-clientless GUI process (no IPC pause).",
-            BotLaunchMode.Client =>
-                "Spawns an isolated OasisBot.exe --launch-client GUI process (no IPC pause).",
+            BotLaunchMode.Client => "Spawns an isolated OasisBot.exe --launch-client GUI process (no IPC pause).",
             _ => string.Empty,
         };
     }
@@ -208,9 +207,8 @@ public sealed class CharacterEditorDialog : UIWindowBase
         candidate.ServerName = _txtServerName.Text.Trim();
         candidate.ProfileName = _comboProfile.Text.Trim();
         candidate.AccountName = _txtAccountName.Text.Trim();
-        candidate.BotbaseName = string.IsNullOrWhiteSpace(_comboBotbase.Text)
-            ? "RSBot.Training"
-            : _comboBotbase.Text.Trim();
+        candidate.BotbaseName =
+            string.IsNullOrWhiteSpace(_comboBotbase.Text) ? "RSBot.Training" : _comboBotbase.Text.Trim();
         candidate.LaunchMode = _comboLaunchMode.SelectedItem is BotLaunchMode m ? m : BotLaunchMode.Headless;
         candidate.AutoStart = _chkAutoStart.Checked;
         candidate.Notes = _txtNotes.Text.Trim();

@@ -31,11 +31,11 @@ public sealed class BotManagerForm : UIWindowBase
     private readonly System.Windows.Forms.Label _lblMaxLimit = new();
     private readonly System.Windows.Forms.Label _lblLogTitle = new();
     private readonly System.Windows.Forms.NumericUpDown _numMaxInstances = new();
-    private readonly Panel _headerPanel = new();
-    private readonly Panel _globalBar = new();
-    private readonly Panel _instanceBar = new();
-    private readonly Panel _logHeader = new();
-    private readonly Panel _bottomPanel = new();
+    private readonly System.Windows.Forms.Panel _headerPanel = new();
+    private readonly System.Windows.Forms.Panel _globalBar = new();
+    private readonly System.Windows.Forms.Panel _instanceBar = new();
+    private readonly System.Windows.Forms.Panel _logHeader = new();
+    private readonly System.Windows.Forms.Panel _bottomPanel = new();
 
     private readonly System.Windows.Forms.Button _btnStartAll = new();
     private readonly System.Windows.Forms.Button _btnStopAll = new();
@@ -140,12 +140,7 @@ public sealed class BotManagerForm : UIWindowBase
         _globalBar.Dock = DockStyle.Top;
         _globalBar.Height = 42;
         _globalBar.Padding = new Padding(10, 6, 10, 6);
-        var globalFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            WrapContents = false,
-            AutoSize = false,
-        };
+        var globalFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = false };
         ConfigureButton(_btnStartAll, "Start All", 84, async (_, _) => await RunGlobalStartAsync());
         ConfigureButton(_btnStopAll, "Stop All", 84, async (_, _) => await RunGlobalStopAsync());
         ConfigureButton(_btnRefresh, "Refresh", 76, (_, _) => SafeRefresh());
@@ -161,12 +156,7 @@ public sealed class BotManagerForm : UIWindowBase
         _instanceBar.Dock = DockStyle.Top;
         _instanceBar.Height = 42;
         _instanceBar.Padding = new Padding(10, 6, 10, 6);
-        var instanceFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            WrapContents = false,
-            AutoSize = false,
-        };
+        var instanceFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoSize = false };
         ConfigureButton(_btnStart, "Start", 70, async (_, _) => await RunSelectedAsync(StartSelectedAsync));
         ConfigureButton(_btnStop, "Stop", 70, async (_, _) => await RunSelectedAsync(StopSelectedAsync));
         ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunSelectedAsync(TogglePauseSelectedAsync));
@@ -402,9 +392,8 @@ public sealed class BotManagerForm : UIWindowBase
 
     private void OnSelectionChanged()
     {
-        _selectedId = _listCharacters.SelectedItems.Count > 0
-            ? _listCharacters.SelectedItems[0].Tag as string
-            : null;
+        _selectedId =
+            _listCharacters.SelectedItems.Count > 0 ? _listCharacters.SelectedItems[0].Tag as string : null;
         UpdateActionButtons();
         RefreshSelectedLogs();
     }
@@ -446,9 +435,8 @@ public sealed class BotManagerForm : UIWindowBase
         }
 
         var snap = _manager.GetSnapshot(_selectedId);
-        _lblLogTitle.Text = snap != null
-            ? $"Logs — {snap.CharacterName} ({snap.ServerName}) [{snap.LogCount}]"
-            : "Character Logs";
+        _lblLogTitle.Text =
+            snap != null ? $"Logs — {snap.CharacterName} ({snap.ServerName}) [{snap.LogCount}]" : "Character Logs";
 
         var filter = _comboLogFilter.SelectedItem as string ?? "All";
         var entries = _manager.GetLogs(_selectedId);
@@ -484,9 +472,8 @@ public sealed class BotManagerForm : UIWindowBase
 
         var limit = (int)_numMaxInstances.Value;
         _manager.SetMaxConcurrentInstances(limit);
-        var msg = limit > 0
-            ? $"Max concurrent instances set to {limit}."
-            : "Max concurrent instances set to unlimited.";
+        var msg =
+            limit > 0 ? $"Max concurrent instances set to {limit}." : "Max concurrent instances set to unlimited.";
         SetFeedback(msg);
         UpdateSummary();
     }
@@ -656,9 +643,10 @@ public sealed class BotManagerForm : UIWindowBase
     private Task<BotOperationResult> TogglePauseSelectedAsync(string id)
     {
         var snap = _manager.GetSnapshot(id);
-        return snap?.Status == BotInstanceStatus.Paused
-            ? _manager.ResumeInstanceAsync(id)
-            : _manager.PauseInstanceAsync(id);
+        if (snap?.Status == BotInstanceStatus.Paused)
+            return _manager.ResumeInstanceAsync(id);
+
+        return _manager.PauseInstanceAsync(id);
     }
 
     private async Task RunSelectedAsync(Func<string, Task<BotOperationResult>> action)
@@ -780,9 +768,8 @@ public sealed class BotManagerForm : UIWindowBase
             {
                 BotInstanceStatus.Running => palette.Success,
                 BotInstanceStatus.Paused or BotInstanceStatus.Pausing => palette.Warning,
-                BotInstanceStatus.Starting
-                or BotInstanceStatus.Restarting
-                or BotInstanceStatus.Stopping => palette.Info,
+                BotInstanceStatus.Starting or BotInstanceStatus.Restarting or BotInstanceStatus.Stopping =>
+                    palette.Info,
                 BotInstanceStatus.Error or BotInstanceStatus.Disconnected => palette.Danger,
                 _ => palette.TextMuted,
             };
@@ -861,12 +848,7 @@ public sealed class BotManagerForm : UIWindowBase
         button.Click += onClick;
     }
 
-    private static void StyleSemanticButton(
-        System.Windows.Forms.Button button,
-        Color bg,
-        Color fg,
-        Color border
-    )
+    private static void StyleSemanticButton(System.Windows.Forms.Button button, Color bg, Color fg, Color border)
     {
         button.BackColor = bg;
         button.ForeColor = fg;
@@ -890,7 +872,7 @@ public sealed class BotManagerForm : UIWindowBase
         MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
-    private sealed class BufferedListView : ListView
+    private sealed class BufferedListView : System.Windows.Forms.ListView
     {
         public BufferedListView()
         {

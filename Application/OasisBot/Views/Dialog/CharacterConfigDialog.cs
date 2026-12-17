@@ -763,7 +763,7 @@ public sealed class CharacterConfigDialog : UIWindowBase
                 tp.BackColor = palette.ContentBackground;
                 tp.ForeColor = palette.TextPrimary;
             }
-            else if (c is Panel panel)
+            else if (c is System.Windows.Forms.Panel panel)
             {
                 panel.BackColor = palette.ContentBackground;
                 panel.ForeColor = palette.TextPrimary;
@@ -795,12 +795,11 @@ public sealed class CharacterConfigDialog : UIWindowBase
         }
     }
 
-    private static TabPage CreateTabPage(string title) =>
-        new(title) { AutoScroll = true, Padding = new Padding(8) };
+    private static TabPage CreateTabPage(string title) => new(title) { AutoScroll = true, Padding = new Padding(8) };
 
-    private static Panel CreateColumnPanel(TabPage page, int x, int y, int width, int height)
+    private static System.Windows.Forms.Panel CreateColumnPanel(TabPage page, int x, int y, int width, int height)
     {
-        var panel = new Panel { Bounds = new Rectangle(x, y, width, height) };
+        var panel = new System.Windows.Forms.Panel { Bounds = new Rectangle(x, y, width, height) };
         page.Controls.Add(panel);
         return panel;
     }

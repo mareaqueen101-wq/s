@@ -50,9 +50,7 @@ public sealed class BotManager : IDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        return profile.LaunchMode == BotLaunchMode.AttachCurrent
-            ? new LocalBotRuntime()
-            : new ProcessBotRuntime(store);
+        return profile.LaunchMode == BotLaunchMode.AttachCurrent ? new LocalBotRuntime() : new ProcessBotRuntime(store);
     }
 
     public void Load()
@@ -333,11 +331,7 @@ public sealed class BotManager : IDisposable
         return config.DeepClone();
     }
 
-    public void SaveConfiguration(
-        string characterId,
-        CharacterConfiguration configuration,
-        bool syncLegacyFile = true
-    )
+    public void SaveConfiguration(string characterId, CharacterConfiguration configuration, bool syncLegacyFile = true)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(configuration);
@@ -539,9 +533,7 @@ public sealed class BotManager : IDisposable
         _instances.TryGetValue(characterId, out var instance) ? instance.GetSnapshot() : null;
 
     public IReadOnlyList<CharacterLogEntry> GetLogs(string characterId) =>
-        _instances.TryGetValue(characterId, out var instance)
-            ? instance.GetLogs()
-            : Array.Empty<CharacterLogEntry>();
+        _instances.TryGetValue(characterId, out var instance) ? instance.GetLogs() : Array.Empty<CharacterLogEntry>();
 
     public void ClearLogs(string characterId)
     {
@@ -549,8 +541,7 @@ public sealed class BotManager : IDisposable
             instance.ClearLogs();
     }
 
-    public int GetActiveChildProcessCount() =>
-        _instances.Values.Count(i => !i.IsCurrentProcess && i.IsActive);
+    public int GetActiveChildProcessCount() => _instances.Values.Count(i => !i.IsCurrentProcess && i.IsActive);
 
     public BotManagerSummary GetSummary()
     {

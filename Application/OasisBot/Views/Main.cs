@@ -524,11 +524,7 @@ public partial class Main : UIWindow
 
     private void InitializeBotManagerMenu()
     {
-        _menuBotManager = new ToolStripMenuItem
-        {
-            Name = "menuBotManager",
-            Text = "Bot Manager...",
-        };
+        _menuBotManager = new ToolStripMenuItem { Name = "menuBotManager", Text = "Bot Manager..." };
         _menuBotManager.Click += (_, _) => OpenBotManager();
 
         var recorderIndex = toolsToolStripMenuItem.DropDownItems.IndexOf(menuScriptRecorder);

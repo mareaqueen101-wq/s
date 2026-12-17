@@ -310,10 +310,7 @@ public sealed class MultiCharTests : IDisposable
             _userRoot,
             (profile, _) =>
             {
-                var rt = new FakeBotRuntime
-                {
-                    SupportsPause = profile.LaunchMode == BotLaunchMode.AttachCurrent,
-                };
+                var rt = new FakeBotRuntime { SupportsPause = profile.LaunchMode == BotLaunchMode.AttachCurrent };
                 runtimes[profile.Id] = rt;
                 return rt;
             }
@@ -375,9 +372,8 @@ public sealed class MultiCharTests : IDisposable
             {
                 var rt = new FakeBotRuntime
                 {
-                    StartException = profile.CharacterName == "Broken"
-                        ? new InvalidOperationException("Simulated failure")
-                        : null,
+                    StartException =
+                        profile.CharacterName == "Broken" ? new InvalidOperationException("Simulated failure") : null,
                 };
                 runtimes[profile.Id] = rt;
                 return rt;
