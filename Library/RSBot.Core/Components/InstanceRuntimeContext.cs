@@ -162,8 +162,10 @@ public static class ConfigFileLock
 
     public static T WithFileLock<T>(string path, Func<T> func, int timeoutMs = DefaultTimeoutMs)
     {
+        ArgumentNullException.ThrowIfNull(func);
         T result = default;
-        WithFileLock(path, () => result = func(), timeoutMs);
+        Action action = () => result = func();
+        WithFileLock(path, action, timeoutMs);
         return result;
     }
 
