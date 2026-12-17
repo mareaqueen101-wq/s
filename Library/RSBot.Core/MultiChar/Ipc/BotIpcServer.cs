@@ -82,7 +82,9 @@ public sealed class BotIpcServer : IDisposable
             PipeDirection.InOut,
             maxNumberOfServerInstances: 1,
             PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+            inBufferSize: 65536,
+            outBufferSize: 65536
         );
     }
 

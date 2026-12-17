@@ -98,8 +98,6 @@ public sealed class BotIpcClient : IDisposable
 
         _readTask = Task.Run(() => ReadLoopAsync(_cts.Token), _cts.Token);
         _telemetryTask = Task.Run(() => TelemetryLoopAsync(_cts.Token), _cts.Token);
-
-        await PushTelemetryAsync(_cts.Token).ConfigureAwait(false);
     }
 
     public async Task PushTelemetryAsync(CancellationToken token = default)
@@ -138,9 +136,9 @@ public sealed class BotIpcClient : IDisposable
         {
             while (!token.IsCancellationRequested && IsConnected)
             {
-                await Task.Delay(_telemetryIntervalMs, token).ConfigureAwait(false);
+                await PushTelemetryAsync(token).ConfigureAwait(false);
                 if (!token.IsCancellationRequested && IsConnected)
-                    await PushTelemetryAsync(token).ConfigureAwait(false);
+                    await Task.Delay(_telemetryIntervalMs, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
