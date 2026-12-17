@@ -251,9 +251,19 @@ jobs:
             exit 1
           }
           $testLog = Join-Path $env:RUNNER_TEMP 'core-tests.log'
-          cmd /c "`"$testExe`" > `"$testLog`" 2>&1"
-          $exit = $LASTEXITCODE
-          $out = if (Test-Path $testLog) { Get-Content -Path $testLog -Raw } else { '' }
+          $errLog = Join-Path $env:RUNNER_TEMP 'core-tests.err'
+          $proc = Start-Process -FilePath $testExe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $testLog -RedirectStandardError $errLog
+          $finished = $proc.WaitForExit(60000)
+          if (-not $finished) {
+            try { $proc.Kill($true) } catch {}
+            $exit = -999
+          } else {
+            $exit = $proc.ExitCode
+          }
+          $out = ''
+          if (Test-Path $testLog) { $out += (Get-Content -Path $testLog -Raw) }
+          if (Test-Path $errLog) { $out += "`n" + (Get-Content -Path $errLog -Raw) }
           Write-Host $out
           $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n"
           if ($exit -ne 0) {
@@ -268,26 +278,32 @@ jobs:
                 $diag = "$diag | $evText"
               }
             } catch {}
-            # Bisect test classes to pinpoint any native crash (e.g. 0xC0000005).
+            # Bisect test classes with a 20s timeout each to pinpoint hangs or native crashes.
             try {
               $classes = @(
                 'AssistantBotConfigTests', 'CommandCenterTests', 'ConfigTests', 'EventManagerTests',
                 'HardeningRegressionTests', 'MultiCharTests', 'MultiCharPhase2Tests', 'MultiCharPhase3Tests',
                 'MultiCharPhase4Tests', 'PacketAndFileReaderTests', 'ProfileManagerTests', 'RepairHammerTests',
-                'SummaryOverlayTests',
-                'UiDesignAndPerfTests'
+                'SummaryOverlayTests', 'UiDesignAndPerfTests'
               )
               $bad = @()
               foreach ($cls in $classes) {
-                & $testExe --filter-class "RSBot.Core.Tests.$cls" > $null 2>&1
-                if ($LASTEXITCODE -ne 0) { $bad += "$cls($LASTEXITCODE)" }
+                $cp = Start-Process -FilePath $testExe -ArgumentList @('--filter-class', "RSBot.Core.Tests.$cls") `
+                  -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "$cls.out") `
+                  -RedirectStandardError (Join-Path $env:RUNNER_TEMP "$cls.err")
+                if (-not $cp.WaitForExit(20000)) {
+                  try { $cp.Kill($true) } catch {}
+                  $bad += "$cls(TIMEOUT)"
+                } elseif ($cp.ExitCode -ne 0) {
+                  $bad += "$cls($($cp.ExitCode))"
+                }
               }
               if ($bad.Count -gt 0) { $diag = "$diag | FAIL_CLASSES: $($bad -join ', ')" }
             } catch {}
             $esc = ($diag -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
             if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
             Write-Host "::error title=Core Tests failed::$esc"
-            exit $exit
+            exit 1
           }
           $benchFile = Join-Path $env:TEMP 'oasisbot-phase3-bench.txt'
           if (Test-Path $benchFile) {
