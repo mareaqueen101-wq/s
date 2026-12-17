@@ -256,16 +256,34 @@ jobs:
           Write-Host $out
           $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n"
           if ($exit -ne 0) {
-            $crashInfo = ''
+            $diag = "exit=$exit"
+            if (-not [string]::IsNullOrWhiteSpace($tail)) { $diag = "$diag | $tail" }
             try {
-              $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 3 -ErrorAction SilentlyContinue |
-                Where-Object { $_.Message -match 'RSBot\.Core\.Tests' } |
-                Select-Object -First 1
-              if ($ev) { $crashInfo = "EVENT: " + (($ev.Message -split "`r?`n" | Select-Object -First 8) -join " | ") }
+              $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = @(1, 2) } -MaxEvents 10 -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProviderName -match 'Runtime|Application Error|Windows Error' } |
+                Select-Object -First 2
+              if ($ev) {
+                $evText = ($ev | ForEach-Object { ($_.ProviderName + ": " + (($_.Message -split "`r?`n" | Select-Object -First 6) -join " ")) }) -join " || "
+                $diag = "$diag | $evText"
+              }
             } catch {}
-            $summary = "exit=$exit | $tail | $crashInfo"
-            $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+            # Bisect test classes to pinpoint any native crash (e.g. 0xC0000005).
+            try {
+              $classes = @(
+                'AssistantBotConfigTests', 'CommandCenterTests', 'ConfigTests', 'EventManagerTests',
+                'HardeningRegressionTests', 'MultiCharTests', 'MultiCharPhase2Tests', 'MultiCharPhase3Tests',
+                'PacketAndFileReaderTests', 'ProfileManagerTests', 'RepairHammerTests', 'SummaryOverlayTests',
+                'UiDesignAndPerfTests'
+              )
+              $bad = @()
+              foreach ($cls in $classes) {
+                & $testExe --filter-class "RSBot.Core.Tests.$cls" > $null 2>&1
+                if ($LASTEXITCODE -ne 0) { $bad += "$cls($LASTEXITCODE)" }
+              }
+              if ($bad.Count -gt 0) { $diag = "$diag | FAIL_CLASSES: $($bad -join ', ')" }
+            } catch {}
+            $esc = ($diag -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
             Write-Host "::error title=Core Tests failed::$esc"
             exit $exit
           }

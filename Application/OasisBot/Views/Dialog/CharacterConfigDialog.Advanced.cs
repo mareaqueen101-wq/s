@@ -670,7 +670,14 @@ public sealed partial class CharacterConfigDialog
         }
         else
         {
-            _buffMembers.Add(new BuffingPartyMember { Name = name, Group = group, Buffs = buffIds });
+            _buffMembers.Add(
+                new BuffingPartyMember
+                {
+                    Name = name,
+                    Group = group,
+                    Buffs = buffIds,
+                }
+            );
         }
 
         RefreshBuffMembersList();
