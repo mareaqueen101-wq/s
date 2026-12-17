@@ -4,7 +4,10 @@ using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
+using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
+using RSBot.Core.Objects;
+using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
 using SDUI;
@@ -142,6 +145,112 @@ public sealed class CharacterConfigDialog : UIWindowBase
     private readonly System.Windows.Forms.TextBox _txtPartyMaster = new();
     private readonly System.Windows.Forms.CheckBox _chkPartyListenMaster = new();
     private readonly System.Windows.Forms.CheckBox _chkPartyListenList = new();
+    private readonly System.Windows.Forms.CheckBox _chkPartyAutoJoinName = new();
+    private readonly System.Windows.Forms.TextBox _txtPartyAutoJoinName = new();
+    private readonly System.Windows.Forms.CheckBox _chkPartyAutoJoinTitle = new();
+    private readonly System.Windows.Forms.TextBox _txtPartyAutoJoinTitle = new();
+    private readonly System.Windows.Forms.ComboBox _comboMatchPurpose = new();
+    private readonly System.Windows.Forms.TextBox _txtMatchTitle = new();
+    private readonly System.Windows.Forms.CheckBox _chkMatchAutoReform = new();
+    private readonly System.Windows.Forms.CheckBox _chkMatchAutoAccept = new();
+    private readonly System.Windows.Forms.NumericUpDown _numMatchLvlFrom = CreateNum(1, 140);
+    private readonly System.Windows.Forms.NumericUpDown _numMatchLvlTo = CreateNum(1, 140);
+    private readonly System.Windows.Forms.TextBox _txtAutoPartyList = new();
+    private readonly System.Windows.Forms.TextBox _txtCommandAllowedList = new();
+    private readonly System.Windows.Forms.TextBox _txtSellList = new();
+    private readonly System.Windows.Forms.TextBox _txtStoreList = new();
+    private readonly System.Windows.Forms.TextBox _txtPickupList = new();
+
+    // Lure & Trade controls
+    private readonly System.Windows.Forms.TextBox _txtLureScriptPath = new();
+    private readonly System.Windows.Forms.TextBox _txtLureWalkback = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureUseScript = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureWalkRandom = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureStayCenter = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureStayCenterN = new();
+    private readonly System.Windows.Forms.NumericUpDown _numLureStaySec = CreateNum(0, 3600);
+    private readonly System.Windows.Forms.CheckBox _chkLureSpeedDrug = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureHowling = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureNoHowlingCenter = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureNormalAtk = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureAtkSkills = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureStopDead = new();
+    private readonly System.Windows.Forms.NumericUpDown _numLureDeadCount = CreateNum(1, 8);
+    private readonly System.Windows.Forms.CheckBox _chkLureStopParty = new();
+    private readonly System.Windows.Forms.NumericUpDown _numLurePartyCount = CreateNum(1, 8);
+    private readonly System.Windows.Forms.CheckBox _chkLureStopMonster = new();
+    private readonly System.Windows.Forms.NumericUpDown _numLureMonsterCount = CreateNum(1, 100);
+    private readonly System.Windows.Forms.ComboBox _comboLureMonsterType = new();
+    private readonly System.Windows.Forms.CheckBox _chkLureStopSpot = new();
+    private readonly System.Windows.Forms.NumericUpDown _numLureSpotCount = CreateNum(1, 8);
+    private readonly System.Windows.Forms.TextBox _txtTradeTracePlayer = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeTrace = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeMount = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeUseRoutes = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeTownScript = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeWaitHunter = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeAtkThiefPlayers = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeAtkThiefNpcs = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeCastBuffs = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeCounterAtk = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeProtectTransport = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeBuyGoods = new();
+    private readonly System.Windows.Forms.CheckBox _chkTradeSellGoods = new();
+    private readonly System.Windows.Forms.NumericUpDown _numTradeBuyQty = CreateNum(0, 10000);
+    private readonly System.Windows.Forms.NumericUpDown _numTradeMaxDist = CreateNum(1, 500);
+    private readonly System.Windows.Forms.TextBox _txtTradeRoutes = new();
+
+    // Inventory, Avoidance, Commands, Quests & Misc controls
+    private readonly System.Windows.Forms.CheckBox _chkInvAutoSort = new();
+    private readonly System.Windows.Forms.TextBox _txtInvTrainItems = new();
+    private readonly System.Windows.Forms.TextBox _txtInvAutoUse = new();
+    private readonly System.Windows.Forms.TextBox _txtAvoidMonsters = new();
+    private readonly System.Windows.Forms.TextBox _txtPreferMonsters = new();
+    private readonly System.Windows.Forms.TextBox _txtBerserkMonsters = new();
+    private readonly System.Windows.Forms.TextBox _txtCmdYes = new();
+    private readonly System.Windows.Forms.TextBox _txtCmdNo = new();
+    private readonly System.Windows.Forms.TextBox _txtCmdRush = new();
+    private readonly System.Windows.Forms.TextBox _txtCmdGreeting = new();
+    private readonly System.Windows.Forms.TextBox _txtCmdSmile = new();
+    private readonly System.Windows.Forms.TextBox _txtTrackedQuests = new();
+    private readonly System.Windows.Forms.CheckBox _chkAutoSelectUnique = new();
+    private readonly System.Windows.Forms.CheckBox _chkEnableCmdCenter = new();
+    private readonly System.Windows.Forms.TextBox _txtLastWhisper = new();
+
+    // Alarms & Statistics controls
+    private readonly System.Windows.Forms.CheckBox _chkAlarmUnique = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmUnique = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmTiger = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmTiger = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmCerb = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmCerb = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmIvy = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmIvy = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmUruchi = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmUruchi = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmIsy = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmIsy = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmYarkan = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmYarkan = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmShaitan = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmShaitan = new();
+    private readonly System.Windows.Forms.CheckBox _chkAlarmGeneral = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmGeneral = new();
+    private readonly System.Windows.Forms.TextBox _txtAlarmRegex = new();
+
+    private readonly System.Windows.Forms.CheckBox _chkStatSpHour = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatItemsHour = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatKillsHour = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatGoldHour = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatExpHour = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatSp = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatItems = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatLvl = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatKills = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatGold = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatExp = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatDeaths = new();
+    private readonly System.Windows.Forms.CheckBox _chkStatTime = new();
 
     public CharacterConfiguration ResultConfiguration => _config.DeepClone();
 
@@ -157,8 +266,8 @@ public sealed class CharacterConfigDialog : UIWindowBase
         DwmMargin = 0;
         Text = $"Configure - {_profile.CharacterName} ({_profile.ServerName})";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(760, 560);
-        MinimumSize = new Size(700, 520);
+        ClientSize = new Size(840, 610);
+        MinimumSize = new Size(760, 560);
 
         BuildLayout();
         LoadFromConfig();
@@ -201,7 +310,7 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _tabs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
         _tabs.SizeMode = TabSizeMode.Fixed;
-        _tabs.ItemSize = new Size(124, 28);
+        _tabs.ItemSize = new Size(98, 28);
         _tabs.DrawItem += OnDrawTabItem;
 
         _tabs.TabPages.Add(BuildTrainingTab());
@@ -209,6 +318,9 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _tabs.TabPages.Add(BuildProtectionTab());
         _tabs.TabPages.Add(BuildPickupTab());
         _tabs.TabPages.Add(BuildTownPartyTab());
+        _tabs.TabPages.Add(BuildLureTradeTab());
+        _tabs.TabPages.Add(BuildInventoryMiscTab());
+        _tabs.TabPages.Add(BuildAlarmsStatsTab());
         Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
@@ -393,30 +505,171 @@ public sealed class CharacterConfigDialog : UIWindowBase
     private TabPage BuildTownPartyTab()
     {
         var page = CreateTabPage("Town & Party");
-        var left = CreateColumnPanel(page, 14, 14, 340, 380);
-        var right = CreateColumnPanel(page, 370, 14, 340, 380);
+        var left = CreateColumnPanel(page, 14, 14, 370, 500);
+        var right = CreateColumnPanel(page, 404, 14, 370, 500);
 
         AddSectionLabel(left, "Shopping / Town Loop", 0);
-        AddCheck(left, _chkTownEnabled, "Enable town shopping loop", 28);
-        AddCheck(left, _chkRepairGear, "Repair gear in town", 54);
-        AddCheck(left, _chkSellPetItems, "Sell pet items", 80);
-        AddCheck(left, _chkStorePetItems, "Store pet items", 106);
+        AddCheck(left, _chkTownEnabled, "Enable town shopping loop", 26);
+        AddCheck(left, _chkRepairGear, "Repair gear in town", 50);
+        AddCheck(left, _chkSellPetItems, "Sell pet items", 74);
+        AddCheck(left, _chkStorePetItems, "Store pet items", 98);
+        AddSectionLabel(left, "Sell / Store / Pickup Lists (one per line)", 128);
+        AddMultilineField(left, "Sell List", _txtSellList, 152, 54);
+        AddMultilineField(left, "Store List", _txtStoreList, 212, 54);
+        AddMultilineField(left, "Pickup List", _txtPickupList, 272, 54);
+
+        AddSectionLabel(left, "Party Matching", 336);
+        _comboMatchPurpose.DropDownStyle = ComboBoxStyle.DropDownList;
+        _comboMatchPurpose.Items.Clear();
+        foreach (PartyPurpose p in Enum.GetValues(typeof(PartyPurpose)))
+            _comboMatchPurpose.Items.Add(p);
+        AddField(left, "Purpose", _comboMatchPurpose, 360, 190);
+        AddField(left, "Match Title", _txtMatchTitle, 388, 190);
+        AddCheckAt(left, _chkMatchAutoReform, "Auto-reform", 0, 418, 130);
+        AddCheckAt(left, _chkMatchAutoAccept, "Auto-accept", 140, 418, 130);
+        AddField(left, "Level From", _numMatchLvlFrom, 444, 80);
+        AddField(left, "Level To", _numMatchLvlTo, 472, 80);
 
         AddSectionLabel(right, "Party Automation", 0);
-        AddCheck(right, _chkPartyAllowInv, "Allow invitations", 26);
-        AddCheck(right, _chkPartyAcceptAll, "Accept all", 50);
-        AddCheck(right, _chkPartyAcceptList, "Accept from list only", 74);
-        AddCheck(right, _chkPartyAcceptStopped, "Accept if bot stopped", 98);
-        AddCheck(right, _chkPartyAcceptArea, "Accept only at training area", 122);
-        AddCheck(right, _chkPartyInviteAll, "Invite all", 146);
-        AddCheck(right, _chkPartyInviteList, "Invite from list only", 170);
-        AddCheck(right, _chkPartyExpShare, "EXP auto-share", 194);
-        AddCheck(right, _chkPartyItemShare, "Item auto-share", 218);
-        AddCheck(right, _chkPartyFollowMaster, "Always follow party master", 242);
-        AddCheck(right, _chkPartyLeaveNoMaster, "Leave if master absent", 266);
-        AddField(right, "Master Name", _txtPartyMaster, 294);
-        AddCheck(right, _chkPartyListenMaster, "Listen commands from master", 326);
-        AddCheck(right, _chkPartyListenList, "Listen commands only from list", 350);
+        AddCheckAt(right, _chkPartyAllowInv, "Allow invitations", 0, 24, 170);
+        AddCheckAt(right, _chkPartyAcceptAll, "Accept all", 180, 24, 170);
+        AddCheckAt(right, _chkPartyAcceptList, "Accept list only", 0, 48, 170);
+        AddCheckAt(right, _chkPartyAcceptStopped, "Accept stopped", 180, 48, 170);
+        AddCheckAt(right, _chkPartyAcceptArea, "Accept at area", 0, 72, 170);
+        AddCheckAt(right, _chkPartyInviteAll, "Invite all", 180, 72, 170);
+        AddCheckAt(right, _chkPartyInviteList, "Invite list only", 0, 96, 170);
+        AddCheckAt(right, _chkPartyExpShare, "EXP auto-share", 180, 96, 170);
+        AddCheckAt(right, _chkPartyItemShare, "Item auto-share", 0, 120, 170);
+        AddCheckAt(right, _chkPartyFollowMaster, "Follow master", 180, 120, 170);
+        AddCheck(right, _chkPartyLeaveNoMaster, "Leave if master absent", 144);
+        AddField(right, "Master Name", _txtPartyMaster, 172, 190);
+        AddCheckAt(right, _chkPartyListenMaster, "Listen master", 0, 202, 170);
+        AddCheckAt(right, _chkPartyListenList, "Listen list only", 180, 202, 170);
+        AddCheck(right, _chkPartyAutoJoinName, "Auto-join by leader name", 228);
+        AddField(right, "Join Name", _txtPartyAutoJoinName, 254, 190);
+        AddCheck(right, _chkPartyAutoJoinTitle, "Auto-join by match title", 282);
+        AddField(right, "Join Title", _txtPartyAutoJoinTitle, 308, 190);
+        AddMultilineField(right, "Auto Party List", _txtAutoPartyList, 342, 62);
+        AddMultilineField(right, "Cmd Allowed List", _txtCommandAllowedList, 412, 62);
+        return page;
+    }
+
+    private TabPage BuildLureTradeTab()
+    {
+        var page = CreateTabPage("Lure & Trade");
+        var left = CreateColumnPanel(page, 14, 14, 370, 480);
+        var right = CreateColumnPanel(page, 404, 14, 370, 480);
+
+        AddSectionLabel(left, "Lure Botbase", 0);
+        AddField(left, "Script Path", _txtLureScriptPath, 26, 196);
+        AddField(left, "Walkback Path", _txtLureWalkback, 56, 196);
+        AddCheckAt(left, _chkLureUseScript, "Use script", 0, 86, 165);
+        AddCheckAt(left, _chkLureWalkRandom, "Walk randomly", 175, 86, 165);
+        AddCheckAt(left, _chkLureStayCenter, "Stay at center", 0, 110, 165);
+        AddCheckAt(left, _chkLureStayCenterN, "Stay N sec", 175, 110, 165);
+        AddField(left, "Stay Seconds", _numLureStaySec, 136, 90);
+        AddCheckAt(left, _chkLureSpeedDrug, "Speed drug", 0, 166, 165);
+        AddCheckAt(left, _chkLureHowling, "Howling shout", 175, 166, 165);
+        AddCheckAt(left, _chkLureNoHowlingCenter, "No howl center", 0, 190, 165);
+        AddCheckAt(left, _chkLureNormalAtk, "Normal attack", 175, 190, 165);
+        AddCheck(left, _chkLureAtkSkills, "Use attacking skills", 214);
+        AddCheck(left, _chkLureStopDead, "Stop if N party members dead", 242);
+        AddField(left, "Dead Count", _numLureDeadCount, 266, 80);
+        AddCheck(left, _chkLureStopParty, "Stop if party members <= N", 296);
+        AddField(left, "Party Count", _numLurePartyCount, 320, 80);
+        AddCheck(left, _chkLureStopMonster, "Stop if monster rarity count", 350);
+        AddField(left, "Monster Count", _numLureMonsterCount, 374, 80);
+        _comboLureMonsterType.DropDownStyle = ComboBoxStyle.DropDownList;
+        _comboLureMonsterType.Items.Clear();
+        foreach (MonsterRarity r in Enum.GetValues(typeof(MonsterRarity)))
+            _comboLureMonsterType.Items.Add(r);
+        AddField(left, "Monster Rarity", _comboLureMonsterType, 404, 150);
+        AddCheck(left, _chkLureStopSpot, "Stop if members on spot", 434);
+        AddField(left, "Spot Count", _numLureSpotCount, 456, 80);
+
+        AddSectionLabel(right, "Trade Botbase", 0);
+        AddField(right, "Trace Player", _txtTradeTracePlayer, 26, 190);
+        AddCheckAt(right, _chkTradeTrace, "Trace player", 0, 56, 170);
+        AddCheckAt(right, _chkTradeMount, "Mount transport", 180, 56, 170);
+        AddCheckAt(right, _chkTradeUseRoutes, "Use route scripts", 0, 80, 170);
+        AddCheckAt(right, _chkTradeTownScript, "Run town script", 180, 80, 170);
+        AddCheckAt(right, _chkTradeWaitHunter, "Wait for hunter", 0, 104, 170);
+        AddCheckAt(right, _chkTradeAtkThiefPlayers, "Atk thief players", 180, 104, 170);
+        AddCheckAt(right, _chkTradeAtkThiefNpcs, "Atk thief NPCs", 0, 128, 170);
+        AddCheckAt(right, _chkTradeCastBuffs, "Cast buffs", 180, 128, 170);
+        AddCheckAt(right, _chkTradeCounterAtk, "Counter attack", 0, 152, 170);
+        AddCheckAt(right, _chkTradeProtectTransport, "Protect transport", 180, 152, 170);
+        AddCheckAt(right, _chkTradeBuyGoods, "Buy goods", 0, 176, 170);
+        AddCheckAt(right, _chkTradeSellGoods, "Sell goods", 180, 176, 170);
+        AddField(right, "Buy Quantity", _numTradeBuyQty, 206, 100);
+        AddField(right, "Max Transport Dist", _numTradeMaxDist, 236, 100);
+        AddMultilineField(right, "Route Script List", _txtTradeRoutes, 272, 120);
+        return page;
+    }
+
+    private TabPage BuildInventoryMiscTab()
+    {
+        var page = CreateTabPage("Inventory & Misc");
+        var left = CreateColumnPanel(page, 14, 14, 370, 440);
+        var right = CreateColumnPanel(page, 404, 14, 370, 440);
+
+        AddSectionLabel(left, "Inventory", 0);
+        AddCheck(left, _chkInvAutoSort, "Auto-sort inventory", 26);
+        AddMultilineField(left, "Use at Trainplace", _txtInvTrainItems, 56, 86);
+        AddMultilineField(left, "Auto-use Purpose", _txtInvAutoUse, 152, 86);
+
+        AddSectionLabel(left, "Monster Avoidance (comma-separated rarities)", 256);
+        AddField(left, "Avoid Rarities", _txtAvoidMonsters, 282, 196);
+        AddField(left, "Prefer Rarities", _txtPreferMonsters, 314, 196);
+        AddField(left, "Berserk Rarities", _txtBerserkMonsters, 346, 196);
+
+        AddSectionLabel(right, "Emoticon Commands", 0);
+        AddField(right, "Yes", _txtCmdYes, 26, 196);
+        AddField(right, "No", _txtCmdNo, 56, 196);
+        AddField(right, "Rush", _txtCmdRush, 86, 196);
+        AddField(right, "Greeting", _txtCmdGreeting, 116, 196);
+        AddField(right, "Smile", _txtCmdSmile, 146, 196);
+
+        AddSectionLabel(right, "Quests & Misc", 188);
+        AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 214, 72);
+        AddCheck(right, _chkAutoSelectUnique, "Auto-select unique on map", 296);
+        AddCheck(right, _chkEnableCmdCenter, "Enable command center", 322);
+        AddField(right, "Last Whisper", _txtLastWhisper, 352, 196);
+        return page;
+    }
+
+    private TabPage BuildAlarmsStatsTab()
+    {
+        var page = CreateTabPage("Alarms & Stats");
+        var left = CreateColumnPanel(page, 14, 14, 410, 440);
+        var right = CreateColumnPanel(page, 442, 14, 330, 440);
+
+        AddSectionLabel(left, "Alarms (checkbox + audio path)", 0);
+        AddAlarmRow(left, _chkAlarmUnique, "Unique in range", _txtAlarmUnique, 26);
+        AddAlarmRow(left, _chkAlarmTiger, "Tiger Girl", _txtAlarmTiger, 58);
+        AddAlarmRow(left, _chkAlarmCerb, "Cerberus", _txtAlarmCerb, 90);
+        AddAlarmRow(left, _chkAlarmIvy, "Captain Ivy", _txtAlarmIvy, 122);
+        AddAlarmRow(left, _chkAlarmUruchi, "Uruchi", _txtAlarmUruchi, 154);
+        AddAlarmRow(left, _chkAlarmIsy, "Isyutaru", _txtAlarmIsy, 186);
+        AddAlarmRow(left, _chkAlarmYarkan, "Lord Yarkan", _txtAlarmYarkan, 218);
+        AddAlarmRow(left, _chkAlarmShaitan, "Demon Shaitan", _txtAlarmShaitan, 250);
+        AddAlarmRow(left, _chkAlarmGeneral, "General regex", _txtAlarmGeneral, 282);
+        AddField(left, "General Regex", _txtAlarmRegex, 316, 236);
+
+        AddSectionLabel(right, "Statistics Display Toggles", 0);
+        AddCheck(right, _chkStatSpHour, "SP per hour", 26);
+        AddCheck(right, _chkStatItemsHour, "Items per hour", 52);
+        AddCheck(right, _chkStatKillsHour, "Kills per hour", 78);
+        AddCheck(right, _chkStatGoldHour, "Gold per hour", 104);
+        AddCheck(right, _chkStatExpHour, "EXP per hour", 130);
+        AddCheck(right, _chkStatSp, "SP gained", 156);
+        AddCheck(right, _chkStatItems, "Items picked", 182);
+        AddCheck(right, _chkStatLvl, "Level ups", 208);
+        AddCheck(right, _chkStatKills, "Kills", 234);
+        AddCheck(right, _chkStatGold, "Gold gained", 260);
+        AddCheck(right, _chkStatExp, "EXP gained", 286);
+        AddCheck(right, _chkStatDeaths, "Deaths", 312);
+        AddCheck(right, _chkStatTime, "Botting time", 338);
         return page;
     }
 
@@ -533,6 +786,9 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _chkRepairGear.Checked = town.RepairGear;
         _chkSellPetItems.Checked = town.SellPetItems;
         _chkStorePetItems.Checked = town.StorePetItems;
+        _txtSellList.Text = JoinLines(town.SellList);
+        _txtStoreList.Text = JoinLines(town.StoreList);
+        _txtPickupList.Text = JoinLines(town.PickupList);
 
         var party = s.Party ??= new PartyConfig();
         _chkPartyAllowInv.Checked = party.AllowInvitations;
@@ -549,6 +805,120 @@ public sealed class CharacterConfigDialog : UIWindowBase
         _txtPartyMaster.Text = party.MasterCharacterName;
         _chkPartyListenMaster.Checked = party.ListenCommandsFromMaster;
         _chkPartyListenList.Checked = party.ListenCommandsOnlyFromList;
+        _chkPartyAutoJoinName.Checked = party.AutoJoinByName;
+        _txtPartyAutoJoinName.Text = party.AutoJoinTargetName;
+        _chkPartyAutoJoinTitle.Checked = party.AutoJoinByTitle;
+        _txtPartyAutoJoinTitle.Text = party.AutoJoinTargetTitle;
+        _txtAutoPartyList.Text = JoinLines(party.AutoPartyList);
+        _txtCommandAllowedList.Text = JoinLines(party.CommandAllowedPlayers);
+
+        var match = party.Matching ??= new PartyMatchingConfig();
+        _comboMatchPurpose.SelectedItem = match.Purpose;
+        _txtMatchTitle.Text = match.Title;
+        _chkMatchAutoReform.Checked = match.AutoReform;
+        _chkMatchAutoAccept.Checked = match.AutoAccept;
+        _numMatchLvlFrom.Value = Clamp(_numMatchLvlFrom, match.LevelFrom);
+        _numMatchLvlTo.Value = Clamp(_numMatchLvlTo, match.LevelTo);
+
+        var lure = s.Lure ??= new LureConfig();
+        _txtLureScriptPath.Text = lure.SelectedScriptPath;
+        _txtLureWalkback.Text = lure.WalkbackPath;
+        _chkLureUseScript.Checked = lure.UseScript;
+        _chkLureWalkRandom.Checked = lure.WalkRandomly;
+        _chkLureStayCenter.Checked = lure.StayAtCenter;
+        _chkLureStayCenterN.Checked = lure.StayAtCenterForN;
+        _numLureStaySec.Value = Clamp(_numLureStaySec, lure.StayAtCenterForSeconds);
+        _chkLureSpeedDrug.Checked = lure.UseSpeedDrug;
+        _chkLureHowling.Checked = lure.UseHowlingShout;
+        _chkLureNoHowlingCenter.Checked = lure.NoHowlingAtCenter;
+        _chkLureNormalAtk.Checked = lure.UseNormalAttack;
+        _chkLureAtkSkills.Checked = lure.UseAttackingSkills;
+        _chkLureStopDead.Checked = lure.StopIfNumPartyMemberDead;
+        _numLureDeadCount.Value = Clamp(_numLureDeadCount, lure.NumPartyMemberDead);
+        _chkLureStopParty.Checked = lure.StopIfNumPartyMember;
+        _numLurePartyCount.Value = Clamp(_numLurePartyCount, lure.NumPartyMember);
+        _chkLureStopMonster.Checked = lure.StopIfNumMonsterType;
+        _numLureMonsterCount.Value = Clamp(_numLureMonsterCount, lure.NumMonsterType);
+        _comboLureMonsterType.SelectedItem = lure.SelectedMonsterType;
+        _chkLureStopSpot.Checked = lure.StopIfNumPartyMembersOnSpot;
+        _numLureSpotCount.Value = Clamp(_numLureSpotCount, lure.NumPartyMembersOnSpot);
+
+        var trade = s.Trade ??= new TradeConfig();
+        _txtTradeTracePlayer.Text = trade.TracePlayerName;
+        _chkTradeTrace.Checked = trade.TracePlayer;
+        _chkTradeMount.Checked = trade.MountTransport;
+        _chkTradeUseRoutes.Checked = trade.UseRouteScripts;
+        _chkTradeTownScript.Checked = trade.RunTownScript;
+        _chkTradeWaitHunter.Checked = trade.WaitForHunter;
+        _chkTradeAtkThiefPlayers.Checked = trade.AttackThiefPlayers;
+        _chkTradeAtkThiefNpcs.Checked = trade.AttackThiefNpcs;
+        _chkTradeCastBuffs.Checked = trade.CastBuffs;
+        _chkTradeCounterAtk.Checked = trade.CounterAttack;
+        _chkTradeProtectTransport.Checked = trade.ProtectTransport;
+        _chkTradeBuyGoods.Checked = trade.BuyGoods;
+        _chkTradeSellGoods.Checked = trade.SellGoods;
+        _numTradeBuyQty.Value = Clamp(_numTradeBuyQty, trade.BuyGoodsQuantity);
+        _numTradeMaxDist.Value = Clamp(_numTradeMaxDist, trade.MaxTransportDistance);
+        _txtTradeRoutes.Text = JoinLines(trade.RouteScriptList);
+
+        var inv = s.Inventory ??= new InventoryConfig();
+        _chkInvAutoSort.Checked = inv.AutoSort;
+        _txtInvTrainItems.Text = JoinLines(inv.ItemsAtTrainplace);
+        _txtInvAutoUse.Text = JoinLines(inv.AutoUseAccordingToPurpose);
+
+        var avoid = s.Avoidance ??= new AvoidanceConfig();
+        _txtAvoidMonsters.Text = string.Join(", ", avoid.AvoidMonsters ?? new List<MonsterRarity>());
+        _txtPreferMonsters.Text = string.Join(", ", avoid.PreferMonsters ?? new List<MonsterRarity>());
+        _txtBerserkMonsters.Text = string.Join(", ", avoid.BerserkMonsters ?? new List<MonsterRarity>());
+
+        var cmds = s.Commands ??= new CommandsConfig();
+        _txtCmdYes.Text = cmds.EmoticonYes;
+        _txtCmdNo.Text = cmds.EmoticonNo;
+        _txtCmdRush.Text = cmds.EmoticonRush;
+        _txtCmdGreeting.Text = cmds.EmoticonGreeting;
+        _txtCmdSmile.Text = cmds.EmoticonSmile;
+
+        var quests = s.Quests ??= new QuestConfig();
+        _txtTrackedQuests.Text = string.Join(", ", quests.TrackedQuests ?? new List<uint>());
+        _chkAutoSelectUnique.Checked = s.AutoSelectUniqueOnMap;
+        _chkEnableCmdCenter.Checked = s.EnableCommandCenter;
+        _txtLastWhisper.Text = s.LastWhisper;
+
+        var alarms = s.Alarms ??= new AlarmConfig();
+        _chkAlarmUnique.Checked = alarms.PlayAlarmUniqueInRange;
+        _txtAlarmUnique.Text = alarms.AlarmPathUniqueInRange;
+        _chkAlarmTiger.Checked = alarms.PlayTigerGirl;
+        _txtAlarmTiger.Text = alarms.AlarmPathTigerGirl;
+        _chkAlarmCerb.Checked = alarms.PlayCerberus;
+        _txtAlarmCerb.Text = alarms.AlarmPathCerberus;
+        _chkAlarmIvy.Checked = alarms.PlayCaptainIvy;
+        _txtAlarmIvy.Text = alarms.AlarmPathCaptainIvy;
+        _chkAlarmUruchi.Checked = alarms.PlayUruchi;
+        _txtAlarmUruchi.Text = alarms.AlarmPathUruchi;
+        _chkAlarmIsy.Checked = alarms.PlayIsyutaru;
+        _txtAlarmIsy.Text = alarms.AlarmPathIsyutaru;
+        _chkAlarmYarkan.Checked = alarms.PlayLordYarkan;
+        _txtAlarmYarkan.Text = alarms.AlarmPathLordYarkan;
+        _chkAlarmShaitan.Checked = alarms.PlayDemonShaitan;
+        _txtAlarmShaitan.Text = alarms.AlarmPathDemonShaitan;
+        _chkAlarmGeneral.Checked = alarms.PlayGeneral;
+        _txtAlarmGeneral.Text = alarms.AlarmPathGeneral;
+        _txtAlarmRegex.Text = alarms.RegexGeneral;
+
+        var stats = s.Statistics ??= new StatisticsConfig();
+        _chkStatSpHour.Checked = stats.SPPerHour;
+        _chkStatItemsHour.Checked = stats.ItemsPerHour;
+        _chkStatKillsHour.Checked = stats.KillsPerHour;
+        _chkStatGoldHour.Checked = stats.GoldPerHour;
+        _chkStatExpHour.Checked = stats.EXPPerHour;
+        _chkStatSp.Checked = stats.SPGained;
+        _chkStatItems.Checked = stats.ItemsPicked;
+        _chkStatLvl.Checked = stats.LevelUps;
+        _chkStatKills.Checked = stats.Kills;
+        _chkStatGold.Checked = stats.GoldGained;
+        _chkStatExp.Checked = stats.EXPGained;
+        _chkStatDeaths.Checked = stats.Deaths;
+        _chkStatTime.Checked = stats.BottingTime;
     }
 
     private void OnSaveClick(object sender, EventArgs e)
@@ -559,6 +929,34 @@ public sealed class CharacterConfigDialog : UIWindowBase
                 this,
                 $"Invalid buff skill ID '{badToken}'. Enter comma-separated unsigned integers.",
                 "Invalid Skill IDs",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+            return;
+        }
+
+        if (!TryParseSkillIds(_txtTrackedQuests.Text, out var questIds, out var badQuest))
+        {
+            MessageBox.Show(
+                this,
+                $"Invalid quest ID '{badQuest}'. Enter comma-separated unsigned integers.",
+                "Invalid Quest IDs",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+            return;
+        }
+
+        if (
+            !TryParseMonsterRarities(_txtAvoidMonsters.Text, out var avoidList, out var badRarity)
+            || !TryParseMonsterRarities(_txtPreferMonsters.Text, out var preferList, out badRarity)
+            || !TryParseMonsterRarities(_txtBerserkMonsters.Text, out var berserkList, out badRarity)
+        )
+        {
+            MessageBox.Show(
+                this,
+                $"Invalid monster rarity '{badRarity}'. Valid values include: General, Champion, Giant, Unique, Elite.",
+                "Invalid Monster Rarity",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning
             );
@@ -681,6 +1079,9 @@ public sealed class CharacterConfigDialog : UIWindowBase
         town.RepairGear = _chkRepairGear.Checked;
         town.SellPetItems = _chkSellPetItems.Checked;
         town.StorePetItems = _chkStorePetItems.Checked;
+        town.SellList = SplitLines(_txtSellList.Text);
+        town.StoreList = SplitLines(_txtStoreList.Text);
+        town.PickupList = SplitLines(_txtPickupList.Text);
 
         var party = s.Party ??= new PartyConfig();
         party.AllowInvitations = _chkPartyAllowInv.Checked;
@@ -697,6 +1098,121 @@ public sealed class CharacterConfigDialog : UIWindowBase
         party.MasterCharacterName = _txtPartyMaster.Text.Trim();
         party.ListenCommandsFromMaster = _chkPartyListenMaster.Checked;
         party.ListenCommandsOnlyFromList = _chkPartyListenList.Checked;
+        party.AutoJoinByName = _chkPartyAutoJoinName.Checked;
+        party.AutoJoinTargetName = _txtPartyAutoJoinName.Text.Trim();
+        party.AutoJoinByTitle = _chkPartyAutoJoinTitle.Checked;
+        party.AutoJoinTargetTitle = _txtPartyAutoJoinTitle.Text.Trim();
+        party.AutoPartyList = SplitLines(_txtAutoPartyList.Text);
+        party.CommandAllowedPlayers = SplitLines(_txtCommandAllowedList.Text);
+
+        var match = party.Matching ??= new PartyMatchingConfig();
+        match.Purpose = _comboMatchPurpose.SelectedItem is PartyPurpose pp ? pp : PartyPurpose.Hunting;
+        match.Title = _txtMatchTitle.Text.Trim();
+        match.AutoReform = _chkMatchAutoReform.Checked;
+        match.AutoAccept = _chkMatchAutoAccept.Checked;
+        match.LevelFrom = (byte)_numMatchLvlFrom.Value;
+        match.LevelTo = (byte)_numMatchLvlTo.Value;
+
+        var lure = s.Lure ??= new LureConfig();
+        lure.SelectedScriptPath = _txtLureScriptPath.Text.Trim();
+        lure.WalkbackPath = _txtLureWalkback.Text.Trim();
+        lure.UseScript = _chkLureUseScript.Checked;
+        lure.WalkRandomly = _chkLureWalkRandom.Checked;
+        lure.StayAtCenter = _chkLureStayCenter.Checked;
+        lure.StayAtCenterForN = _chkLureStayCenterN.Checked;
+        lure.StayAtCenterForSeconds = (int)_numLureStaySec.Value;
+        lure.UseSpeedDrug = _chkLureSpeedDrug.Checked;
+        lure.UseHowlingShout = _chkLureHowling.Checked;
+        lure.NoHowlingAtCenter = _chkLureNoHowlingCenter.Checked;
+        lure.UseNormalAttack = _chkLureNormalAtk.Checked;
+        lure.UseAttackingSkills = _chkLureAtkSkills.Checked;
+        lure.StopIfNumPartyMemberDead = _chkLureStopDead.Checked;
+        lure.NumPartyMemberDead = (int)_numLureDeadCount.Value;
+        lure.StopIfNumPartyMember = _chkLureStopParty.Checked;
+        lure.NumPartyMember = (int)_numLurePartyCount.Value;
+        lure.StopIfNumMonsterType = _chkLureStopMonster.Checked;
+        lure.NumMonsterType = (int)_numLureMonsterCount.Value;
+        lure.SelectedMonsterType =
+            _comboLureMonsterType.SelectedItem is MonsterRarity mr ? mr : MonsterRarity.General;
+        lure.StopIfNumPartyMembersOnSpot = _chkLureStopSpot.Checked;
+        lure.NumPartyMembersOnSpot = (int)_numLureSpotCount.Value;
+
+        var trade = s.Trade ??= new TradeConfig();
+        trade.TracePlayerName = _txtTradeTracePlayer.Text.Trim();
+        trade.TracePlayer = _chkTradeTrace.Checked;
+        trade.MountTransport = _chkTradeMount.Checked;
+        trade.UseRouteScripts = _chkTradeUseRoutes.Checked;
+        trade.RunTownScript = _chkTradeTownScript.Checked;
+        trade.WaitForHunter = _chkTradeWaitHunter.Checked;
+        trade.AttackThiefPlayers = _chkTradeAtkThiefPlayers.Checked;
+        trade.AttackThiefNpcs = _chkTradeAtkThiefNpcs.Checked;
+        trade.CastBuffs = _chkTradeCastBuffs.Checked;
+        trade.CounterAttack = _chkTradeCounterAtk.Checked;
+        trade.ProtectTransport = _chkTradeProtectTransport.Checked;
+        trade.BuyGoods = _chkTradeBuyGoods.Checked;
+        trade.SellGoods = _chkTradeSellGoods.Checked;
+        trade.BuyGoodsQuantity = (int)_numTradeBuyQty.Value;
+        trade.MaxTransportDistance = (int)_numTradeMaxDist.Value;
+        trade.RouteScriptList = SplitLines(_txtTradeRoutes.Text);
+
+        var inv = s.Inventory ??= new InventoryConfig();
+        inv.AutoSort = _chkInvAutoSort.Checked;
+        inv.ItemsAtTrainplace = SplitLines(_txtInvTrainItems.Text);
+        inv.AutoUseAccordingToPurpose = SplitLines(_txtInvAutoUse.Text);
+
+        var avoid = s.Avoidance ??= new AvoidanceConfig();
+        avoid.AvoidMonsters = avoidList;
+        avoid.PreferMonsters = preferList;
+        avoid.BerserkMonsters = berserkList;
+
+        var cmds = s.Commands ??= new CommandsConfig();
+        cmds.EmoticonYes = _txtCmdYes.Text.Trim();
+        cmds.EmoticonNo = _txtCmdNo.Text.Trim();
+        cmds.EmoticonRush = _txtCmdRush.Text.Trim();
+        cmds.EmoticonGreeting = _txtCmdGreeting.Text.Trim();
+        cmds.EmoticonSmile = _txtCmdSmile.Text.Trim();
+
+        var quests = s.Quests ??= new QuestConfig();
+        quests.TrackedQuests = questIds;
+        s.AutoSelectUniqueOnMap = _chkAutoSelectUnique.Checked;
+        s.EnableCommandCenter = _chkEnableCmdCenter.Checked;
+        s.LastWhisper = _txtLastWhisper.Text.Trim();
+
+        var alarms = s.Alarms ??= new AlarmConfig();
+        alarms.PlayAlarmUniqueInRange = _chkAlarmUnique.Checked;
+        alarms.AlarmPathUniqueInRange = _txtAlarmUnique.Text.Trim();
+        alarms.PlayTigerGirl = _chkAlarmTiger.Checked;
+        alarms.AlarmPathTigerGirl = _txtAlarmTiger.Text.Trim();
+        alarms.PlayCerberus = _chkAlarmCerb.Checked;
+        alarms.AlarmPathCerberus = _txtAlarmCerb.Text.Trim();
+        alarms.PlayCaptainIvy = _chkAlarmIvy.Checked;
+        alarms.AlarmPathCaptainIvy = _txtAlarmIvy.Text.Trim();
+        alarms.PlayUruchi = _chkAlarmUruchi.Checked;
+        alarms.AlarmPathUruchi = _txtAlarmUruchi.Text.Trim();
+        alarms.PlayIsyutaru = _chkAlarmIsy.Checked;
+        alarms.AlarmPathIsyutaru = _txtAlarmIsy.Text.Trim();
+        alarms.PlayLordYarkan = _chkAlarmYarkan.Checked;
+        alarms.AlarmPathLordYarkan = _txtAlarmYarkan.Text.Trim();
+        alarms.PlayDemonShaitan = _chkAlarmShaitan.Checked;
+        alarms.AlarmPathDemonShaitan = _txtAlarmShaitan.Text.Trim();
+        alarms.PlayGeneral = _chkAlarmGeneral.Checked;
+        alarms.AlarmPathGeneral = _txtAlarmGeneral.Text.Trim();
+        alarms.RegexGeneral = _txtAlarmRegex.Text.Trim();
+
+        var stats = s.Statistics ??= new StatisticsConfig();
+        stats.SPPerHour = _chkStatSpHour.Checked;
+        stats.ItemsPerHour = _chkStatItemsHour.Checked;
+        stats.KillsPerHour = _chkStatKillsHour.Checked;
+        stats.GoldPerHour = _chkStatGoldHour.Checked;
+        stats.EXPPerHour = _chkStatExpHour.Checked;
+        stats.SPGained = _chkStatSp.Checked;
+        stats.ItemsPicked = _chkStatItems.Checked;
+        stats.LevelUps = _chkStatLvl.Checked;
+        stats.Kills = _chkStatKills.Checked;
+        stats.GoldGained = _chkStatGold.Checked;
+        stats.EXPGained = _chkStatExp.Checked;
+        stats.Deaths = _chkStatDeaths.Checked;
+        stats.BottingTime = _chkStatTime.Checked;
 
         DialogResult = DialogResult.OK;
         Close();
@@ -777,6 +1293,11 @@ public sealed class CharacterConfigDialog : UIWindowBase
             {
                 num.BackColor = palette.Surface;
                 num.ForeColor = palette.TextPrimary;
+            }
+            else if (c is System.Windows.Forms.ComboBox cb)
+            {
+                cb.BackColor = palette.Surface;
+                cb.ForeColor = palette.TextPrimary;
             }
             else if (c is System.Windows.Forms.Label lbl)
             {
@@ -871,6 +1392,84 @@ public sealed class CharacterConfigDialog : UIWindowBase
     private static decimal Clamp(System.Windows.Forms.NumericUpDown control, decimal value)
     {
         return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
+    }
+
+    private static void AddMultilineField(
+        Control parent,
+        string label,
+        System.Windows.Forms.TextBox textBox,
+        int y,
+        int height
+    )
+    {
+        parent.Controls.Add(
+            new System.Windows.Forms.Label
+            {
+                Text = label,
+                Bounds = new Rectangle(0, y + 2, 120, 20),
+                TextAlign = ContentAlignment.MiddleLeft,
+            }
+        );
+        textBox.Multiline = true;
+        textBox.ScrollBars = ScrollBars.Vertical;
+        textBox.Bounds = new Rectangle(124, y, parent.Width - 132, height);
+        parent.Controls.Add(textBox);
+    }
+
+    private static void AddAlarmRow(
+        Control parent,
+        System.Windows.Forms.CheckBox chk,
+        string label,
+        System.Windows.Forms.TextBox pathBox,
+        int y
+    )
+    {
+        chk.Text = label;
+        chk.Bounds = new Rectangle(0, y + 1, 148, 22);
+        parent.Controls.Add(chk);
+        pathBox.Bounds = new Rectangle(156, y, parent.Width - 166, 24);
+        parent.Controls.Add(pathBox);
+    }
+
+    private static string JoinLines(List<string> items) =>
+        items == null || items.Count == 0 ? string.Empty : string.Join(Environment.NewLine, items);
+
+    private static List<string> SplitLines(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new List<string>();
+
+        return text.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .ToList();
+    }
+
+    private static bool TryParseMonsterRarities(string text, out List<MonsterRarity> rarities, out string badToken)
+    {
+        rarities = new List<MonsterRarity>();
+        badToken = null;
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+
+        var tokens = text.Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var raw in tokens)
+        {
+            var token = raw.Trim();
+            if (token.Length == 0)
+                continue;
+
+            if (!Enum.TryParse<MonsterRarity>(token, ignoreCase: true, out var rarity))
+            {
+                badToken = token;
+                return false;
+            }
+
+            if (!rarities.Contains(rarity))
+                rarities.Add(rarity);
+        }
+
+        return true;
     }
 
     private static bool TryParseSkillIds(string text, out List<uint> ids, out string badToken)

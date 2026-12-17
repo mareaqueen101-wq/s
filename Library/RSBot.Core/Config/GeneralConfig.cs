@@ -1,37 +1,120 @@
 using System;
 using System.IO;
+using RSBot.Core.Components;
 
 namespace RSBot.Core;
 
 public static class GeneralConfig
 {
+    private static readonly object _sync = new();
+
     /// <summary>
     /// The config
     /// </summary>
     private static Config<GeneralConfigProfile> _config;
 
+    private static string _overrideSettingsPath;
+
+    /// <summary>
+    /// Gets the settings file currently targeted by this process.
+    /// Defaults to User/Settings.json unless instance isolation is enabled.
+    /// </summary>
+    public static string ActiveSettingsPath
+    {
+        get
+        {
+            lock (_sync)
+                return _overrideSettingsPath ?? GetSharedSettingsPath();
+        }
+    }
+
     /// <summary>
     /// Direktes typisiertes Profil
     /// </summary>
-    public static GeneralConfigProfile Profile => _config?.Data ?? (_config = LoadGeneralConfig()).Data;
+    public static GeneralConfigProfile Profile
+    {
+        get
+        {
+            var current = _config;
+            if (current != null)
+                return current.Data;
+
+            lock (_sync)
+            {
+                _config ??= LoadGeneralConfig();
+                return _config.Data;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Isolates this process's general settings to User/Instances/&lt;instanceId&gt;/Settings.json,
+    /// seeding initial preferences from User/Settings.json when the instance file does not exist.
+    /// </summary>
+    public static void UseInstanceIsolation(string instanceId, string userDirectory = null)
+    {
+        if (string.IsNullOrWhiteSpace(instanceId))
+            return;
+
+        var rootUser = string.IsNullOrWhiteSpace(userDirectory)
+            ? Path.Combine(Kernel.BasePath, "User")
+            : Path.GetFullPath(userDirectory);
+        var safeId = ProfileManager.SanitizeFileSegment(instanceId);
+        var instanceDir = Path.Combine(rootUser, "Instances", safeId);
+        var instancePath = Path.Combine(instanceDir, "Settings.json");
+        var sharedPath = Path.Combine(rootUser, "Settings.json");
+
+        lock (_sync)
+        {
+            SeedInstanceSettings(sharedPath, instancePath);
+            _overrideSettingsPath = instancePath;
+            _config = LoadGeneralConfig();
+        }
+    }
+
+    /// <summary>
+    /// Resets settings path back to the shared User/Settings.json path.
+    /// </summary>
+    public static void ClearInstanceIsolation()
+    {
+        lock (_sync)
+        {
+            _overrideSettingsPath = null;
+            _config = null;
+        }
+    }
 
     /// <summary>
     /// Load config from file
     /// </summary>
     public static void Load()
     {
-        _config = LoadGeneralConfig();
+        lock (_sync)
+        {
+            _config = LoadGeneralConfig();
+        }
     }
 
     /// <summary>
-    /// Load config from file
+    /// Atomically updates settings by reloading the latest persisted state under a cross-process
+    /// lock before applying <paramref name="mutate" />, preventing concurrent overwrites.
     /// </summary>
-    private static Config<GeneralConfigProfile> LoadGeneralConfig()
+    public static void Update(Action<GeneralConfigProfile> mutate)
     {
-        var path = Path.Combine(Kernel.BasePath, "User", "Settings.json");
-        var cfg = new Config<GeneralConfigProfile>(path);
-        cfg.Load();
-        return cfg;
+        ArgumentNullException.ThrowIfNull(mutate);
+
+        lock (_sync)
+        {
+            _config ??= LoadGeneralConfig();
+            try
+            {
+                _config.Update(mutate);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[GeneralConfig] Could not update settings: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>
@@ -39,16 +122,49 @@ public static class GeneralConfig
     /// </summary>
     public static void Save()
     {
-        if (_config == null)
+        Config<GeneralConfigProfile> current;
+        lock (_sync)
+        {
+            current = _config;
+        }
+
+        if (current == null)
             return;
 
         try
         {
-            _config.Save();
+            current.Save();
         }
         catch (Exception ex)
         {
             Log.Debug($"[GeneralConfig] Could not save settings: {ex.Message}");
+        }
+    }
+
+    private static Config<GeneralConfigProfile> LoadGeneralConfig()
+    {
+        var path = _overrideSettingsPath ?? GetSharedSettingsPath();
+        var cfg = new Config<GeneralConfigProfile>(path);
+        cfg.Load();
+        return cfg;
+    }
+
+    private static string GetSharedSettingsPath() => Path.Combine(Kernel.BasePath, "User", "Settings.json");
+
+    private static void SeedInstanceSettings(string sharedPath, string instancePath)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(instancePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            if (!File.Exists(instancePath) && File.Exists(sharedPath))
+                File.Copy(sharedPath, instancePath, overwrite: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[GeneralConfig] Failed to seed instance settings '{instancePath}': {ex.Message}");
         }
     }
 

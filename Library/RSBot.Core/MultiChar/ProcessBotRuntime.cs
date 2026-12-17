@@ -1,42 +1,67 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using RSBot.Core.MultiChar.Ipc;
 
 namespace RSBot.Core.MultiChar;
 
 /// <summary>
-/// Runtime adapter that executes a character inside an isolated child OasisBot.exe
-/// process so static Core singletons never collide across characters.
+/// Runtime adapter that executes a character inside an isolated child OasisBot.exe process
+/// paired with a dedicated bidirectional Named Pipe IPC channel for live telemetry, logs,
+/// remote Pause/Resume, config reload, graceful shutdown, and crash/timeout recovery.
 /// </summary>
 public sealed class ProcessBotRuntime : IBotInstanceRuntime
 {
     private readonly object _sync = new();
+    private readonly object _telemetryLock = new();
     private readonly string _executablePath;
     private readonly CharacterConfigStore _store;
+    private readonly int _ipcConnectTimeoutMs;
+    private readonly int _ipcCommandTimeoutMs;
+    private readonly int _gracefulShutdownTimeoutMs;
+
     private Process _process;
+    private BotIpcServer _ipcServer;
+    private IpcTelemetryPayload _lastTelemetry;
+    private DateTime? _lastIpcHeartbeatUtc;
+    private string _lastIpcError = string.Empty;
+    private string _lastExitError = string.Empty;
+    private string _characterName = string.Empty;
+    private string _instanceId = string.Empty;
     private bool _stopRequested;
     private bool _disposed;
-    private string _lastExitError = string.Empty;
 
     public bool IsCurrentProcess => false;
-    public bool SupportsPause => false;
+    public bool SupportsPause => _ipcServer != null && _ipcServer.IsConnected;
 
     public event Action<string, LogLevel> LogEmitted;
 
-    public ProcessBotRuntime(CharacterConfigStore store, string executablePath = null)
+    public ProcessBotRuntime(
+        CharacterConfigStore store,
+        string executablePath = null,
+        int ipcConnectTimeoutMs = IpcProtocolConstants.DefaultConnectTimeoutMs,
+        int ipcCommandTimeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,
+        int gracefulShutdownTimeoutMs = 4000
+    )
     {
         _store = store;
         _executablePath = executablePath;
+        _ipcConnectTimeoutMs = Math.Max(500, ipcConnectTimeoutMs);
+        _ipcCommandTimeoutMs = Math.Max(250, ipcCommandTimeoutMs);
+        _gracefulShutdownTimeoutMs = Math.Max(500, gracefulShutdownTimeoutMs);
     }
 
     /// <summary>
-    /// Builds safe CLI arguments matching OasisBot Program.CommandLineOptions.
+    /// Builds safe CLI argument tokens matching OasisBot Program.CommandLineOptions.
     /// </summary>
-    public static IReadOnlyList<string> BuildArguments(CharacterProfile profile)
+    public static IReadOnlyList<string> BuildArguments(
+        CharacterProfile profile,
+        string instanceId = null,
+        string ipcPipeName = null
+    )
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -67,16 +92,30 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 break;
         }
 
+        if (!string.IsNullOrWhiteSpace(instanceId))
+        {
+            args.Add("--instance-id");
+            args.Add(instanceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(ipcPipeName))
+        {
+            args.Add("--ipc-pipe");
+            args.Add(ipcPipeName);
+        }
+
         return args;
     }
 
-    public Task StartAsync(CharacterProfile profile, CharacterConfiguration configuration, CancellationToken token)
+    public async Task StartAsync(
+        CharacterProfile profile,
+        CharacterConfiguration configuration,
+        CancellationToken token
+    )
     {
         token.ThrowIfCancellationRequested();
         CharacterProfileValidator.ValidateProfile(profile);
-
-        if (_disposed)
-            throw new ObjectDisposedException(nameof(ProcessBotRuntime));
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (_store != null && configuration != null)
             _store.SyncToLegacyPlayerConfig(profile, configuration);
@@ -85,16 +124,32 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         if (!File.Exists(exePath))
             throw new FileNotFoundException($"OasisBot executable not found at '{exePath}'.", exePath);
 
+        Process process;
+        BotIpcServer server;
+        var isHeadless = profile.LaunchMode == BotLaunchMode.Headless;
+
         lock (_sync)
         {
             if (_process != null && !SafeHasExited(_process))
-                return Task.CompletedTask;
+                return;
 
-            CleanupProcessLocked();
+            CleanupProcessAndIpcLocked();
             _stopRequested = false;
             _lastExitError = string.Empty;
+            _characterName = profile.CharacterName;
+            _instanceId = profile.Id;
 
-            var isHeadless = profile.LaunchMode == BotLaunchMode.Headless;
+            lock (_telemetryLock)
+            {
+                _lastTelemetry = null;
+                _lastIpcHeartbeatUtc = null;
+                _lastIpcError = string.Empty;
+            }
+
+            var pipeName = IpcPipeName.Create(profile.Id);
+            server = CreateAndWireIpcServer(pipeName);
+            _ipcServer = server;
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = exePath,
@@ -106,10 +161,10 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 RedirectStandardError = isHeadless,
             };
 
-            foreach (var arg in BuildArguments(profile))
+            foreach (var arg in BuildArguments(profile, profile.Id, pipeName))
                 startInfo.ArgumentList.Add(arg);
 
-            var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+            process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
             if (isHeadless)
             {
                 process.OutputDataReceived += OnOutputDataReceived;
@@ -118,164 +173,446 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
 
             process.Exited += OnProcessExited;
 
-            if (!process.Start())
+            try
             {
-                process.Dispose();
-                throw new InvalidOperationException("Failed to start child OasisBot process.");
-            }
+                if (!process.Start())
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to spawn OasisBot process for '{profile.CharacterName}'."
+                    );
+                }
 
-            if (isHeadless)
+                _process = process;
+                if (isHeadless)
+                {
+                    process.BeginOutputReadLine();
+                    process.BeginErrorReadLine();
+                }
+            }
+            catch
             {
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
+                CleanupProcessAndIpcLocked();
+                throw;
             }
-
-            _process = process;
-            LogEmitted?.Invoke(
-                $"Started isolated process PID {process.Id} ({profile.LaunchMode}) for '{profile.CharacterName}'.",
-                LogLevel.Notify
-            );
         }
 
-        return Task.CompletedTask;
+        LogEmitted?.Invoke(
+            $"Spawned process PID {process.Id} ({profile.LaunchMode}), awaiting IPC handshake...",
+            LogLevel.Notify
+        );
+
+        try
+        {
+            using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            void CancelOnExit(object sender, EventArgs e)
+            {
+                try
+                {
+                    exitCts.Cancel();
+                }
+                catch (ObjectDisposedException) { }
+            }
+
+            process.Exited += CancelOnExit;
+            try
+            {
+                await server.WaitForConnectionAsync(_ipcConnectTimeoutMs, exitCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (SafeHasExited(process) && !token.IsCancellationRequested)
+            {
+                var exitCode = SafeExitCode(process);
+                throw new InvalidOperationException(
+                    $"Child process PID {process.Id} exited (code {exitCode}) before completing IPC handshake."
+                );
+            }
+            finally
+            {
+                process.Exited -= CancelOnExit;
+            }
+
+            LogEmitted?.Invoke($"IPC channel connected for PID {process.Id}.", LogLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            LogEmitted?.Invoke($"Startup failed (rolling back partial instance): {ex.Message}", LogLevel.Error);
+            await AbortPartialStartupAsync(process).ConfigureAwait(false);
+            lock (_sync)
+                CleanupProcessAndIpcLocked();
+            throw;
+        }
     }
 
     public async Task StopAsync(CancellationToken token)
     {
         Process process;
-        bool isHeadless;
-
+        BotIpcServer server;
         lock (_sync)
         {
-            process = _process;
-            if (process == null || SafeHasExited(process))
-            {
-                CleanupProcessLocked();
-                return;
-            }
-
             _stopRequested = true;
-            isHeadless = process.StartInfo.RedirectStandardInput;
+            process = _process;
+            server = _ipcServer;
+        }
+
+        if (process == null)
+        {
+            lock (_sync)
+                CleanupProcessAndIpcLocked();
+            return;
         }
 
         try
         {
-            if (isHeadless)
-            {
-                TryWriteLine(process, "stop");
-                TryWriteLine(process, "exit");
-            }
-            else
-            {
-                try
-                {
-                    process.CloseMainWindow();
-                }
-                catch (InvalidOperationException)
-                {
-                    // Process exited between checks.
-                }
-            }
-
-            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            waitCts.CancelAfter(TimeSpan.FromSeconds(3));
-            try
-            {
-                await process.WaitForExitAsync(waitCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
-            {
-                // Graceful timeout elapsed; terminate below.
-            }
-
             if (!SafeHasExited(process))
             {
-                process.Kill(entireProcessTree: true);
-                using var killCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-                killCts.CancelAfter(TimeSpan.FromSeconds(2));
+                // 1. Prefer graceful IPC shutdown command so child saves config & disconnects cleanly.
+                if (server != null && server.IsConnected)
+                {
+                    try
+                    {
+                        await server
+                            .SendAckCommandAsync(IpcCommandTypes.Shutdown, Math.Min(_ipcCommandTimeoutMs, 2500), token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogEmitted?.Invoke($"IPC graceful shutdown failed: {ex.Message}", LogLevel.Warning);
+                    }
+                }
+
+                // 2. Fallback to redirected stdin for headless or CloseMainWindow for GUI.
+                if (!SafeHasExited(process))
+                {
+                    if (process.StartInfo.RedirectStandardInput)
+                    {
+                        try
+                        {
+                            await process.StandardInput.WriteLineAsync("stop").ConfigureAwait(false);
+                            await process.StandardInput.WriteLineAsync("exit").ConfigureAwait(false);
+                            await process.StandardInput.FlushAsync(token).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // Stdin may already be closed.
+                        }
+                    }
+                    else
+                    {
+                        try
+                        {
+                            process.CloseMainWindow();
+                        }
+                        catch
+                        {
+                            // Window handle may not exist.
+                        }
+                    }
+                }
+
+                using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                waitCts.CancelAfter(_gracefulShutdownTimeoutMs);
                 try
                 {
-                    await process.WaitForExitAsync(killCts.Token).ConfigureAwait(false);
+                    await process.WaitForExitAsync(waitCts.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (!SafeHasExited(process))
+                {
+                    LogEmitted?.Invoke(
+                        $"Graceful shutdown timed out for PID {process.Id}; terminating process tree.",
+                        LogLevel.Warning
+                    );
+                    TryKillProcessTree(process);
+                    await WaitExitBoundedAsync(process, 2000).ConfigureAwait(false);
+                }
             }
-        }
-        catch (InvalidOperationException)
-        {
-            // Process already terminated.
-        }
-        catch (Win32Exception ex)
-        {
-            LogEmitted?.Invoke($"Error stopping child process: {ex.Message}", LogLevel.Warning);
         }
         finally
         {
             lock (_sync)
-            {
-                if (ReferenceEquals(_process, process))
-                    CleanupProcessLocked();
-            }
+                CleanupProcessAndIpcLocked();
         }
     }
 
-    public Task PauseAsync(CancellationToken token) =>
-        throw new NotSupportedException(
-            "Pause/Resume is not supported for out-of-process child instances without an IPC control channel."
-        );
+    public async Task PauseAsync(CancellationToken token)
+    {
+        var ack = await SendIpcCommandOrThrowAsync(IpcCommandTypes.PauseBot, token).ConfigureAwait(false);
+        ApplyTelemetry(ack.Telemetry);
+        if (!ack.Success)
+            throw new InvalidOperationException($"Remote pause rejected: {ack.Message}");
 
-    public Task ResumeAsync(CancellationToken token) =>
-        throw new NotSupportedException(
-            "Pause/Resume is not supported for out-of-process child instances without an IPC control channel."
-        );
+        LogEmitted?.Invoke("Remote bot paused via IPC.", LogLevel.Notify);
+    }
+
+    public async Task ResumeAsync(CancellationToken token)
+    {
+        var ack = await SendIpcCommandOrThrowAsync(IpcCommandTypes.ResumeBot, token).ConfigureAwait(false);
+        ApplyTelemetry(ack.Telemetry);
+        if (!ack.Success)
+            throw new InvalidOperationException($"Remote resume rejected: {ack.Message}");
+
+        LogEmitted?.Invoke("Remote bot resumed via IPC.", LogLevel.Notify);
+    }
+
+    public async Task<BotOperationResult> ReloadConfigAsync(CancellationToken token)
+    {
+        BotIpcServer server;
+        lock (_sync)
+            server = _ipcServer;
+
+        if (server == null || !server.IsConnected)
+        {
+            return BotOperationResult.Fail(
+                _instanceId,
+                _characterName,
+                BotInstanceStatus.Disconnected,
+                "IPC channel is not connected."
+            );
+        }
+
+        try
+        {
+            var ack = await server
+                .SendAckCommandAsync(IpcCommandTypes.ReloadConfig, _ipcCommandTimeoutMs, token)
+                .ConfigureAwait(false);
+            ApplyTelemetry(ack.Telemetry);
+            return ack.Success
+                ? BotOperationResult.Ok(_instanceId, _characterName, PollStatus().Status)
+                : BotOperationResult.Fail(_instanceId, _characterName, PollStatus().Status, ack.Message);
+        }
+        catch (Exception ex)
+        {
+            lock (_telemetryLock)
+                _lastIpcError = ex.Message;
+
+            return BotOperationResult.Fail(_instanceId, _characterName, BotInstanceStatus.Error, ex.Message);
+        }
+    }
 
     public BotRuntimePollResult PollStatus()
     {
+        Process process;
+        BotIpcServer server;
+        bool stopRequested;
+        string lastExitError;
+
         lock (_sync)
         {
-            if (_process == null)
-            {
-                return new BotRuntimePollResult
-                {
-                    Status = string.IsNullOrEmpty(_lastExitError) ? BotInstanceStatus.Stopped : BotInstanceStatus.Error,
-                    ErrorMessage = _lastExitError,
-                };
-            }
+            process = _process;
+            server = _ipcServer;
+            stopRequested = _stopRequested;
+            lastExitError = _lastExitError;
+        }
 
-            if (SafeHasExited(_process))
+        if (process == null)
+        {
+            return new BotRuntimePollResult
             {
-                var exitCode = SafeExitCode(_process);
-                var status = _stopRequested || exitCode == 0 ? BotInstanceStatus.Stopped : BotInstanceStatus.Error;
-                var error = status == BotInstanceStatus.Error ? $"Process exited with code {exitCode}." : string.Empty;
-                _lastExitError = error;
-                CleanupProcessLocked();
-                return new BotRuntimePollResult { Status = status, ErrorMessage = error };
-            }
+                Status = string.IsNullOrEmpty(lastExitError) ? BotInstanceStatus.Stopped : BotInstanceStatus.Error,
+                Stage = string.IsNullOrEmpty(lastExitError) ? BotHealthStage.Stopped : BotHealthStage.Error,
+                IpcStatus = "Disconnected",
+                ErrorMessage = lastExitError,
+            };
+        }
 
-            var pid = 0;
-            var memory = 0L;
-            try
-            {
-                _process.Refresh();
-                pid = _process.Id;
-                memory = _process.WorkingSet64;
-            }
-            catch (InvalidOperationException)
-            {
-                // Process exited mid-refresh.
-            }
-            catch (Win32Exception)
-            {
-                // Best-effort telemetry.
-            }
+        if (SafeHasExited(process))
+        {
+            var exitCode = SafeExitCode(process);
+            var cleanStop = stopRequested || exitCode == 0;
+            var err = cleanStop
+                ? string.Empty
+                : (
+                    string.IsNullOrEmpty(lastExitError)
+                        ? $"Process exited unexpectedly (code {exitCode})."
+                        : lastExitError
+                );
 
             return new BotRuntimePollResult
             {
-                Status = BotInstanceStatus.Running,
-                ProcessId = pid,
-                MemoryBytes = memory,
-                ActivityState = _process.StartInfo.RedirectStandardInput ? "Headless Process" : "Isolated Process",
+                Status = cleanStop ? BotInstanceStatus.Stopped : BotInstanceStatus.Error,
+                Stage = cleanStop ? BotHealthStage.Stopped : BotHealthStage.Error,
+                IpcStatus = cleanStop ? "Closed" : "Disconnected",
+                ErrorMessage = err,
             };
         }
+
+        var memoryBytes = 0L;
+        var processId = 0;
+        try
+        {
+            process.Refresh();
+            processId = process.Id;
+            memoryBytes = process.WorkingSet64;
+        }
+        catch
+        {
+            // Process may exit mid-poll.
+        }
+
+        IpcTelemetryPayload telemetry;
+        DateTime? lastHeartbeat;
+        string lastIpcError;
+        lock (_telemetryLock)
+        {
+            telemetry = _lastTelemetry;
+            lastHeartbeat = _lastIpcHeartbeatUtc;
+            lastIpcError = _lastIpcError;
+        }
+
+        var ipcConnected = server != null && server.IsConnected;
+        var heartbeatAgeMs = lastHeartbeat.HasValue
+            ? (DateTime.UtcNow - lastHeartbeat.Value).TotalMilliseconds
+            : double.MaxValue;
+        var ipcTimedOut =
+            ipcConnected
+            && (
+                server.ConsecutiveTimeouts > 0
+                || (lastHeartbeat.HasValue && heartbeatAgeMs > IpcProtocolConstants.HeartbeatTimeoutMs)
+            );
+        var ipcStatus = !ipcConnected
+            ? "Disconnected"
+            : ipcTimedOut
+                ? "Timeout"
+                : "Connected";
+
+        if (telemetry == null)
+        {
+            var fallbackStage = !string.IsNullOrWhiteSpace(lastIpcError)
+                ? BotHealthStage.Error
+                : BotHealthStage.ProcessRunning;
+            return new BotRuntimePollResult
+            {
+                Status = ipcTimedOut
+                    ? BotInstanceStatus.Disconnected
+                    : IpcTelemetryPayload.ComputeStatus(fallbackStage),
+                Stage = ipcTimedOut ? BotHealthStage.Disconnected : fallbackStage,
+                ProcessRunning = true,
+                IpcConnected = ipcConnected,
+                IpcStatus = ipcStatus,
+                LastHeartbeatUtc = lastHeartbeat,
+                ProcessId = processId,
+                MemoryBytes = memoryBytes,
+                ActivityState = ipcTimedOut ? "IPC timeout" : "Awaiting telemetry",
+                ErrorMessage = ipcTimedOut ? "IPC heartbeat timed out." : lastIpcError,
+            };
+        }
+
+        var effectiveError = ipcTimedOut
+            ? "IPC heartbeat timed out."
+            : !string.IsNullOrWhiteSpace(telemetry.LastError)
+                ? telemetry.LastError
+                : lastIpcError;
+
+        var stage = ipcTimedOut
+            ? BotHealthStage.Disconnected
+            : IpcTelemetryPayload.ComputeStage(
+                processRunning: true,
+                telemetry.BotInitialized,
+                telemetry.ClientConnected,
+                telemetry.CharacterLoggedIn,
+                telemetry.BotRunning,
+                telemetry.BotPaused,
+                telemetry.BotDisconnected,
+                effectiveError
+            );
+
+        return new BotRuntimePollResult
+        {
+            Status = ipcTimedOut ? BotInstanceStatus.Disconnected : IpcTelemetryPayload.ComputeStatus(stage),
+            Stage = stage,
+            ProcessRunning = true,
+            BotInitialized = telemetry.BotInitialized,
+            ClientConnected = telemetry.ClientConnected,
+            CharacterLoggedIn = telemetry.CharacterLoggedIn,
+            BotRunning = telemetry.BotRunning,
+            BotPaused = telemetry.BotPaused,
+            IpcConnected = ipcConnected,
+            IpcStatus = ipcStatus,
+            LastHeartbeatUtc = lastHeartbeat,
+            ProcessId = processId,
+            MemoryBytes = memoryBytes > 0 ? memoryBytes : telemetry.MemoryBytes,
+            ActivityState = ipcTimedOut ? "IPC timeout" : telemetry.ActivityState,
+            AreaName = telemetry.AreaName,
+            Level = telemetry.Level,
+            Health = telemetry.Health,
+            MaxHealth = telemetry.MaxHealth,
+            Mana = telemetry.Mana,
+            MaxMana = telemetry.MaxMana,
+            ErrorMessage = effectiveError,
+        };
+    }
+
+    private BotIpcServer CreateAndWireIpcServer(string pipeName)
+    {
+        var server = new BotIpcServer(pipeName);
+        server.TelemetryReceived += telemetry => ApplyTelemetry(telemetry);
+        server.LogReceived += (level, msg) => LogEmitted?.Invoke(msg, level);
+        server.ErrorReceived += err =>
+        {
+            lock (_telemetryLock)
+                _lastIpcError = err ?? string.Empty;
+
+            LogEmitted?.Invoke($"[IPC] {err}", LogLevel.Warning);
+        };
+        server.Disconnected += () =>
+        {
+            bool stopping;
+            lock (_sync)
+                stopping = _stopRequested;
+
+            if (!stopping)
+                LogEmitted?.Invoke("IPC channel disconnected from child process.", LogLevel.Warning);
+        };
+        return server;
+    }
+
+    private void ApplyTelemetry(IpcTelemetryPayload telemetry)
+    {
+        if (telemetry == null)
+            return;
+
+        lock (_telemetryLock)
+        {
+            _lastTelemetry = telemetry;
+            _lastIpcHeartbeatUtc = DateTime.UtcNow;
+            _lastIpcError = telemetry.LastError ?? string.Empty;
+        }
+    }
+
+    private async Task<IpcAckPayload> SendIpcCommandOrThrowAsync(string commandType, CancellationToken token)
+    {
+        BotIpcServer server;
+        lock (_sync)
+            server = _ipcServer;
+
+        if (server == null || !server.IsConnected)
+            throw new InvalidOperationException("IPC channel is not connected for this child process.");
+
+        try
+        {
+            return await server.SendAckCommandAsync(commandType, _ipcCommandTimeoutMs, token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_telemetryLock)
+                _lastIpcError = ex.Message;
+
+            throw;
+        }
+    }
+
+    private async Task AbortPartialStartupAsync(Process process)
+    {
+        if (process == null)
+            return;
+
+        try
+        {
+            if (!SafeHasExited(process))
+            {
+                TryKillProcessTree(process);
+                await WaitExitBoundedAsync(process, 2000).ConfigureAwait(false);
+            }
+        }
+        catch { }
     }
 
     private string ResolveExecutablePath()
@@ -283,87 +620,71 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         if (!string.IsNullOrWhiteSpace(_executablePath))
             return _executablePath;
 
-        var currentProcessPath = Environment.ProcessPath;
-        if (
-            !string.IsNullOrWhiteSpace(currentProcessPath)
-            && string.Equals(
-                Path.GetFileNameWithoutExtension(currentProcessPath),
-                "OasisBot",
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
-        {
-            return currentProcessPath;
-        }
+        var current = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(current) && File.Exists(current))
+            return current;
 
         return Path.Combine(Kernel.BasePath, "OasisBot.exe");
     }
 
     private void OnOutputDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(e.Data))
-            return;
-
-        var (level, message) = ParseChildLogLine(e.Data);
-        LogEmitted?.Invoke(message, level);
+        if (!string.IsNullOrEmpty(e.Data))
+            LogEmitted?.Invoke(e.Data, LogLevel.Info);
     }
 
     private void OnErrorDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(e.Data))
+        if (!string.IsNullOrEmpty(e.Data))
             LogEmitted?.Invoke(e.Data, LogLevel.Error);
     }
 
     private void OnProcessExited(object sender, EventArgs e)
     {
-        if (sender is not Process exitedProcess)
+        if (sender is not Process proc)
             return;
 
-        var code = SafeExitCode(exitedProcess);
+        var exitCode = SafeExitCode(proc);
+        bool unexpected;
         lock (_sync)
         {
-            if (!_stopRequested && code != 0)
-            {
-                _lastExitError = $"Process exited unexpectedly with code {code}.";
-                LogEmitted?.Invoke(_lastExitError, LogLevel.Error);
-            }
-            else
-            {
-                LogEmitted?.Invoke($"Child process exited (code {code}).", LogLevel.Notify);
-            }
+            unexpected = !_stopRequested && exitCode != 0;
+            if (unexpected)
+                _lastExitError = $"Child process exited unexpectedly (code {exitCode}).";
         }
+
+        if (unexpected)
+            LogEmitted?.Invoke(_lastExitError, LogLevel.Error);
+        else
+            LogEmitted?.Invoke($"Child process exited (code {exitCode}).", LogLevel.Notify);
     }
 
-    private static (LogLevel Level, string Message) ParseChildLogLine(string line)
+    private void CleanupProcessAndIpcLocked()
     {
-        if (line.StartsWith("[Error] ", StringComparison.OrdinalIgnoreCase))
-            return (LogLevel.Error, line[8..]);
-        if (line.StartsWith("[Fatal] ", StringComparison.OrdinalIgnoreCase))
-            return (LogLevel.Fatal, line[8..]);
-        if (line.StartsWith("[Warning] ", StringComparison.OrdinalIgnoreCase))
-            return (LogLevel.Warning, line[10..]);
-        if (line.StartsWith("[Debug] ", StringComparison.OrdinalIgnoreCase))
-            return (LogLevel.Debug, line[8..]);
-        if (line.StartsWith("[Notify] ", StringComparison.OrdinalIgnoreCase))
-            return (LogLevel.Notify, line[9..]);
+        var server = _ipcServer;
+        _ipcServer = null;
+        if (server != null)
+        {
+            try
+            {
+                server.Dispose();
+            }
+            catch { }
+        }
 
-        return (LogLevel.Notify, line);
-    }
+        var proc = _process;
+        _process = null;
+        if (proc == null)
+            return;
 
-    private static void TryWriteLine(Process process, string command)
-    {
         try
         {
-            if (process.StandardInput != null)
-            {
-                process.StandardInput.WriteLine(command);
-                process.StandardInput.Flush();
-            }
+            proc.Exited -= OnProcessExited;
+            proc.OutputDataReceived -= OnOutputDataReceived;
+            proc.ErrorDataReceived -= OnErrorDataReceived;
+            proc.Dispose();
         }
-        catch
-        {
-            // Process may already have closed stdin.
-        }
+        catch { }
     }
 
     private static bool SafeHasExited(Process process)
@@ -372,7 +693,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         {
             return process.HasExited;
         }
-        catch (InvalidOperationException)
+        catch
         {
             return true;
         }
@@ -382,24 +703,32 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
     {
         try
         {
-            return process.HasExited ? process.ExitCode : 0;
+            return process.ExitCode;
         }
-        catch (InvalidOperationException)
+        catch
         {
-            return 0;
+            return -1;
         }
     }
 
-    private void CleanupProcessLocked()
+    private static void TryKillProcessTree(Process process)
     {
-        if (_process == null)
-            return;
+        try
+        {
+            if (!SafeHasExited(process))
+                process.Kill(entireProcessTree: true);
+        }
+        catch { }
+    }
 
-        _process.Exited -= OnProcessExited;
-        _process.OutputDataReceived -= OnOutputDataReceived;
-        _process.ErrorDataReceived -= OnErrorDataReceived;
-        _process.Dispose();
-        _process = null;
+    private static async Task WaitExitBoundedAsync(Process process, int timeoutMs)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch { }
     }
 
     public void Dispose()
@@ -410,7 +739,11 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
                 return;
 
             _disposed = true;
-            CleanupProcessLocked();
+            _stopRequested = true;
+            if (_process != null && !SafeHasExited(_process))
+                TryKillProcessTree(_process);
+
+            CleanupProcessAndIpcLocked();
         }
     }
 }

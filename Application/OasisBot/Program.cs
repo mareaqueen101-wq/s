@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using CommandLine;
 using CommandLine.Text;
@@ -11,7 +12,7 @@ using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
-using RSBot.Core.Objects;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Views;
 
 namespace RSBot;
@@ -54,6 +55,12 @@ internal static class Program
         [Option("headless", Required = false, HelpText = "Start the bot without graphical user interface")]
         public bool Headless { get; set; }
 
+        [Option("instance-id", Required = false, HelpText = "Isolate general settings under User/Instances/<id>.")]
+        public string InstanceId { get; set; }
+
+        [Option("ipc-pipe", Required = false, HelpText = "Connect to parent Bot Manager over a Named Pipe.")]
+        public string IpcPipe { get; set; }
+
         [Option('h', "help", Required = false, HelpText = "Show help message.")]
         public bool Help { get; set; }
     }
@@ -86,6 +93,7 @@ internal static class Program
         var parserResult = parser.ParseArguments<CommandLineOptions>(args);
 
         bool isHeadless = false;
+        string ipcPipe = null;
 
         parserResult
             .WithParsed(options =>
@@ -98,14 +106,13 @@ internal static class Program
 
                 RunOptions(options);
                 isHeadless = options.Headless;
+                ipcPipe = options.IpcPipe;
             })
             .WithNotParsed(errs =>
             {
                 DisplayHelp(parserResult);
                 Environment.Exit(1);
             });
-
-        //CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
         // We need "." instead of "," while saving float numbers
         // Also client data is "." based float digit numbers
@@ -115,7 +122,7 @@ internal static class Program
 
         if (isHeadless)
         {
-            RunHeadless();
+            RunHeadless(ipcPipe);
         }
         else
         {
@@ -129,11 +136,12 @@ internal static class Program
             SplashScreen splashScreen = new SplashScreen(mainForm);
             splashScreen.ShowDialog();
 
+            using var ipcHost = StartIpcHostIfConfigured(ipcPipe, () => mainForm.RequestIpcShutdown());
             Application.Run(mainForm);
         }
     }
 
-    private static void RunHeadless()
+    private static void RunHeadless(string ipcPipe)
     {
         EventManager.SubscribeEvent(
             "OnAddLog",
@@ -143,8 +151,22 @@ internal static class Program
 
         BotCL.Initialize(ProfileManager.SelectedProfile);
 
+        var shutdownTriggered = false;
+        using var ipcHost = StartIpcHostIfConfigured(
+            ipcPipe,
+            () =>
+            {
+                shutdownTriggered = true;
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(150).ConfigureAwait(false);
+                    Environment.Exit(0);
+                });
+            }
+        );
+
         bool running = true;
-        while (running)
+        while (running && !shutdownTriggered)
         {
             var inputLine = Terminal.ReadLine();
             if (inputLine == null)
@@ -177,8 +199,34 @@ internal static class Program
         PlayerConfig.Save();
     }
 
+    private static LocalBotIpcHost StartIpcHostIfConfigured(string ipcPipe, Action onShutdownRequested)
+    {
+        if (string.IsNullOrWhiteSpace(ipcPipe) || !IpcPipeName.IsValid(ipcPipe))
+            return null;
+
+        var host = new LocalBotIpcHost(ipcPipe, onShutdownRequested);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await host.StartAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[IPC] Child failed to connect to parent pipe '{ipcPipe}': {ex.Message}");
+            }
+        });
+        return host;
+    }
+
     private static void RunOptions(CommandLineOptions options)
     {
+        if (!string.IsNullOrWhiteSpace(options.InstanceId))
+        {
+            GeneralConfig.UseInstanceIsolation(options.InstanceId);
+            Log.Debug($"Enabled isolated general settings for instance '{options.InstanceId}'.");
+        }
+
         if (options.LaunchClient)
         {
             Kernel.LaunchMode = "client";
@@ -200,20 +248,20 @@ internal static class Program
 
             ProfileManager.IsProfileLoadedByArgs = true;
             Log.Debug($"Selected profile by args: {profile}");
+        }
 
-            if (!string.IsNullOrEmpty(options.Account))
-            {
-                var account = options.Account;
-                ProfileManager.SelectedAccount = account;
-                Log.Debug($"Selected account by args: {account}");
+        if (!string.IsNullOrEmpty(options.Account))
+        {
+            var account = options.Account;
+            ProfileManager.SelectedAccount = account;
+            Log.Debug($"Selected account by args: {account}");
+        }
 
-                if (!string.IsNullOrEmpty(options.Character))
-                {
-                    var character = options.Character;
-                    ProfileManager.SelectedCharacter = character;
-                    Log.Debug($"Selected character by args: {character}");
-                }
-            }
+        if (!string.IsNullOrEmpty(options.Character))
+        {
+            var character = options.Character;
+            ProfileManager.SelectedCharacter = character;
+            Log.Debug($"Selected character by args: {character}");
         }
     }
 }

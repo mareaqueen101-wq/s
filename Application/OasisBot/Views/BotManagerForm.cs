@@ -65,8 +65,8 @@ public sealed class BotManagerForm : UIWindowBase
         DwmMargin = 0;
         Text = "OasisBot - Multi-Character Bot Manager";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(1160, 700);
-        MinimumSize = new Size(920, 560);
+        ClientSize = new Size(1280, 720);
+        MinimumSize = new Size(980, 560);
 
         BuildLayout();
         HookEvents();
@@ -195,17 +195,20 @@ public sealed class BotManagerForm : UIWindowBase
         _listCharacters.SelectedIndexChanged += (_, _) => OnSelectionChanged();
         _listCharacters.DoubleClick += (_, _) => ConfigureSelectedCharacter();
 
-        _listCharacters.Columns.Add("Character", 130);
-        _listCharacters.Columns.Add("Server", 100);
-        _listCharacters.Columns.Add("Profile", 100);
-        _listCharacters.Columns.Add("Mode", 92);
-        _listCharacters.Columns.Add("PID", 62);
-        _listCharacters.Columns.Add("Status", 94);
-        _listCharacters.Columns.Add("Activity", 120);
-        _listCharacters.Columns.Add("Area", 110);
-        _listCharacters.Columns.Add("HP / MP", 115);
-        _listCharacters.Columns.Add("Uptime", 76);
-        _listCharacters.Columns.Add("Last Error", 180);
+        _listCharacters.Columns.Add("Character", 120);
+        _listCharacters.Columns.Add("Server", 90);
+        _listCharacters.Columns.Add("Profile", 86);
+        _listCharacters.Columns.Add("Mode", 82);
+        _listCharacters.Columns.Add("PID", 56);
+        _listCharacters.Columns.Add("Stage", 104);
+        _listCharacters.Columns.Add("IPC", 86);
+        _listCharacters.Columns.Add("Lvl", 42);
+        _listCharacters.Columns.Add("Activity", 112);
+        _listCharacters.Columns.Add("Area", 100);
+        _listCharacters.Columns.Add("HP / MP", 110);
+        _listCharacters.Columns.Add("Uptime", 70);
+        _listCharacters.Columns.Add("Rst", 38);
+        _listCharacters.Columns.Add("Last Error", 170);
 
         _split.Panel1.Controls.Add(_listCharacters);
 
@@ -364,18 +367,21 @@ public sealed class BotManagerForm : UIWindowBase
         item.SubItems[2].Text = snap.ProfileName;
         item.SubItems[3].Text = snap.LaunchMode.ToString();
         item.SubItems[4].Text = snap.ProcessId > 0 ? snap.ProcessId.ToString() : "-";
-        item.SubItems[5].Text = snap.Status.ToString();
-        item.SubItems[6].Text = string.IsNullOrEmpty(snap.ActivityState) ? "-" : snap.ActivityState;
-        item.SubItems[7].Text = string.IsNullOrEmpty(snap.AreaName) ? "-" : snap.AreaName;
-        item.SubItems[8].Text = FormatVitals(snap);
-        item.SubItems[9].Text = snap.Uptime > TimeSpan.Zero ? snap.Uptime.ToString(@"hh\:mm\:ss") : "-";
-        item.SubItems[10].Text = snap.LastError;
+        item.SubItems[5].Text = snap.Stage.ToString();
+        item.SubItems[6].Text = string.IsNullOrEmpty(snap.IpcStatus) ? "-" : snap.IpcStatus;
+        item.SubItems[7].Text = snap.Level > 0 ? snap.Level.ToString() : "-";
+        item.SubItems[8].Text = string.IsNullOrEmpty(snap.ActivityState) ? "-" : snap.ActivityState;
+        item.SubItems[9].Text = string.IsNullOrEmpty(snap.AreaName) ? "-" : snap.AreaName;
+        item.SubItems[10].Text = FormatVitals(snap);
+        item.SubItems[11].Text = snap.Uptime > TimeSpan.Zero ? snap.Uptime.ToString(@"hh\:mm\:ss") : "-";
+        item.SubItems[12].Text = snap.RestartAttempts > 0 ? snap.RestartAttempts.ToString() : "-";
+        item.SubItems[13].Text = snap.LastError;
     }
 
     private static string FormatVitals(BotRuntimeSnapshot snap)
     {
         if (snap.MaxHealth <= 0 && snap.MaxMana <= 0)
-            return snap.IsCurrentProcess ? "-" : "N/A (IPC)";
+            return snap.IpcConnected || snap.IsCurrentProcess ? "-" : "No IPC";
 
         return $"{snap.Health}/{snap.MaxHealth} | {snap.Mana}/{snap.MaxMana}";
     }
@@ -392,9 +398,10 @@ public sealed class BotManagerForm : UIWindowBase
         var memMb = summary.TotalMemoryBytes / (1024d * 1024d);
         var limitText = summary.MaxConcurrentInstances > 0 ? summary.MaxConcurrentInstances.ToString() : "∞";
         _lblSummary.Text =
-            $"Total: {summary.TotalCount}   |   Running: {summary.RunningCount}   |   "
-            + $"Paused: {summary.PausedCount}   |   Disconnected: {summary.DisconnectedCount}   |   "
-            + $"Errors: {summary.ErrorCount}   |   Limit: {limitText}   |   Memory: {memMb:F1} MB";
+            $"Total: {summary.TotalCount}  |  Hunting: {summary.HuntingCount}  |  "
+            + $"Paused: {summary.PausedCount}  |  IPC: {summary.IpcConnectedCount}  |  "
+            + $"Disc: {summary.DisconnectedCount}  |  Errors: {summary.ErrorCount}  |  "
+            + $"Limit: {limitText}  |  Mem: {memMb:F1} MB";
     }
 
     private void OnSelectionChanged()
@@ -761,7 +768,9 @@ public sealed class BotManagerForm : UIWindowBase
         var fgColor = palette.TextPrimary;
 
         if (!isSelected && e.ColumnIndex == 5)
-            fgColor = ResolveStatusColor(e.SubItem.Text, palette);
+            fgColor = ResolveStageColor(e.SubItem.Text, palette);
+        else if (!isSelected && e.ColumnIndex == 6)
+            fgColor = ResolveIpcColor(e.SubItem.Text, palette);
 
         using var bg = new SolidBrush(bgColor);
         e.Graphics.FillRectangle(bg, e.Bounds);
@@ -770,35 +779,53 @@ public sealed class BotManagerForm : UIWindowBase
         TextRenderer.DrawText(
             e.Graphics,
             e.SubItem.Text,
-            e.ColumnIndex == 5 ? UiDesignTokens.GetFont(UiFontRole.BodyBold) : Font,
+            e.ColumnIndex is 5 or 6 ? UiDesignTokens.GetFont(UiFontRole.BodyBold) : Font,
             rect,
             fgColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
         );
     }
 
-    private static Color ResolveStatusColor(string statusText, UiPalette palette)
+    private static Color ResolveStageColor(string stageText, UiPalette palette)
     {
-        if (!Enum.TryParse<BotInstanceStatus>(statusText, out var status))
+        if (!Enum.TryParse<BotHealthStage>(stageText, out var stage))
             return palette.TextPrimary;
 
-        switch (status)
+        switch (stage)
         {
-            case BotInstanceStatus.Running:
+            case BotHealthStage.Hunting:
                 return palette.Success;
-            case BotInstanceStatus.Paused:
-            case BotInstanceStatus.Pausing:
+            case BotHealthStage.Paused:
                 return palette.Warning;
-            case BotInstanceStatus.Starting:
-            case BotInstanceStatus.Restarting:
-            case BotInstanceStatus.Stopping:
+            case BotHealthStage.Starting:
+            case BotHealthStage.ProcessRunning:
+            case BotHealthStage.BotInitialized:
+            case BotHealthStage.ClientConnected:
+            case BotHealthStage.LoggedIn:
                 return palette.Info;
-            case BotInstanceStatus.Error:
-            case BotInstanceStatus.Disconnected:
+            case BotHealthStage.Error:
+            case BotHealthStage.Disconnected:
                 return palette.Danger;
             default:
                 return palette.TextMuted;
         }
+    }
+
+    private static Color ResolveIpcColor(string ipcText, UiPalette palette)
+    {
+        if (
+            string.Equals(ipcText, "Connected", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ipcText, "Local", StringComparison.OrdinalIgnoreCase)
+        )
+            return palette.Success;
+
+        if (string.Equals(ipcText, "Timeout", StringComparison.OrdinalIgnoreCase))
+            return palette.Warning;
+
+        if (string.Equals(ipcText, "Error", StringComparison.OrdinalIgnoreCase))
+            return palette.Danger;
+
+        return palette.TextMuted;
     }
 
     private void OnThemeChanged(object sender, UiPalette palette)

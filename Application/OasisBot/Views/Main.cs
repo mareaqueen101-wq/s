@@ -812,6 +812,11 @@ public partial class Main : UIWindow
         ToggleBotRunning(setTrainingArea: true);
     }
 
+    internal void RequestIpcShutdown()
+    {
+        this.SafeUi(() => ShutdownApplication(killClient: false));
+    }
+
     private void ShutdownApplication(bool killClient)
     {
         if (_isShuttingDown)

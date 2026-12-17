@@ -9,7 +9,8 @@ namespace RSBot.Core.MultiChar;
 
 /// <summary>
 /// Central coordinator for multi-character profile storage, isolated per-character
-/// configuration management, runtime lifecycle control, status monitoring, and logs.
+/// configuration management, runtime lifecycle control, duplicate-process guards,
+/// IPC config reload, status monitoring, and logs.
 /// </summary>
 public sealed class BotManager : IDisposable
 {
@@ -142,6 +143,7 @@ public sealed class BotManager : IDisposable
         CharacterProfileValidator.ValidateProfile(copy);
 
         var now = DateTime.UtcNow;
+        copy.SchemaVersion = CharacterProfile.CurrentSchemaVersion;
         copy.CreatedUtc = now;
         copy.ModifiedUtc = now;
 
@@ -244,6 +246,7 @@ public sealed class BotManager : IDisposable
         CharacterProfileValidator.ValidateProfile(updated);
 
         var copy = updated.Clone();
+        copy.SchemaVersion = CharacterProfile.CurrentSchemaVersion;
         copy.ModifiedUtc = DateTime.UtcNow;
 
         bool modeChanged = false;
@@ -365,7 +368,25 @@ public sealed class BotManager : IDisposable
         }
 
         if (_instances.TryGetValue(characterId, out var instance))
+        {
+            instance.SetCachedConfiguration(configuration);
             instance.AppendLog(LogLevel.Notify, "Configuration saved.");
+            if (instance.IsActive && !instance.IsCurrentProcess)
+                _ = instance.ReloadConfigAsync(CancellationToken.None);
+        }
+    }
+
+    public async Task<BotOperationResult> ReloadInstanceConfigAsync(
+        string characterId,
+        CancellationToken token = default
+    )
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+            return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
+
+        return await instance.ReloadConfigAsync(token).ConfigureAwait(false);
     }
 
     public CharacterProfile GetProfile(string characterId)
@@ -385,6 +406,16 @@ public sealed class BotManager : IDisposable
         if (!_instances.TryGetValue(characterId, out var instance))
             return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
 
+        var profile = instance.GetProfileCopy();
+        if (!instance.IsActive && HasDuplicateActiveInstance(instance, profile))
+        {
+            var dupMessage =
+                $"Duplicate launch blocked: '{profile.CharacterName}' ({profile.ServerName} / "
+                + $"{profile.ProfileName}) is already active.";
+            instance.AppendLog(LogLevel.Warning, dupMessage);
+            return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, dupMessage);
+        }
+
         if (!instance.IsActive)
         {
             var limit = MaxConcurrentInstances;
@@ -397,7 +428,7 @@ public sealed class BotManager : IDisposable
                     instance.AppendLog(LogLevel.Warning, message);
                     return BotOperationResult.Fail(
                         characterId,
-                        instance.GetProfileCopy().CharacterName,
+                        profile.CharacterName,
                         instance.CurrentStatus,
                         message
                     );
@@ -550,6 +581,7 @@ public sealed class BotManager : IDisposable
         {
             TotalCount = snapshots.Count,
             RunningCount = snapshots.Count(s => s.Status == BotInstanceStatus.Running),
+            HuntingCount = snapshots.Count(s => s.Stage == BotHealthStage.Hunting),
             PausedCount = snapshots.Count(s => s.Status == BotInstanceStatus.Paused),
             ErrorCount = snapshots.Count(s => s.Status == BotInstanceStatus.Error),
             DisconnectedCount = snapshots.Count(s => s.Status == BotInstanceStatus.Disconnected),
@@ -562,6 +594,7 @@ public sealed class BotManager : IDisposable
                         or BotInstanceStatus.Paused
                         or BotInstanceStatus.Restarting
             ),
+            IpcConnectedCount = snapshots.Count(s => s.IpcConnected && !s.IsCurrentProcess),
             MaxConcurrentInstances = MaxConcurrentInstances,
             TotalMemoryBytes = snapshots.Sum(s => s.MemoryBytes),
         };
@@ -584,6 +617,25 @@ public sealed class BotManager : IDisposable
                 }
             }
         }
+    }
+
+    private bool HasDuplicateActiveInstance(BotInstance target, CharacterProfile profile)
+    {
+        foreach (var other in _instances.Values)
+        {
+            if (ReferenceEquals(other, target) || !other.IsActive)
+                continue;
+
+            var otherProfile = other.GetProfileCopy();
+            if (
+                string.Equals(otherProfile.CharacterName, profile.CharacterName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(otherProfile.ServerName, profile.ServerName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(otherProfile.ProfileName, profile.ProfileName, StringComparison.OrdinalIgnoreCase)
+            )
+                return true;
+        }
+
+        return false;
     }
 
     private void RegisterInstanceInternal(CharacterProfile profile)

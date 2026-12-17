@@ -19,6 +19,23 @@ public enum BotInstanceStatus
 }
 
 /// <summary>
+/// Granular runtime health stage distinguishing an active OS process from a functioning bot.
+/// </summary>
+public enum BotHealthStage
+{
+    Stopped,
+    Starting,
+    ProcessRunning,
+    BotInitialized,
+    ClientConnected,
+    LoggedIn,
+    Hunting,
+    Paused,
+    Disconnected,
+    Error,
+}
+
+/// <summary>
 /// Execution mode used to run a managed character instance.
 /// </summary>
 public enum BotLaunchMode
@@ -30,18 +47,17 @@ public enum BotLaunchMode
     AttachCurrent,
 
     /// <summary>
-    /// Launches an isolated OasisBot.exe child process in headless console mode.
-    /// Redirects stdin/stdout/stderr for start/stop commands and character-scoped logs.
+    /// Launches an isolated OasisBot.exe child process in headless console mode with IPC.
     /// </summary>
     Headless,
 
     /// <summary>
-    /// Launches an isolated OasisBot.exe child process with clientless launch arguments.
+    /// Launches an isolated OasisBot.exe child process with clientless launch arguments and IPC.
     /// </summary>
     Clientless,
 
     /// <summary>
-    /// Launches an isolated OasisBot.exe child process configured to launch a game client.
+    /// Launches an isolated OasisBot.exe child process configured to launch a game client with IPC.
     /// </summary>
     Client,
 }
@@ -52,6 +68,16 @@ public enum BotLaunchMode
 public sealed class BotRuntimePollResult
 {
     public BotInstanceStatus Status { get; init; }
+    public BotHealthStage Stage { get; init; }
+    public bool ProcessRunning { get; init; }
+    public bool BotInitialized { get; init; }
+    public bool ClientConnected { get; init; }
+    public bool CharacterLoggedIn { get; init; }
+    public bool BotRunning { get; init; }
+    public bool BotPaused { get; init; }
+    public bool IpcConnected { get; init; }
+    public string IpcStatus { get; init; } = "N/A";
+    public DateTime? LastHeartbeatUtc { get; init; }
     public int ProcessId { get; init; }
     public long MemoryBytes { get; init; }
     public string ActivityState { get; init; } = string.Empty;
@@ -77,6 +103,17 @@ public sealed class BotRuntimeSnapshot
     public string BotbaseName { get; init; } = string.Empty;
     public BotLaunchMode LaunchMode { get; init; }
     public BotInstanceStatus Status { get; init; }
+    public BotHealthStage Stage { get; init; }
+    public bool ProcessRunning { get; init; }
+    public bool BotInitialized { get; init; }
+    public bool ClientConnected { get; init; }
+    public bool CharacterLoggedIn { get; init; }
+    public bool BotRunning { get; init; }
+    public bool BotPaused { get; init; }
+    public bool IpcConnected { get; init; }
+    public string IpcStatus { get; init; } = "N/A";
+    public DateTime? LastHeartbeatUtc { get; init; }
+    public int RestartAttempts { get; init; }
     public int ProcessId { get; init; }
     public long MemoryBytes { get; init; }
     public string ActivityState { get; init; } = string.Empty;
@@ -102,11 +139,13 @@ public sealed class BotManagerSummary
 {
     public int TotalCount { get; init; }
     public int RunningCount { get; init; }
+    public int HuntingCount { get; init; }
     public int PausedCount { get; init; }
     public int ErrorCount { get; init; }
     public int DisconnectedCount { get; init; }
     public int StoppedCount { get; init; }
     public int ActiveCount { get; init; }
+    public int IpcConnectedCount { get; init; }
     public int MaxConcurrentInstances { get; init; }
     public long TotalMemoryBytes { get; init; }
 }

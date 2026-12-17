@@ -13,7 +13,8 @@ using SDUI.Controls;
 namespace RSBot.Views.Dialog;
 
 /// <summary>
-/// Dark/light-themed dialog for creating or editing a managed character's metadata.
+/// Dark/light-themed dialog for creating or editing a managed character's metadata
+/// and bounded automatic restart policy.
 /// </summary>
 public sealed class CharacterEditorDialog : UIWindowBase
 {
@@ -27,8 +28,15 @@ public sealed class CharacterEditorDialog : UIWindowBase
     private readonly System.Windows.Forms.ComboBox _comboBotbase = new();
     private readonly System.Windows.Forms.ComboBox _comboLaunchMode = new();
     private readonly System.Windows.Forms.CheckBox _chkAutoStart = new();
+    private readonly System.Windows.Forms.CheckBox _chkRestartEnabled = new();
+    private readonly System.Windows.Forms.CheckBox _chkRestartOnExit = new();
+    private readonly System.Windows.Forms.CheckBox _chkRestartOnIpcTimeout = new();
+    private readonly System.Windows.Forms.NumericUpDown _numMaxRestarts = new();
+    private readonly System.Windows.Forms.NumericUpDown _numBackoffSec = new();
+    private readonly System.Windows.Forms.NumericUpDown _numResetWindowSec = new();
     private readonly System.Windows.Forms.TextBox _txtNotes = new();
     private readonly System.Windows.Forms.Label _lblModeHint = new();
+    private readonly System.Windows.Forms.Label _lblRestartHeader = new();
     private readonly System.Windows.Forms.Button _btnSave = new();
     private readonly System.Windows.Forms.Button _btnCancel = new();
     private readonly List<System.Windows.Forms.Label> _labels = new();
@@ -39,6 +47,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
     {
         _isEditMode = existing != null;
         _working = existing?.Clone() ?? new CharacterProfile { ProfileName = ProfileManager.SelectedProfile };
+        _working.RestartPolicy ??= new RestartPolicy();
 
         DwmMargin = 0;
         Text = _isEditMode ? "Edit Character" : "Add Character";
@@ -46,7 +55,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(460, 440);
+        ClientSize = new Size(480, 566);
 
         BuildLayout();
         PopulateChoices();
@@ -78,7 +87,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
 
     private void BuildLayout()
     {
-        var y = 20;
+        var y = 18;
         AddRow("Character Name *", _txtCharacterName, ref y);
         AddRow("Server Name *", _txtServerName, ref y);
 
@@ -95,29 +104,62 @@ public sealed class CharacterEditorDialog : UIWindowBase
         AddRow("Launch Mode", _comboLaunchMode, ref y);
 
         _lblModeHint.AutoSize = false;
-        _lblModeHint.Bounds = new Rectangle(150, y - 4, 286, 36);
+        _lblModeHint.Bounds = new Rectangle(150, y - 4, 306, 36);
         _lblModeHint.Font = UiDesignTokens.GetFont(UiFontRole.Caption);
         Controls.Add(_lblModeHint);
         y += 38;
 
         _chkAutoStart.Text = "Mark for auto-start (informational flag)";
-        _chkAutoStart.Bounds = new Rectangle(150, y, 286, 22);
+        _chkAutoStart.Bounds = new Rectangle(150, y, 306, 22);
         Controls.Add(_chkAutoStart);
-        y += 30;
+        y += 28;
+
+        _lblRestartHeader.Text = "Controlled Restart Policy (bounded — never infinite)";
+        _lblRestartHeader.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
+        _lblRestartHeader.Bounds = new Rectangle(20, y, 436, 20);
+        Controls.Add(_lblRestartHeader);
+        y += 22;
+
+        _chkRestartEnabled.Text = "Enable automatic restart on failure";
+        _chkRestartEnabled.Bounds = new Rectangle(20, y, 250, 22);
+        _chkRestartEnabled.CheckedChanged += (_, _) => UpdateRestartControlsEnabled();
+        Controls.Add(_chkRestartEnabled);
+
+        _chkRestartOnExit.Text = "Unexpected exit";
+        _chkRestartOnExit.Bounds = new Rectangle(276, y, 118, 22);
+        Controls.Add(_chkRestartOnExit);
+
+        _chkRestartOnIpcTimeout.Text = "IPC timeout";
+        _chkRestartOnIpcTimeout.Bounds = new Rectangle(396, y, 80, 22);
+        Controls.Add(_chkRestartOnIpcTimeout);
+        y += 26;
+
+        _numMaxRestarts.Minimum = 0;
+        _numMaxRestarts.Maximum = RestartPolicy.AbsoluteMaxRestarts;
+        AddCompactMetric("Max (0..20)", _numMaxRestarts, 20, y);
+
+        _numBackoffSec.Minimum = 1;
+        _numBackoffSec.Maximum = 300;
+        AddCompactMetric("Backoff (s)", _numBackoffSec, 174, y);
+
+        _numResetWindowSec.Minimum = 30;
+        _numResetWindowSec.Maximum = 3600;
+        AddCompactMetric("Reset (s)", _numResetWindowSec, 326, y);
+        y += 36;
 
         _txtNotes.Multiline = true;
         _txtNotes.ScrollBars = ScrollBars.Vertical;
-        AddRow("Notes", _txtNotes, ref y, height: 64);
+        AddRow("Notes", _txtNotes, ref y, height: 60);
 
         _btnSave.Text = _isEditMode ? "Save Changes" : "Add Character";
-        _btnSave.Bounds = new Rectangle(228, ClientSize.Height - 48, 108, 32);
+        _btnSave.Bounds = new Rectangle(248, ClientSize.Height - 48, 108, 32);
         _btnSave.FlatStyle = FlatStyle.Flat;
         _btnSave.FlatAppearance.BorderSize = 0;
         _btnSave.Tag = "private";
         _btnSave.Click += OnSaveClick;
 
         _btnCancel.Text = "Cancel";
-        _btnCancel.Bounds = new Rectangle(344, ClientSize.Height - 48, 92, 32);
+        _btnCancel.Bounds = new Rectangle(364, ClientSize.Height - 48, 92, 32);
         _btnCancel.FlatStyle = FlatStyle.Flat;
         _btnCancel.FlatAppearance.BorderSize = 1;
         _btnCancel.DialogResult = DialogResult.Cancel;
@@ -127,6 +169,22 @@ public sealed class CharacterEditorDialog : UIWindowBase
         Controls.Add(_btnCancel);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
+    }
+
+    private void AddCompactMetric(string caption, System.Windows.Forms.NumericUpDown num, int x, int y)
+    {
+        var label = new System.Windows.Forms.Label
+        {
+            Text = caption,
+            AutoSize = false,
+            Bounds = new Rectangle(x, y + 2, 74, 20),
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        _labels.Add(label);
+        Controls.Add(label);
+
+        num.Bounds = new Rectangle(x + 74, y, 60, 24);
+        Controls.Add(num);
     }
 
     private void AddRow(string caption, Control input, ref int y, int height = 25)
@@ -141,7 +199,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
         _labels.Add(label);
         Controls.Add(label);
 
-        input.Bounds = new Rectangle(150, y, 286, height);
+        input.Bounds = new Rectangle(150, y, 306, height);
         Controls.Add(input);
         y += height + 10;
     }
@@ -181,7 +239,27 @@ public sealed class CharacterEditorDialog : UIWindowBase
         _comboLaunchMode.SelectedItem = _working.LaunchMode;
         _chkAutoStart.Checked = _working.AutoStart;
         _txtNotes.Text = _working.Notes;
+
+        var policy = _working.RestartPolicy ?? new RestartPolicy();
+        _chkRestartEnabled.Checked = policy.Enabled;
+        _chkRestartOnExit.Checked = policy.RestartOnUnexpectedExit;
+        _chkRestartOnIpcTimeout.Checked = policy.RestartOnIpcTimeout;
+        _numMaxRestarts.Value = Math.Clamp(policy.EffectiveMaxRestarts, 0, RestartPolicy.AbsoluteMaxRestarts);
+        _numBackoffSec.Value = Math.Clamp(policy.EffectiveBackoffSeconds, 1, 300);
+        _numResetWindowSec.Value = Math.Clamp(policy.EffectiveResetWindowSeconds, 30, 3600);
+
         UpdateModeHint();
+        UpdateRestartControlsEnabled();
+    }
+
+    private void UpdateRestartControlsEnabled()
+    {
+        var enabled = _chkRestartEnabled.Checked;
+        _chkRestartOnExit.Enabled = enabled;
+        _chkRestartOnIpcTimeout.Enabled = enabled;
+        _numMaxRestarts.Enabled = enabled;
+        _numBackoffSec.Enabled = enabled;
+        _numResetWindowSec.Enabled = enabled;
     }
 
     private void UpdateModeHint()
@@ -195,13 +273,15 @@ public sealed class CharacterEditorDialog : UIWindowBase
                 break;
             case BotLaunchMode.Headless:
                 _lblModeHint.Text =
-                    "Spawns an isolated OasisBot.exe --headless child process with captured console logs.";
+                    "Spawns an isolated --headless process with Named Pipe IPC, live telemetry, and Pause/Resume.";
                 break;
             case BotLaunchMode.Clientless:
-                _lblModeHint.Text = "Spawns an isolated OasisBot.exe --launch-clientless GUI process (no IPC pause).";
+                _lblModeHint.Text =
+                    "Spawns an isolated --launch-clientless process with Named Pipe IPC telemetry and Pause/Resume.";
                 break;
             case BotLaunchMode.Client:
-                _lblModeHint.Text = "Spawns an isolated OasisBot.exe --launch-client GUI process (no IPC pause).";
+                _lblModeHint.Text =
+                    "Spawns an isolated --launch-client GUI process with Named Pipe IPC telemetry and Pause/Resume.";
                 break;
             default:
                 _lblModeHint.Text = string.Empty;
@@ -221,6 +301,15 @@ public sealed class CharacterEditorDialog : UIWindowBase
         candidate.LaunchMode = _comboLaunchMode.SelectedItem is BotLaunchMode m ? m : BotLaunchMode.Headless;
         candidate.AutoStart = _chkAutoStart.Checked;
         candidate.Notes = _txtNotes.Text.Trim();
+        candidate.RestartPolicy = new RestartPolicy
+        {
+            Enabled = _chkRestartEnabled.Checked,
+            RestartOnUnexpectedExit = _chkRestartOnExit.Checked,
+            RestartOnIpcTimeout = _chkRestartOnIpcTimeout.Checked,
+            MaxRestarts = (int)_numMaxRestarts.Value,
+            BackoffSeconds = (int)_numBackoffSec.Value,
+            ResetWindowSeconds = (int)_numResetWindowSec.Value,
+        };
 
         try
         {
@@ -262,6 +351,7 @@ public sealed class CharacterEditorDialog : UIWindowBase
         _working.LaunchMode = candidate.LaunchMode;
         _working.AutoStart = candidate.AutoStart;
         _working.Notes = candidate.Notes;
+        _working.RestartPolicy = candidate.RestartPolicy.Clone();
 
         DialogResult = DialogResult.OK;
         Close();
@@ -288,10 +378,18 @@ public sealed class CharacterEditorDialog : UIWindowBase
             lbl.ForeColor = palette.TextPrimary;
         }
 
+        _lblRestartHeader.BackColor = palette.AppBackground;
+        _lblRestartHeader.ForeColor = palette.TextPrimary;
         _lblModeHint.BackColor = palette.AppBackground;
         _lblModeHint.ForeColor = palette.TextSecondary;
         _chkAutoStart.BackColor = palette.AppBackground;
         _chkAutoStart.ForeColor = palette.TextPrimary;
+        _chkRestartEnabled.BackColor = palette.AppBackground;
+        _chkRestartEnabled.ForeColor = palette.TextPrimary;
+        _chkRestartOnExit.BackColor = palette.AppBackground;
+        _chkRestartOnIpcTimeout.BackColor = palette.AppBackground;
+        _chkRestartOnExit.ForeColor = palette.TextPrimary;
+        _chkRestartOnIpcTimeout.ForeColor = palette.TextPrimary;
 
         StyleInput(_txtCharacterName, palette);
         StyleInput(_txtServerName, palette);
@@ -299,6 +397,9 @@ public sealed class CharacterEditorDialog : UIWindowBase
         StyleInput(_txtAccountName, palette);
         StyleInput(_comboBotbase, palette);
         StyleInput(_comboLaunchMode, palette);
+        StyleInput(_numMaxRestarts, palette);
+        StyleInput(_numBackoffSec, palette);
+        StyleInput(_numResetWindowSec, palette);
         StyleInput(_txtNotes, palette);
 
         _btnSave.BackColor = palette.PrimaryAccent;

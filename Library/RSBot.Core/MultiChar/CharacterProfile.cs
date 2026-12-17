@@ -8,11 +8,44 @@ using Newtonsoft.Json.Converters;
 namespace RSBot.Core.MultiChar;
 
 /// <summary>
+/// Bounded, opt-in automatic restart policy for crashed or unresponsive managed instances.
+/// Hard-capped so characters can never restart indefinitely.
+/// </summary>
+public sealed class RestartPolicy
+{
+    public const int AbsoluteMaxRestarts = 20;
+
+    public bool Enabled { get; set; }
+    public int MaxRestarts { get; set; } = 3;
+    public int BackoffSeconds { get; set; } = 5;
+    public int ResetWindowSeconds { get; set; } = 300;
+    public bool RestartOnUnexpectedExit { get; set; } = true;
+    public bool RestartOnIpcTimeout { get; set; }
+
+    public int EffectiveMaxRestarts => Math.Clamp(MaxRestarts, 0, AbsoluteMaxRestarts);
+
+    public int EffectiveBackoffSeconds => Math.Clamp(BackoffSeconds, 1, 300);
+
+    public int EffectiveResetWindowSeconds => Math.Clamp(ResetWindowSeconds, 30, 3600);
+
+    public RestartPolicy Clone() =>
+        new()
+        {
+            Enabled = Enabled,
+            MaxRestarts = EffectiveMaxRestarts,
+            BackoffSeconds = EffectiveBackoffSeconds,
+            ResetWindowSeconds = EffectiveResetWindowSeconds,
+            RestartOnUnexpectedExit = RestartOnUnexpectedExit,
+            RestartOnIpcTimeout = RestartOnIpcTimeout,
+        };
+}
+
+/// <summary>
 /// Persistent metadata describing a single character managed by <see cref="BotManager" />.
 /// </summary>
 public sealed class CharacterProfile
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -25,6 +58,7 @@ public sealed class CharacterProfile
     public BotLaunchMode LaunchMode { get; set; } = BotLaunchMode.Headless;
     public bool AutoStart { get; set; }
     public string Notes { get; set; } = string.Empty;
+    public RestartPolicy RestartPolicy { get; set; } = new();
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedUtc { get; set; } = DateTime.UtcNow;
 
@@ -42,6 +76,7 @@ public sealed class CharacterProfile
             LaunchMode = LaunchMode,
             AutoStart = AutoStart,
             Notes = Notes,
+            RestartPolicy = (RestartPolicy ?? new RestartPolicy()).Clone(),
             CreatedUtc = CreatedUtc,
             ModifiedUtc = ModifiedUtc,
         };
@@ -92,7 +127,7 @@ public sealed class CharacterConfiguration
 /// </summary>
 public sealed class BotManagerManifest
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public int MaxConcurrentInstances { get; set; }

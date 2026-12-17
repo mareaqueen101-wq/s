@@ -6,7 +6,7 @@ namespace RSBot.Core.MultiChar;
 
 /// <summary>
 /// Abstraction over a character's execution runtime so <see cref="BotManager" />
-/// supports local in-process control, isolated child processes, and test doubles.
+/// supports local in-process control, IPC-enabled isolated child processes, and test doubles.
 /// </summary>
 public interface IBotInstanceRuntime : IDisposable
 {
@@ -16,7 +16,7 @@ public interface IBotInstanceRuntime : IDisposable
     bool IsCurrentProcess { get; }
 
     /// <summary>
-    /// True when the runtime supports pausing and resuming without stopping.
+    /// True when the runtime currently supports pausing and resuming without stopping.
     /// </summary>
     bool SupportsPause { get; }
 
@@ -30,4 +30,12 @@ public interface IBotInstanceRuntime : IDisposable
     Task PauseAsync(CancellationToken token);
     Task ResumeAsync(CancellationToken token);
     BotRuntimePollResult PollStatus();
+
+    /// <summary>
+    /// Instructs the runtime to reload its persisted character configuration.
+    /// </summary>
+    Task<BotOperationResult> ReloadConfigAsync(CancellationToken token) =>
+        Task.FromResult(
+            BotOperationResult.Fail(string.Empty, string.Empty, BotInstanceStatus.Stopped, "Config reload unsupported.")
+        );
 }

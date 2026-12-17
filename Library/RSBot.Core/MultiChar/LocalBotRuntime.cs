@@ -2,19 +2,20 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using RSBot.Core.Client;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar.Ipc;
 
 namespace RSBot.Core.MultiChar;
 
 /// <summary>
-/// Runtime adapter that controls OasisBot's existing single-character in-process
-/// <see cref="Kernel.Bot" /> instance, reading live vitals and supporting pause/resume.
+/// Runtime adapter bound to the bot engine hosted inside the current OasisBot process.
 /// </summary>
 public sealed class LocalBotRuntime : IBotInstanceRuntime
 {
-    private readonly object _sync = new();
     private readonly Action<string, LogLevel> _logHandler;
+    private string _boundCharacterName = string.Empty;
     private bool _subscribed;
     private bool _disposed;
 
@@ -25,66 +26,101 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
 
     public LocalBotRuntime()
     {
-        _logHandler = OnKernelLog;
-        SubscribeLogs();
+        _logHandler = OnCoreLogAdded;
     }
 
     public Task StartAsync(CharacterProfile profile, CharacterConfiguration configuration, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        _boundCharacterName = profile.CharacterName;
+        SubscribeToLogs();
 
         if (Kernel.Bot == null)
-            throw new InvalidOperationException("Local bot kernel is not initialized.");
+            throw new InvalidOperationException("The local bot engine is not initialized.");
 
         if (Kernel.Bot.Botbase == null)
-            throw new InvalidOperationException("No botbase is selected in the local OasisBot instance.");
+            throw new InvalidOperationException("No botbase is loaded in the current OasisBot window.");
 
-        if (configuration?.Settings != null)
+        if (configuration?.Settings != null && !string.IsNullOrWhiteSpace(profile.CharacterName))
         {
-            var clonedSettings = CharacterConfiguration.CloneSettings(configuration.Settings);
-            PlayerConfig.ApplyProfile(clonedSettings, profile?.CharacterName);
+            var cloned = CharacterConfiguration.CloneSettings(configuration.Settings);
+            PlayerConfig.ApplyProfile(cloned, profile.CharacterName);
         }
-
-        SubscribeLogs();
 
         if (!Kernel.Bot.Running)
             Kernel.Bot.Start();
         else if (Kernel.Bot.Paused)
             Kernel.Bot.Resume();
 
+        LogEmitted?.Invoke($"Local runtime started for '{profile.CharacterName}'.", LogLevel.Notify);
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-
         if (Kernel.Bot != null && Kernel.Bot.Running)
             Kernel.Bot.Stop();
 
+        LogEmitted?.Invoke($"Local runtime stopped for '{_boundCharacterName}'.", LogLevel.Notify);
         return Task.CompletedTask;
     }
 
     public Task PauseAsync(CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-
         if (Kernel.Bot == null || !Kernel.Bot.Running)
-            throw new InvalidOperationException("Local bot is not currently running.");
+            return Task.CompletedTask;
 
         Kernel.Bot.Pause();
+        LogEmitted?.Invoke($"Local runtime paused for '{_boundCharacterName}'.", LogLevel.Notify);
         return Task.CompletedTask;
     }
 
     public Task ResumeAsync(CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-
         if (Kernel.Bot == null || !Kernel.Bot.Running)
-            throw new InvalidOperationException("Local bot is not currently running.");
+            return Task.CompletedTask;
 
         Kernel.Bot.Resume();
+        LogEmitted?.Invoke($"Local runtime resumed for '{_boundCharacterName}'.", LogLevel.Notify);
         return Task.CompletedTask;
+    }
+
+    public Task<BotOperationResult> ReloadConfigAsync(CancellationToken token)
+    {
+        var charName = Game.Player?.Name ?? _boundCharacterName;
+        if (string.IsNullOrWhiteSpace(charName))
+        {
+            return Task.FromResult(
+                BotOperationResult.Fail(
+                    string.Empty,
+                    string.Empty,
+                    BotInstanceStatus.Error,
+                    "No character name available."
+                )
+            );
+        }
+
+        PlayerConfig.Load(charName);
+        if (Kernel.PluginManager?.Extensions != null && Game.Player != null)
+        {
+            foreach (var plugin in Kernel.PluginManager.Extensions.Values)
+            {
+                try
+                {
+                    plugin.OnLoadCharacter();
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug($"[LocalBotRuntime] Plugin reload error: {ex.Message}");
+                }
+            }
+        }
+
+        LogEmitted?.Invoke($"Reloaded local configuration for '{charName}'.", LogLevel.Info);
+        var status = PollStatus().Status;
+        return Task.FromResult(BotOperationResult.Ok(string.Empty, charName, status));
     }
 
     public BotRuntimePollResult PollStatus()
@@ -92,13 +128,9 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
         var bot = Kernel.Bot;
         var player = Game.Player;
         var proxy = Kernel.Proxy;
-
-        var status = BotInstanceStatus.Stopped;
-        if (Game.Started && proxy != null && !proxy.ClientConnected && !Game.Clientless)
-            status = BotInstanceStatus.Disconnected;
-        else if (bot != null && bot.Running)
-            status = bot.Paused ? BotInstanceStatus.Paused : BotInstanceStatus.Running;
-
+        var processId = ClientManager.ProcessId;
+        if (processId <= 0)
+            processId = Environment.ProcessId;
         var memoryBytes = 0L;
         try
         {
@@ -107,17 +139,43 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
         }
         catch
         {
-            // Memory telemetry is best-effort.
+            // Working set query is best-effort.
         }
 
-        var pid = ClientManager.ProcessId;
-        if (pid <= 0)
-            pid = Environment.ProcessId;
+        var botInitialized = bot != null && bot.Botbase != null;
+        var clientConnected =
+            proxy != null && (Game.Clientless ? proxy.IsConnectedToAgentserver : proxy.ClientConnected);
+        var characterLoggedIn = Game.Ready && player != null && !string.IsNullOrWhiteSpace(player.Name);
+        var botRunning = bot != null && bot.Running;
+        var botPaused = botRunning && bot.Paused;
+        var botDisconnected = Game.Started && !clientConnected;
+
+        var stage = IpcTelemetryPayload.ComputeStage(
+            processRunning: true,
+            botInitialized,
+            clientConnected,
+            characterLoggedIn,
+            botRunning,
+            botPaused,
+            botDisconnected,
+            lastError: string.Empty
+        );
+        var status = IpcTelemetryPayload.ComputeStatus(stage);
 
         return new BotRuntimePollResult
         {
             Status = status,
-            ProcessId = pid,
+            Stage = stage,
+            ProcessRunning = true,
+            BotInitialized = botInitialized,
+            ClientConnected = clientConnected,
+            CharacterLoggedIn = characterLoggedIn,
+            BotRunning = botRunning,
+            BotPaused = botPaused,
+            IpcConnected = true,
+            IpcStatus = "Local",
+            LastHeartbeatUtc = DateTime.UtcNow,
+            ProcessId = processId,
             MemoryBytes = memoryBytes,
             ActivityState = bot?.ActivityState ?? string.Empty,
             AreaName = bot?.Botbase?.Area.Name ?? string.Empty,
@@ -129,46 +187,36 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
         };
     }
 
-    private void SubscribeLogs()
+    private void SubscribeToLogs()
     {
-        lock (_sync)
-        {
-            if (_subscribed || _disposed)
-                return;
+        if (_subscribed || _disposed)
+            return;
 
-            EventManager.SubscribeEvent("OnAddLog", _logHandler);
-            _subscribed = true;
-        }
+        EventManager.SubscribeEvent("OnAddLog", _logHandler);
+        _subscribed = true;
     }
 
-    private void UnsubscribeLogs()
+    private void UnsubscribeFromLogs()
     {
-        lock (_sync)
-        {
-            if (!_subscribed)
-                return;
+        if (!_subscribed)
+            return;
 
-            EventManager.UnsubscribeEvent("OnAddLog", _logHandler);
-            _subscribed = false;
-        }
+        EventManager.UnsubscribeEvent("OnAddLog", _logHandler);
+        _subscribed = false;
     }
 
-    private void OnKernelLog(string message, LogLevel level)
+    private void OnCoreLogAdded(string message, LogLevel level)
     {
-        if (!_disposed)
+        if (!_disposed && !string.IsNullOrEmpty(message))
             LogEmitted?.Invoke(message, level);
     }
 
     public void Dispose()
     {
-        lock (_sync)
-        {
-            if (_disposed)
-                return;
+        if (_disposed)
+            return;
 
-            _disposed = true;
-        }
-
-        UnsubscribeLogs();
+        _disposed = true;
+        UnsubscribeFromLogs();
     }
 }
