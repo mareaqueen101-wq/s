@@ -17,7 +17,7 @@ public sealed class BotManager : IDisposable
     private readonly object _manifestLock = new();
     private readonly object _launchLock = new();
     private readonly HashSet<string> _reservedLaunchKeys = new(StringComparer.OrdinalIgnoreCase);
-    private int _reservedLaunchSlots;
+    private readonly HashSet<string> _reservedInstanceIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CharacterConfigStore _store;
     private readonly Func<CharacterProfile, CharacterConfigStore, IBotInstanceRuntime> _runtimeFactory;
     private readonly ConcurrentDictionary<string, BotInstance> _instances = new(StringComparer.OrdinalIgnoreCase);
@@ -458,7 +458,7 @@ public sealed class BotManager : IDisposable
                 var limit = MaxConcurrentInstances;
                 if (limit > 0)
                 {
-                    var activeCount = _instances.Values.Count(i => i.IsActive) + _reservedLaunchSlots;
+                    var activeCount = _instances.Values.Count(i => i.IsActive || _reservedInstanceIds.Contains(i.Id));
                     if (activeCount >= limit)
                     {
                         var message = $"Concurrent instance limit reached ({limit}).";
@@ -473,7 +473,7 @@ public sealed class BotManager : IDisposable
                 }
 
                 _reservedLaunchKeys.Add(identityKey);
-                _reservedLaunchSlots++;
+                _reservedInstanceIds.Add(instance.Id);
                 reserved = true;
             }
         }
@@ -490,7 +490,7 @@ public sealed class BotManager : IDisposable
                 lock (_launchLock)
                 {
                     _reservedLaunchKeys.Remove(identityKey);
-                    _reservedLaunchSlots = Math.Max(0, _reservedLaunchSlots - 1);
+                    _reservedInstanceIds.Remove(instance.Id);
                 }
             }
         }

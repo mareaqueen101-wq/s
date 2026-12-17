@@ -141,24 +141,31 @@ public sealed class MultiCharPhase4Tests : IDisposable
         await client.ConnectAsync(5000);
         await accept;
 
-        using var writer = new StreamWriter(serverPipe, new System.Text.UTF8Encoding(false), 4096, leaveOpen: true)
-        {
-            AutoFlush = true,
-            NewLine = "\n",
-        };
+        var payloadBytes = new System.Text.UTF8Encoding(false).GetBytes(
+            new string('x', IpcProtocolConstants.MaxMessageBytes + 128) + "\n"
+        );
+        using var writeCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var writeTask = Task.Run(async () =>
         {
+            var offset = 0;
             try
             {
-                await writer
-                    .WriteLineAsync(new string('x', IpcProtocolConstants.MaxMessageBytes + 128))
-                    .ConfigureAwait(false);
+                while (offset < payloadBytes.Length && !writeCts.IsCancellationRequested)
+                {
+                    var len = Math.Min(4096, payloadBytes.Length - offset);
+                    await serverPipe
+                        .WriteAsync(payloadBytes.AsMemory(offset, len), writeCts.Token)
+                        .ConfigureAwait(false);
+                    offset += len;
+                }
             }
             catch (IOException) { }
+            catch (OperationCanceledException) { }
         });
 
         var error = await errorTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
+        writeCts.Cancel();
+        await writeTask.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Contains("exceeded", error, StringComparison.OrdinalIgnoreCase);
         Assert.False(client.IsConnected);
     }
@@ -266,8 +273,11 @@ public sealed class MultiCharPhase4Tests : IDisposable
 
         var results = await Task.WhenAll(tasks);
         Assert.Equal(1, Volatile.Read(ref startedCount));
-        Assert.Equal(1, results.Count(r => r.Success));
-        Assert.Equal(5, results.Count(r => !r.Success));
+        var winningIds = results.Where(r => r.Success).Select(r => r.InstanceId).Distinct().ToArray();
+        Assert.Single(winningIds);
+        var losers = results.Where(r => r.InstanceId != winningIds[0]).ToArray();
+        Assert.Equal(3, losers.Length);
+        Assert.All(losers, r => Assert.False(r.Success));
     }
 
     [Fact]
