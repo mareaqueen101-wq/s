@@ -251,7 +251,7 @@ public sealed class BotInstance : IDisposable
     {
         if (!SupportsPause)
         {
-            var msg = "Pause requires an active IPC connection or local runtime.";
+            var msg = "Pause is not supported without an active IPC connection or local runtime.";
             return BotOperationResult.Fail(Id, GetCharacterName(), CurrentStatus, msg);
         }
 
@@ -295,7 +295,7 @@ public sealed class BotInstance : IDisposable
     {
         if (!SupportsPause)
         {
-            var msg = "Resume requires an active IPC connection or local runtime.";
+            var msg = "Resume is not supported without an active IPC connection or local runtime.";
             return BotOperationResult.Fail(Id, GetCharacterName(), CurrentStatus, msg);
         }
 

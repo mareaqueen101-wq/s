@@ -1132,8 +1132,7 @@ public sealed class CharacterConfigDialog : UIWindowBase
         lure.NumPartyMember = (int)_numLurePartyCount.Value;
         lure.StopIfNumMonsterType = _chkLureStopMonster.Checked;
         lure.NumMonsterType = (int)_numLureMonsterCount.Value;
-        lure.SelectedMonsterType =
-            _comboLureMonsterType.SelectedItem is MonsterRarity mr ? mr : MonsterRarity.General;
+        lure.SelectedMonsterType = _comboLureMonsterType.SelectedItem is MonsterRarity mr ? mr : MonsterRarity.General;
         lure.StopIfNumPartyMembersOnSpot = _chkLureStopSpot.Checked;
         lure.NumPartyMembersOnSpot = (int)_numLureSpotCount.Value;
 
