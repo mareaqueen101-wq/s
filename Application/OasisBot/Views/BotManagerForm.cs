@@ -25,14 +25,14 @@ public sealed class BotManagerForm : UIWindow
     private readonly SplitContainer _split = new();
     private readonly BufferedListView _listCharacters = new();
     private readonly System.Windows.Forms.TextBox _txtLogs = new();
-    private readonly System.Windows.Forms.ComboBox _comboLogFilter = new();
+    private readonly SDUI.Controls.ComboBox _comboLogFilter = new();
     private readonly System.Windows.Forms.Label _lblSummary = new();
     private readonly System.Windows.Forms.Label _lblStatusFeedback = new();
     private readonly System.Windows.Forms.Label _lblMaxLimit = new();
     private readonly System.Windows.Forms.Label _lblRefreshRate = new();
     private readonly System.Windows.Forms.Label _lblLogTitle = new();
-    private readonly System.Windows.Forms.NumericUpDown _numMaxInstances = new();
-    private readonly System.Windows.Forms.ComboBox _comboRefreshRate = new();
+    private readonly NumUpDown _numMaxInstances = new();
+    private readonly SDUI.Controls.ComboBox _comboRefreshRate = new();
     private readonly System.Windows.Forms.Panel _headerPanel = new();
     private readonly System.Windows.Forms.Panel _globalBar = new();
     private readonly System.Windows.Forms.Panel _instanceBar = new();
@@ -106,7 +106,7 @@ public sealed class BotManagerForm : UIWindow
     private void BuildLayout()
     {
         _headerPanel.Dock = DockStyle.Top;
-        _headerPanel.Height = 36;
+        _headerPanel.Height = 38;
         _headerPanel.Padding = new Padding(12, 6, 12, 6);
 
         _lblSummary.Dock = DockStyle.Fill;
@@ -115,26 +115,28 @@ public sealed class BotManagerForm : UIWindow
 
         _lblRefreshRate.Text = "Refresh:";
         _lblRefreshRate.AutoSize = false;
-        _lblRefreshRate.Size = new Size(56, 24);
+        _lblRefreshRate.Size = new Size(56, 26);
         _lblRefreshRate.TextAlign = ContentAlignment.MiddleRight;
         _lblRefreshRate.Dock = DockStyle.Right;
 
         _comboRefreshRate.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboRefreshRate.Items.AddRange(new object[] { "500 ms", "1 s", "2 s", "5 s", "Paused" });
         _comboRefreshRate.SelectedIndex = 1;
-        _comboRefreshRate.Width = 76;
+        _comboRefreshRate.Width = 86;
         _comboRefreshRate.Dock = DockStyle.Right;
         _comboRefreshRate.SelectedIndexChanged += (_, _) => ApplyRefreshInterval();
 
         _lblMaxLimit.Text = "Max (0 = ∞):";
         _lblMaxLimit.AutoSize = false;
-        _lblMaxLimit.Size = new Size(76, 24);
+        _lblMaxLimit.Size = new Size(76, 26);
         _lblMaxLimit.TextAlign = ContentAlignment.MiddleRight;
         _lblMaxLimit.Dock = DockStyle.Right;
 
         _numMaxInstances.Minimum = 0;
         _numMaxInstances.Maximum = 100;
-        _numMaxInstances.Size = new Size(56, 24);
+        _numMaxInstances.MinimumSize = new Size(80, 25);
+        _numMaxInstances.Size = new Size(86, 26);
+        _numMaxInstances.Padding = new Padding(8, 0, 0, 0);
         _numMaxInstances.Dock = DockStyle.Right;
 
         ConfigureButton(_btnApplyLimit, "Set", 46, (_, _) => ApplyMaxLimit());
@@ -142,9 +144,13 @@ public sealed class BotManagerForm : UIWindow
 
         _headerPanel.Controls.Add(_lblSummary);
         _headerPanel.Controls.Add(_lblRefreshRate);
+        _headerPanel.Controls.Add(CreateHeaderSpacer(4));
         _headerPanel.Controls.Add(_comboRefreshRate);
+        _headerPanel.Controls.Add(CreateHeaderSpacer(8));
         _headerPanel.Controls.Add(_lblMaxLimit);
+        _headerPanel.Controls.Add(CreateHeaderSpacer(4));
         _headerPanel.Controls.Add(_numMaxInstances);
+        _headerPanel.Controls.Add(CreateHeaderSpacer(6));
         _headerPanel.Controls.Add(_btnApplyLimit);
 
         _globalBar.Dock = DockStyle.Top;
@@ -229,7 +235,7 @@ public sealed class BotManagerForm : UIWindow
         _split.Panel1.Controls.Add(_listCharacters);
 
         _logHeader.Dock = DockStyle.Top;
-        _logHeader.Height = 32;
+        _logHeader.Height = 34;
         _logHeader.Padding = new Padding(10, 4, 10, 4);
 
         _lblLogTitle.Text = "Character Logs (select a character)";
@@ -240,7 +246,7 @@ public sealed class BotManagerForm : UIWindow
         _comboLogFilter.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboLogFilter.Items.AddRange(new object[] { "All", "Notify", "Warning", "Error", "Debug" });
         _comboLogFilter.SelectedIndex = 0;
-        _comboLogFilter.Width = 96;
+        _comboLogFilter.Width = 104;
         _comboLogFilter.Dock = DockStyle.Right;
         _comboLogFilter.SelectedIndexChanged += (_, _) => RefreshSelectedLogs();
 
@@ -249,6 +255,7 @@ public sealed class BotManagerForm : UIWindow
 
         _logHeader.Controls.Add(_lblLogTitle);
         _logHeader.Controls.Add(_comboLogFilter);
+        _logHeader.Controls.Add(CreateHeaderSpacer(6));
         _logHeader.Controls.Add(_btnClearLogs);
 
         _txtLogs.Dock = DockStyle.Fill;
@@ -1121,11 +1128,8 @@ public sealed class BotManagerForm : UIWindow
         _lblMaxLimit.ForeColor = palette.TextSecondary;
         _lblRefreshRate.ForeColor = palette.TextSecondary;
         _lblLogTitle.ForeColor = palette.TextPrimary;
-        _numMaxInstances.BackColor = palette.Surface;
         _numMaxInstances.ForeColor = palette.TextPrimary;
-        _comboRefreshRate.BackColor = palette.Surface;
         _comboRefreshRate.ForeColor = palette.TextPrimary;
-        _comboLogFilter.BackColor = palette.Surface;
         _comboLogFilter.ForeColor = palette.TextPrimary;
         _split.BackColor = palette.Border;
         _listCharacters.BackColor = palette.ContentBackground;
@@ -1207,6 +1211,15 @@ public sealed class BotManagerForm : UIWindow
 
         SetFeedback($"Error: {message}");
         MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private static System.Windows.Forms.Panel CreateHeaderSpacer(int width)
+    {
+        var spacer = new System.Windows.Forms.Panel();
+        spacer.Dock = DockStyle.Right;
+        spacer.Width = width;
+        spacer.BackColor = Color.Transparent;
+        return spacer;
     }
 
     private static System.Windows.Forms.FlowLayoutPanel CreateToolbarFlow()
