@@ -105,7 +105,7 @@ public sealed class MultiCharPhase3Tests : IDisposable
 
         var store = new CharacterConfigStore(_configRoot, _userRoot);
         var manifest = new BotManagerManifest();
-        var imported = store.ImportLegacyProfiles(manifest);
+        var imported = store.MigrateLegacyUserProfiles(manifest);
 
         Assert.Equal(1, imported);
         Assert.Single(manifest.Characters);
@@ -206,8 +206,9 @@ public sealed class MultiCharPhase3Tests : IDisposable
         var runtimes = new Dictionary<string, ScriptableFakeRuntime>(StringComparer.OrdinalIgnoreCase);
 
         using var manager = new BotManager(
-            store,
-            profile =>
+            _configRoot,
+            _userRoot,
+            (profile, _) =>
             {
                 var rt = new ScriptableFakeRuntime(profile.CharacterName == "BoomChar");
                 runtimes[profile.Id] = rt;
@@ -240,7 +241,7 @@ public sealed class MultiCharPhase3Tests : IDisposable
     public async Task BotManager_ApplyConfigurationToMany_PreservesTargetTrainingAreas()
     {
         var store = new CharacterConfigStore(_configRoot, _userRoot);
-        using var manager = new BotManager(store, _ => new ScriptableFakeRuntime(failStart: false));
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new ScriptableFakeRuntime(false));
 
         var src = manager.AddCharacter(MakeProfile("SourceChar", BotLaunchMode.Headless));
         var dst1 = manager.AddCharacter(MakeProfile("TargetOne", BotLaunchMode.Headless));
@@ -290,7 +291,7 @@ public sealed class MultiCharPhase3Tests : IDisposable
     public async Task BotManager_StartEligible_RespectsAutoStartOrderAndConcurrencyLimit()
     {
         var store = new CharacterConfigStore(_configRoot, _userRoot);
-        using var manager = new BotManager(store, _ => new ScriptableFakeRuntime(failStart: false));
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new ScriptableFakeRuntime(false));
         manager.SetMaxConcurrentInstances(2);
 
         var normal = manager.AddCharacter(MakeProfile("NormalA", BotLaunchMode.Headless, autoStart: false));

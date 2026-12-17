@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using RSBot.Core;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
@@ -368,9 +369,10 @@ public sealed partial class CharacterConfigDialog
 
         var party = s.Party ??= new PartyConfig();
         var buffing = party.Buffing ??= new PartyBuffingConfig();
-        buffing.SelectedGroup = string.IsNullOrWhiteSpace(_txtBuffSelectedGroup.Text)
-            ? "Default"
-            : _txtBuffSelectedGroup.Text.Trim();
+        if (string.IsNullOrWhiteSpace(_txtBuffSelectedGroup.Text))
+            buffing.SelectedGroup = "Default";
+        else
+            buffing.SelectedGroup = _txtBuffSelectedGroup.Text.Trim();
         buffing.HideLowerSkills = _chkBuffHideLower.Checked;
         var groups = SplitLines(_txtBuffGroups.Text);
         buffing.Groups = groups.Count > 0 ? groups : new List<string> { "Default" };
@@ -593,14 +595,16 @@ public sealed partial class CharacterConfigDialog
         }
 
         var token = !string.IsNullOrWhiteSpace(choice.Item.CodeName) ? choice.Item.CodeName : choice.Item.Name;
-        var targetBox = (_comboItemTarget.SelectedItem as string) switch
-        {
-            "StoreList" => _txtStoreList,
-            "PickupList" => _txtPickupList,
-            "TrainplaceItems" => _txtInvTrainItems,
-            "AutoUseItems" => _txtInvAutoUse,
-            _ => _txtSellList,
-        };
+        var targetBox = _txtSellList;
+        var selectedTarget = _comboItemTarget.SelectedItem as string;
+        if (selectedTarget == "StoreList")
+            targetBox = _txtStoreList;
+        else if (selectedTarget == "PickupList")
+            targetBox = _txtPickupList;
+        else if (selectedTarget == "TrainplaceItems")
+            targetBox = _txtInvTrainItems;
+        else if (selectedTarget == "AutoUseItems")
+            targetBox = _txtInvAutoUse;
 
         var lines = SplitLines(targetBox.Text);
         if (!lines.Contains(token, StringComparer.OrdinalIgnoreCase))
