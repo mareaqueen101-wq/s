@@ -13,7 +13,6 @@ using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace RSBot.Core.Tests;
 

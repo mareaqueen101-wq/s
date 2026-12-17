@@ -248,7 +248,7 @@ public sealed partial class CharacterConfigDialog
         return page;
     }
 
-    private void LoadAdvancedConfig(PlayerConfigProfile s)
+    private void LoadAdvancedConfig(PlayerConfig.PlayerConfigProfile s)
     {
         _attackMatrix.Clear();
         var byRarity = s.Skills?.AttackSkillsByRarity ?? new Dictionary<int, List<uint>>();
@@ -346,7 +346,7 @@ public sealed partial class CharacterConfigDialog
         RefreshRouteListCombo(trade.SelectedRouteListIndex);
     }
 
-    private bool SaveAdvancedConfig(PlayerConfigProfile s)
+    private bool SaveAdvancedConfig(PlayerConfig.PlayerConfigProfile s)
     {
         CommitCurrentTrainingAreaEdits();
         CommitCurrentRouteScripts();
@@ -657,9 +657,7 @@ public sealed partial class CharacterConfigDialog
             return;
         }
 
-        var group = string.IsNullOrWhiteSpace(_txtBuffMemberGroup.Text)
-            ? "Default"
-            : _txtBuffMemberGroup.Text.Trim();
+        var group = string.IsNullOrWhiteSpace(_txtBuffMemberGroup.Text) ? "Default" : _txtBuffMemberGroup.Text.Trim();
         var existing = _buffMembers.FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
