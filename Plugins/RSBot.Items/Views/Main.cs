@@ -9,9 +9,9 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
-using RSBot.Core.Objects;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Objects;
 using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI.Controls;
@@ -46,17 +46,13 @@ public partial class Main : DoubleBufferedControl
             PlayerConfig.Save();
     }
 
-    private List<string> SellFilter => _configurationContext == null
-        ? ShoppingManager.SellFilter
-        : _scopedSellFilter;
+    private List<string> SellFilter => _configurationContext == null ? ShoppingManager.SellFilter : _scopedSellFilter;
 
-    private List<string> StoreFilter => _configurationContext == null
-        ? ShoppingManager.StoreFilter
-        : _scopedStoreFilter;
+    private List<string> StoreFilter =>
+        _configurationContext == null ? ShoppingManager.StoreFilter : _scopedStoreFilter;
 
-    private List<(string CodeName, bool PickOnlyChar)> PickupFilter => _configurationContext == null
-        ? PickupManager.PickupFilter
-        : _scopedPickupFilter;
+    private List<(string CodeName, bool PickOnlyChar)> PickupFilter =>
+        _configurationContext == null ? PickupManager.PickupFilter : _scopedPickupFilter;
 
     private void SaveFilters()
     {
@@ -829,7 +825,9 @@ public partial class Main : DoubleBufferedControl
                 else
                 {
                     _scopedSellFilter = new List<string>(ConfigurationProfile.Shopping.SellList ?? new List<string>());
-                    _scopedStoreFilter = new List<string>(ConfigurationProfile.Shopping.StoreList ?? new List<string>());
+                    _scopedStoreFilter = new List<string>(
+                        ConfigurationProfile.Shopping.StoreList ?? new List<string>()
+                    );
                     _scopedPickupFilter = new List<(string CodeName, bool PickOnlyChar)>();
                     foreach (var value in ConfigurationProfile.Shopping.PickupList ?? new List<string>())
                     {

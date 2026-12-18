@@ -1,8 +1,8 @@
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.Plugins;
 using RSBot.Core.MultiChar;
+using RSBot.Core.Plugins;
 
 namespace RSBot.Party
 {
@@ -15,7 +15,8 @@ namespace RSBot.Party
         public bool RequireIngame => true;
         public Control View => Views.View.Instance;
 
-        public Control CreateCharacterConfigurationView(CharacterConfigurationContext context) => new Views.Main(context);
+        public Control CreateCharacterConfigurationView(CharacterConfigurationContext context) =>
+            new Views.Main(context);
 
         public void Translate()
         {

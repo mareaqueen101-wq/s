@@ -12,9 +12,9 @@ using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
-using RSBot.Core.Plugins;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using RSBot.Party.Bundle.PartyMatching.Objects;
 using SDUI;
@@ -208,9 +208,10 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     {
         var buffingMembers = new List<BuffingPartyMember>();
 
-        var settings = _configurationContext == null
-            ? PartyManager.GetBuffingMembers()
-            : ConfigurationProfile.Party.Buffing.Members;
+        var settings =
+            _configurationContext == null
+                ? PartyManager.GetBuffingMembers()
+                : ConfigurationProfile.Party.Buffing.Members;
         var collection = settings.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 
         foreach (var item in collection)
@@ -433,28 +434,26 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         checkAutoExpAutoShare.Checked = party.ExpAutoShare;
         checkAutoItemAutoShare.Checked = party.ItemAutoShare;
         checkAutoAllowInvitations.Checked = party.AllowInvitations;
-        checkAcceptAtTrainingPlace.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.OnlyAtTrainingPlace
-            : party.AcceptOnlyAtTrainingPlace;
-        checkInviteAll.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.InviteAll
-            : party.InviteAll;
-        checkInviteFromList.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.InviteFromList
-            : party.InviteFromListOnly;
-        checkAcceptAll.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.AcceptAll
-            : party.AcceptAll;
-        checkAcceptFromList.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.AcceptFromList
-            : party.AcceptFromListOnly;
+        checkAcceptAtTrainingPlace.Checked =
+            _configurationContext == null
+                ? Bundle.Container.AutoParty.Config.OnlyAtTrainingPlace
+                : party.AcceptOnlyAtTrainingPlace;
+        checkInviteAll.Checked =
+            _configurationContext == null ? Bundle.Container.AutoParty.Config.InviteAll : party.InviteAll;
+        checkInviteFromList.Checked =
+            _configurationContext == null ? Bundle.Container.AutoParty.Config.InviteFromList : party.InviteFromListOnly;
+        checkAcceptAll.Checked =
+            _configurationContext == null ? Bundle.Container.AutoParty.Config.AcceptAll : party.AcceptAll;
+        checkAcceptFromList.Checked =
+            _configurationContext == null ? Bundle.Container.AutoParty.Config.AcceptFromList : party.AcceptFromListOnly;
         checkBoxLeaveIfMasterNot.Checked = party.LeaveIfMasterNotPresent;
         textBoxLeaveIfMasterNotName.Text = party.MasterCharacterName;
         textBoxLeaveIfMasterNotName.Enabled = !checkBoxLeaveIfMasterNot.Checked;
         checkBoxFollowMaster.Checked = party.AlwaysFollowPartyMaster;
-        checkAcceptIfBotStopped.Checked = _configurationContext == null
-            ? Bundle.Container.AutoParty.Config.AcceptIfBotIsStopped
-            : party.AcceptIfBotStopped;
+        checkAcceptIfBotStopped.Checked =
+            _configurationContext == null
+                ? Bundle.Container.AutoParty.Config.AcceptIfBotIsStopped
+                : party.AcceptIfBotStopped;
         checkBoxListenMasterCommands.Checked = party.ListenCommandsFromMaster;
         checkBoxListenCommandsOnlyList.Checked = party.ListenCommandsOnlyFromList;
 
@@ -478,9 +477,10 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         {
             listViewGroups.Items.Clear();
 
-            var selectedGroup = _configurationContext == null
-                ? PartyManager.GetSelectedGroup()
-                : ConfigurationProfile.Party.Buffing.SelectedGroup;
+            var selectedGroup =
+                _configurationContext == null
+                    ? PartyManager.GetSelectedGroup()
+                    : ConfigurationProfile.Party.Buffing.SelectedGroup;
 
             LoadBuffingMembers();
             var groups = LoadBuffingGroups();
@@ -549,8 +549,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
                         );
                         var item = new ListViewItem($"{skill.Name} (lv. {skill.Level})") { Tag = skill };
                         item.SubItems.Add("No limit");
-                        var group = listPartyBuffSkills.Groups
-                            .Cast<ListViewGroup>()
+                        var group = listPartyBuffSkills
+                            .Groups.Cast<ListViewGroup>()
                             .FirstOrDefault(candidate => Convert.ToUInt32(candidate.Tag) == skill.MasteryId);
                         if (group != null)
                             item.Group = group;
@@ -667,7 +667,9 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
                 var item = listParty.Items.Add(member.Name, member.Name, 0);
                 item.SubItems.Add(member.Level.ToString());
                 item.SubItems.Add(member.Guild ?? string.Empty);
-                item.SubItems.Add(string.Join(", ", new[] { member.MasteryId1, member.MasteryId2 }.Where(id => id > 0)));
+                item.SubItems.Add(
+                    string.Join(", ", new[] { member.MasteryId1, member.MasteryId2 }.Where(id => id > 0))
+                );
                 item.SubItems.Add(member.Position ?? string.Empty);
                 item.Tag = member;
             }
@@ -1168,9 +1170,9 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         {
             foreach (var skillId in member.Buffs)
             {
-                var source = listPartyBuffSkills.Items.Cast<ListViewItem>().FirstOrDefault(item =>
-                    item.Tag is IpcSkillInfo skill && skill.Id == skillId
-                );
+                var source = listPartyBuffSkills
+                    .Items.Cast<ListViewItem>()
+                    .FirstOrDefault(item => item.Tag is IpcSkillInfo skill && skill.Id == skillId);
                 if (source != null)
                     selectedMemberBuffs.Items.Add((ListViewItem)source.Clone());
             }
@@ -1569,7 +1571,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
         if (_selectedBuffingGroup == null || _selectedBuffingGroup.ListView != listViewGroups)
         {
-            _selectedBuffingGroup = listViewGroups.Items.Count > 0 ? listViewGroups.Items[0] : new ListViewItem("Default");
+            _selectedBuffingGroup =
+                listViewGroups.Items.Count > 0 ? listViewGroups.Items[0] : new ListViewItem("Default");
             if (listViewGroups.Items.Count > 0)
                 listViewGroups.Items[0].Selected = true;
             ConfigurationProfile.Party.Buffing.SelectedGroup = _selectedBuffingGroup.Text;

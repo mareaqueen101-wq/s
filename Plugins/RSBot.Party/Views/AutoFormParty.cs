@@ -1,9 +1,9 @@
 using System;
 using System.Linq;
 using RSBot.Core;
+using RSBot.Core.MultiChar;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
-using RSBot.Core.MultiChar;
 using RSBot.Core.UI;
 using SDUI.Controls;
 
@@ -37,7 +37,8 @@ public partial class AutoFormParty : UIWindowBase
             var scopedMatching = _configurationContext.Profile.Party.Matching;
             cb_AutoReform.Checked = scopedMatching.AutoReform;
             cb_AutoAccept.Checked = scopedMatching.AutoAccept;
-            var selectedPurpose = gbObjective.Controls.OfType<Radio>()
+            var selectedPurpose = gbObjective
+                .Controls.OfType<Radio>()
                 .FirstOrDefault(p => p.Name == "rbtn_" + scopedMatching.Purpose);
             if (selectedPurpose != null)
                 selectedPurpose.Checked = true;

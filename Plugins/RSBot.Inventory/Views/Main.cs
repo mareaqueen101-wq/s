@@ -8,11 +8,11 @@ using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Inventory;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI;
@@ -352,8 +352,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
             var countText = liveData.InventoryTruncated
                 ? $"{items.Count} / {liveData.TotalInventoryCount} (snapshot truncated)"
-                : $"{items.Count} / {items.Count}"
-                ;
+                : $"{items.Count} / {items.Count}";
             lblFreeSlots.Text = countText;
             pbInventoryStatus.Value = Math.Min(items.Count, 140);
             pbInventoryStatus.Maximum = 140;
@@ -500,14 +499,19 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     {
         if (_configurationContext != null)
         {
-            if (listViewMain.SelectedItems.Count != 1 || listViewMain.SelectedItems[0].Tag is not IpcItemInfo scopedItem)
+            if (
+                listViewMain.SelectedItems.Count != 1
+                || listViewMain.SelectedItems[0].Tag is not IpcItemInfo scopedItem
+            )
             {
                 e.Cancel = true;
                 return;
             }
 
             var configuredAtTraining = ConfigurationProfile.Inventory.ItemsAtTrainplace.Contains(scopedItem.CodeName);
-            var configuredByPurpose = ConfigurationProfile.Inventory.AutoUseAccordingToPurpose.Contains(scopedItem.CodeName);
+            var configuredByPurpose = ConfigurationProfile.Inventory.AutoUseAccordingToPurpose.Contains(
+                scopedItem.CodeName
+            );
             useItemAtTrainingPlaceMenuItem.Visible = true;
             useItemAtTrainingPlaceMenuItem.Enabled = true;
             useItemAtTrainingPlaceMenuItem.Checked = configuredAtTraining;

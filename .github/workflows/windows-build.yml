@@ -154,54 +154,21 @@ jobs:
             }
             $paths = @($unformatted | ForEach-Object { if ($_ -match '^Error\s+(.+?)\s+-\s+Was not formatted') { $Matches[1] } })
             $diffText = ""
-            if ($paths.Count -gt 0 -and $paths.Count -le 15) {
+            if ($paths.Count -gt 0 -and $paths.Count -le 5) {
               $null = dotnet tool run csharpier format $paths 2>&1
               $diffText = (git diff -- $paths | Out-String)
               $null = git checkout -- $paths 2>&1
-              if ($diffText.Length -gt 50000) { $diffText = $diffText.Substring(0, 50000) }
+              if ($diffText.Length -gt 2000) { $diffText = $diffText.Substring(0, 2000) }
             }
             if (-not [string]::IsNullOrWhiteSpace($diffText)) {
               $summary = "$summary`n$diffText"
             }
             $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            $chunkSize = 2500
-            for ($offset = 0; $offset -lt $esc.Length; $offset += $chunkSize) {
-              $length = [Math]::Min($chunkSize, $esc.Length - $offset)
-              $chunk = $esc.Substring($offset, $length)
-              Write-Host "::error title=CSharpier check failed::$chunk"
-            }
+            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
+            Write-Host "::error title=CSharpier check failed::$esc"
             exit $fmtExit
           }
           Write-Host "::notice title=CSharpier::Formatting check passed."
-
-      - name: Export formatter output for local review
-        if: always()
-        shell: pwsh
-        run: |
-          git diff -- . ':!*.Designer.cs' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-        
-      - name: Upload formatter artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: csharpier-formatted-source
-          path: |
-            Application/OasisBot/Views/Dialog/CharacterConfigDialog.Advanced.cs
-            Application/OasisBot/Views/Dialog/CharacterConfigDialog.cs
-            Botbases/RSBot.Training/Views/Dialogs/CreateTrainingAreaDialog.cs
-            Botbases/RSBot.Training/Views/Dialogs/TrainingAreasDialog.cs
-            Botbases/RSBot.Training/Views/Main.cs
-            Library/RSBot.Core/MultiChar/CharacterConfigurationContext.cs
-            Library/RSBot.Core/MultiChar/Ipc/IpcProtocol.cs
-            Plugins/RSBot.Inventory/InventoryView.cs
-            Plugins/RSBot.Inventory/Views/Main.cs
-            Plugins/RSBot.Items/ItemsView.cs
-            Plugins/RSBot.Items/Views/Main.cs
-            Plugins/RSBot.Party/PartyView.cs
-            Plugins/RSBot.Party/Views/AutoFormParty.cs
-            Plugins/RSBot.Party/Views/Main.cs
-            tests/RSBot.Core.Tests/MultiCharTests.cs
-          if-no-files-found: error
 
       # Stage 5 — Build (Debug & Release, x86 + native Win32)
       - name: Build Debug (x86 + native Win32)
