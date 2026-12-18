@@ -74,9 +74,9 @@ At inspection, Configure's top-level tabs are selected-botbase, Skills, Protecti
 - `Plugins/RSBot.Python/Views/Main.cs` and `Main.Designer.cs`, `Runtime/PythonGuiHost.cs`
 - `Library/RSBot.Core/Config/PlayerConfig.cs`, all `Library/RSBot.Core/Config/PlayerConfigProfile/*.cs`, and `Library/RSBot.Core/MultiChar/*`
 
-## Phase 6 implementation update (unvalidated working tree)
+## Phase 6 implementation update
 
-The following code changes are currently in progress and are **not yet compiled or validated**. This section replaces earlier “current Configure” descriptions where noted; those earlier rows document the pre-implementation inspection state and remain a useful source inventory.
+The implementation changes in this section are committed and have passed Windows CI on source commit `4e3ba1d` (run `50292717673`). This section replaces earlier “current Configure” descriptions where noted; those earlier rows document the pre-implementation inspection state and remain a useful source inventory. The updated audit itself is documentation-only.
 
 - Navigation now includes a shared Training category with Training settings, area editor, and checked rarity lists. Duplicate selected Training botbase tabs are suppressed; selected Lure/Trade/Alchemy botbase content remains contextual.
 - Skills now has General/Advanced subpages: attack matrix with ordered IDs, ordered buff IDs and move/remove actions, live Player Skills with attack/buff/low-level filters and add/set actions, active buffs, live mastery choices, and manual/offline ID editing. IPC snapshot is extended for ability skills, active buffs, attack/low-level metadata, and known masteries.
@@ -97,6 +97,6 @@ The following code changes are currently in progress and are **not yet compiled 
 5. **Inventory/Items**: live inventory rows are read-only and do not host original inventory operations, filter search/category grid, or real item reference selectors. Item filter model capability and original workflow parity must be audited further.
 6. **Alchemy**: still information-only because the botbase is driven by live inventory/state and there is no established isolated model. This is a known unsupported category, not completion.
 7. **Map/NavMesh**: map/object filters, spawned-object list, canvas, collision and navmesh operations are intentionally missing; only the persisted preference and live position are covered.
-8. The audit's existing matrix and top-level rows are a pre-change snapshot and need a final tab-by-tab refreshed control-to-model map after code validation. GUI automation/screenshots and Windows CI remain outstanding.
+8. GUI automation/screenshots and manual Windows validation against a logged-in game client remain outstanding.
 
-Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates only its deep-cloned `CharacterConfiguration`; Cancel returns without invoking manager persistence. IPC is read-only and tied to the selected character ID. Legacy migration code is unchanged. No claim of build/test/CI success is made until Windows validation completes.
+Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates only its deep-cloned `CharacterConfiguration`; Cancel returns without invoking manager persistence. IPC is read-only and tied to the selected character ID. Legacy migration code is unchanged. Windows CI run `50292717673` passed CSharpier, Debug and Release x86/native Win32 builds, all 183/183 core tests, and the vulnerability audit (24 projects, zero findings); the Release artifact was uploaded. The UI itself was not launched for screenshots or game-session interaction, so visual layout, actual client IPC queries, and live-game workflows still require manual Windows validation. The known gaps above mean this does not claim complete original-runtime UI parity.
