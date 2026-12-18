@@ -4,12 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Event;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Skill;
-using RSBot.Core.PlayerConfigProfile;
-using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using RSBot.Protection.Components.Player;
 using SDUI.Controls;
@@ -18,23 +14,13 @@ using CheckBox = SDUI.Controls.CheckBox;
 namespace RSBot.Protection.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDataConsumer
+public partial class Main : DoubleBufferedControl
 {
-    private readonly CharacterConfigurationContext _configurationContext;
-
-    private ProtectionConfig Configuration =>
-        _configurationContext?.Profile.Protection ?? PlayerConfig.Profile.Protection;
-
     public Main()
-        : this(null) { }
-
-    public Main(CharacterConfigurationContext configurationContext)
     {
-        _configurationContext = configurationContext;
         InitializeComponent();
         InitializeRepairHammerGroup();
-        if (_configurationContext == null)
-            SubscribeEvents();
+        SubscribeEvents();
     }
 
     /// <summary>
@@ -56,7 +42,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     private void LoadSettings()
     {
-        var config = Configuration;
+        var config = PlayerConfig.Profile.Protection;
 
         // groupHPMP
         checkUseHPPotionsPlayer.Checked = config.UseHpPotions;
@@ -134,7 +120,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     private void ApplySettings()
     {
-        var config = Configuration;
+        var config = PlayerConfig.Profile.Protection;
 
         // groupHPMP
         config.UseHpPotions = checkUseHPPotionsPlayer.Checked;
@@ -208,8 +194,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             config.BadStatusSkillId = (comboSkillBadStatus.SelectedItem as SkillInfo)?.Id ?? 0;
         }
 
-        if (_configurationContext == null)
-            PlayerConfig.Save();
+        PlayerConfig.Save();
     }
 
     private void InitializeRepairHammerGroup()
@@ -239,7 +224,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             UseVisualStyleBackColor = false,
         };
         _checkAutoRepairWeapon.CheckedChanged += checkAutoRepairWeapon_CheckedChanged;
-        _checkAutoRepairWeapon.Enabled = _configurationContext == null;
 
         _lblWeaponDurability = new System.Windows.Forms.Label
         {
@@ -278,30 +262,22 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         _groupRepairHammer.Controls.Add(_lblRepairHammerStatus);
         Controls.Add(_groupRepairHammer);
 
-        if (_configurationContext == null)
+        LayoutProtectionPanels();
+        ApplyRepairHammerTheme(UiThemeManager.Current);
+        RefreshRepairHammerLocalization();
+
+        Load += (_, _) => LayoutProtectionPanels();
+        Resize += (_, _) => LayoutProtectionPanels();
+        DpiChangedAfterParent += (_, _) => LayoutProtectionPanels();
+
+        UiThemeManager.ThemeChanged += OnRepairHammerThemeChanged;
+        RepairHammerHandler.SnapshotChanged += OnRepairHammerSnapshotChanged;
+
+        Disposed += (_, _) =>
         {
-            LayoutProtectionPanels();
-            ApplyRepairHammerTheme(UiThemeManager.Current);
-            RefreshRepairHammerLocalization();
-
-            Load += (_, _) => LayoutProtectionPanels();
-            Resize += (_, _) => LayoutProtectionPanels();
-            DpiChangedAfterParent += (_, _) => LayoutProtectionPanels();
-
-            UiThemeManager.ThemeChanged += OnRepairHammerThemeChanged;
-            RepairHammerHandler.SnapshotChanged += OnRepairHammerSnapshotChanged;
-
-            Disposed += (_, _) =>
-            {
-                UiThemeManager.ThemeChanged -= OnRepairHammerThemeChanged;
-                RepairHammerHandler.SnapshotChanged -= OnRepairHammerSnapshotChanged;
-            };
-        }
-        else
-        {
-            _groupRepairHammer.Visible = false;
-            buttonRun.Enabled = false;
-        }
+            UiThemeManager.ThemeChanged -= OnRepairHammerThemeChanged;
+            RepairHammerHandler.SnapshotChanged -= OnRepairHammerSnapshotChanged;
+        };
     }
 
     private void LayoutProtectionPanels()
@@ -448,8 +424,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
 
         ApplySettings();
-        if (_configurationContext == null)
-            RepairHammerHandler.OnSettingChanged();
+        RepairHammerHandler.OnSettingChanged();
     }
 
     internal void RefreshRepairHammerLocalization()
@@ -587,73 +562,42 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         comboSkillPlayerHP.Items.Clear();
         comboSkillPlayerMP.Items.Clear();
 
-        var config = Configuration;
-        if (_configurationContext != null)
-        {
-            foreach (
-                var info in _configurationContext.LiveData?.KnownSkills
-                    ?? new System.Collections.Generic.List<IpcSkillInfo>()
-            )
-            {
-                if (info == null || info.IsPassive)
-                    continue;
-
-                var skill = new SkillInfo(info.Id, true);
-                if (skill.Record == null || (skill.Record.Target_Required && !skill.Record.TargetGroup_Self))
-                    continue;
-
-                AddProtectionSkill(comboSkillBadStatus, skill, config.BadStatusSkillId);
-                AddProtectionSkill(comboSkillPlayerHP, skill, config.HpSkillId);
-                AddProtectionSkill(comboSkillPlayerMP, skill, config.MpSkillId);
-            }
-
-            _skillSettingsLoaded = true;
-            return;
-        }
-
         if (Game.Player?.Skills?.KnownSkills == null)
         {
             _skillSettingsLoaded = true;
             return;
         }
 
+        var config = PlayerConfig.Profile.Protection;
+
         foreach (var skill in Game.Player.Skills.KnownSkills)
         {
-            if (!skill.Enabled || skill.IsPassive)
+            if (!skill.Enabled)
+                continue;
+
+            if (skill.IsPassive)
                 continue;
 
             if (skill.Record.Target_Required && !skill.Record.TargetGroup_Self)
                 continue;
 
+            // TODO: Check is the cure skill?
             var index = comboSkillBadStatus.Items.Add(skill);
             if (config.BadStatusSkillId == skill.Id)
                 comboSkillBadStatus.SelectedIndex = index;
 
+            // TODO: Check is the hp skill?
             index = comboSkillPlayerHP.Items.Add(skill);
             if (config.HpSkillId == skill.Id)
                 comboSkillPlayerHP.SelectedIndex = index;
 
+            // TODO: Check is the mp skill?
             index = comboSkillPlayerMP.Items.Add(skill);
             if (config.MpSkillId == skill.Id)
                 comboSkillPlayerMP.SelectedIndex = index;
         }
 
         _skillSettingsLoaded = true;
-    }
-
-    private void AddProtectionSkill(ComboBox combo, SkillInfo skill, uint? selectedId)
-    {
-        var index = combo.Items.Add(skill);
-        if (selectedId == skill.Id)
-            combo.SelectedIndex = index;
-    }
-
-    public void UpdateCharacterConfigurationLiveData(IpcLiveGameDataPayload liveData)
-    {
-        if (_configurationContext == null)
-            return;
-        _configurationContext.UpdateLiveData(liveData);
-        RefreshSkills();
     }
 
     /// <summary>
@@ -717,10 +661,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
         }
 
-        if (_configurationContext != null)
-            return;
-
-        var config = Configuration;
+        var config = PlayerConfig.Profile.Protection;
         var changed = false;
 
         if (config.HpSkillId == oldSkill.Id)
@@ -762,8 +703,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         _settingsLoaded = true;
 
         RefreshSkills();
-        if (_configurationContext == null)
-            RepairHammerHandler.RefreshSnapshot();
+        RepairHammerHandler.RefreshSnapshot();
     }
 
     /// <summary>
@@ -794,7 +734,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void OnIncreaseStat()
     {
-        if (_configurationContext != null || Game.Player == null)
+        if (Game.Player == null)
             return;
 
         if (Game.Player.StatPoints < numIncInt.Value + numIncStr.Value)
@@ -807,8 +747,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void buttonRun_Click(object sender, EventArgs e)
     {
-        if (_configurationContext != null)
-            return;
         if (_statIncreaseRunning)
         {
             buttonRun.Text = "Run";

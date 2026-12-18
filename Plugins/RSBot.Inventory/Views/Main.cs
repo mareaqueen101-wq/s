@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
@@ -8,12 +8,9 @@ using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Inventory;
-using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI;
 using SDUI.Controls;
@@ -23,7 +20,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Inventory.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDataConsumer
+public partial class Main : DoubleBufferedControl
 {
     /// <summary>
     ///     <inheritdoc />
@@ -34,33 +31,14 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     ///     <inheritdoc />
     /// </summary>
     private int _selectedIndex;
-    private readonly CharacterConfigurationContext _configurationContext;
-    private Action<byte> _onUpdateInventoryItem;
-
-    private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
-        _configurationContext?.Profile ?? PlayerConfig.Profile;
-
-    private bool HasUsableLiveData => _configurationContext?.HasFreshLiveData == true;
-
-    private void SaveConfigurationProfile()
-    {
-        if (_configurationContext == null)
-            PlayerConfig.Save();
-    }
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
     public Main()
-        : this(null) { }
-
-    public Main(CharacterConfigurationContext configurationContext)
     {
-        _configurationContext = configurationContext;
         InitializeComponent();
-        if (_configurationContext == null)
-            SubscribeEvents();
-        Disposed += (_, _) => UnsubscribeEvents();
+        SubscribeEvents();
 
         listViewMain.SmallImageList = ListViewExtensions.StaticItemsImageList;
 
@@ -74,25 +52,10 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     private void SubscribeEvents()
     {
-        _onUpdateInventoryItem = OnUpdateInventoryItem;
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
         EventManager.SubscribeEvent("OnInventoryUpdate", UpdateInventoryList);
-        EventManager.SubscribeEvent("OnUpdateInventoryItem", _onUpdateInventoryItem);
-        EventManager.SubscribeEvent("OnUseItem", _onUpdateInventoryItem);
-    }
-
-    private void UnsubscribeEvents()
-    {
-        if (_configurationContext != null)
-            return;
-
-        EventManager.UnsubscribeEvent("OnLoadCharacter", OnLoadCharacter);
-        EventManager.UnsubscribeEvent("OnInventoryUpdate", UpdateInventoryList);
-        if (_onUpdateInventoryItem != null)
-        {
-            EventManager.UnsubscribeEvent("OnUpdateInventoryItem", _onUpdateInventoryItem);
-            EventManager.UnsubscribeEvent("OnUseItem", _onUpdateInventoryItem);
-        }
+        EventManager.SubscribeEvent("OnUpdateInventoryItem", new Action<byte>(OnUpdateInventoryItem));
+        EventManager.SubscribeEvent("OnUseItem", new Action<byte>(OnUpdateInventoryItem));
     }
 
     private void OnLoadCharacter()
@@ -106,12 +69,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="slot"></param>
     private void OnUpdateInventoryItem(byte slot)
     {
-        if (_configurationContext != null)
-        {
-            UpdateInventoryList();
-            return;
-        }
-
         this.SafeUi(() =>
         {
             if (Game.Player?.Inventory == null)
@@ -149,12 +106,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     public void UpdateInventoryList()
     {
-        if (_configurationContext != null)
-        {
-            this.SafeUi(PopulateScopedInventory);
-            return;
-        }
-
         this.SafeUi(() =>
         {
             if (!Visible || Game.Player?.Inventory == null)
@@ -308,61 +259,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         });
     }
 
-    public void UpdateCharacterConfigurationLiveData(IpcLiveGameDataPayload liveData)
-    {
-        if (_configurationContext == null)
-            return;
-
-        _configurationContext.UpdateLiveData(liveData);
-        UpdateInventoryList();
-    }
-
-    private void PopulateScopedInventory()
-    {
-        if (IsDisposed || Disposing || !IsHandleCreated)
-            return;
-
-        listViewMain.BeginUpdate();
-        try
-        {
-            listViewMain.Items.Clear();
-            if (_selectedIndex != 0 || !HasUsableLiveData)
-            {
-                lblFreeSlots.Text = "Selected-character live inventory is unavailable.";
-                pbInventoryStatus.Value = 0;
-                pbInventoryStatus.Maximum = 1;
-                return;
-            }
-
-            var liveData = _configurationContext.LiveData;
-            var items = liveData.InventoryItems ?? new System.Collections.Generic.List<IpcItemInfo>();
-            foreach (var item in items.OrderBy(item => item.Slot))
-            {
-                var name = string.IsNullOrWhiteSpace(item.Name) ? item.CodeName : item.Name;
-                var row = listViewMain.Items.Add(item.Slot.ToString(), name, 0);
-                row.Tag = item;
-                row.SubItems.Add(item.Amount.ToString());
-                var reference = Game.ReferenceManager?.GetRefItem(item.CodeName);
-                if (reference != null)
-                    row.LoadItemImageAsync(reference);
-                var configured = ConfigurationProfile.Inventory.ItemsAtTrainplace.Contains(item.CodeName);
-                if (configured)
-                    row.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-            }
-
-            var countText = liveData.InventoryTruncated
-                ? $"{items.Count} / {liveData.TotalInventoryCount} (snapshot truncated)"
-                : $"{items.Count} / {items.Count}";
-            lblFreeSlots.Text = countText;
-            pbInventoryStatus.Value = Math.Min(items.Count, 140);
-            pbInventoryStatus.Maximum = 140;
-        }
-        finally
-        {
-            listViewMain.EndUpdate();
-        }
-    }
-
     /// <summary>
     ///     Adds the item.
     /// </summary>
@@ -385,7 +281,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
         if (_selectedIndex == 0)
         {
-            var useItemsAtTrainingPlace = ConfigurationProfile.Inventory.ItemsAtTrainplace;
+            var useItemsAtTrainingPlace = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
             if (useItemsAtTrainingPlace.Contains(item.Record.CodeName))
                 lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
         }
@@ -413,7 +309,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void buttonUseItem_Click(object sender, EventArgs e)
     {
-        if (_configurationContext != null || listViewMain.SelectedIndices.Count != 1)
+        if (listViewMain.SelectedIndices.Count != 1)
             return;
 
         var listViewItem = listViewMain.SelectedItems[0];
@@ -428,9 +324,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void listViewMain_MouseDoubleClick(object sender, MouseEventArgs e)
     {
-        if (_configurationContext != null)
-            return;
-
         if (listViewMain.SelectedItems.Count <= 0)
             return;
 
@@ -480,9 +373,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void dropToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        if (_configurationContext != null)
-            return;
-
         if (listViewMain.SelectedIndices.Count != 1)
             return;
 
@@ -497,37 +387,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void contextMenuStrip_Opening(object sender, CancelEventArgs e)
     {
-        if (_configurationContext != null)
-        {
-            if (
-                listViewMain.SelectedItems.Count != 1
-                || listViewMain.SelectedItems[0].Tag is not IpcItemInfo scopedItem
-            )
-            {
-                e.Cancel = true;
-                return;
-            }
-
-            var configuredAtTraining = ConfigurationProfile.Inventory.ItemsAtTrainplace.Contains(scopedItem.CodeName);
-            var configuredByPurpose = ConfigurationProfile.Inventory.AutoUseAccordingToPurpose.Contains(
-                scopedItem.CodeName
-            );
-            useItemAtTrainingPlaceMenuItem.Visible = true;
-            useItemAtTrainingPlaceMenuItem.Enabled = true;
-            useItemAtTrainingPlaceMenuItem.Checked = configuredAtTraining;
-            autoUseAccordingToPurposeToolStripMenuItem.Visible = true;
-            autoUseAccordingToPurposeToolStripMenuItem.Enabled = true;
-            autoUseAccordingToPurposeToolStripMenuItem.Checked = configuredByPurpose;
-            useToolStripMenuItem.Visible = false;
-            dropToolStripMenuItem.Visible = false;
-            moveToLastDeathPositionToolStripMenuItem.Visible = false;
-            moveToLastRecallPositionToolStripMenuItem.Visible = false;
-            moveToPetToolStripMenuItem.Visible = false;
-            moveToPlayerToolStripMenuItem.Visible = false;
-            selectMapLocationToolStripMenuItem.Visible = false;
-            return;
-        }
-
         if (listViewMain.SelectedIndices.Count != 1)
         {
             e.Cancel = true;
@@ -552,11 +411,11 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         var canUse = (inventoryItem.Record.CanUse & ObjectUseType.Yes) != 0;
         if (canUse)
         {
-            var useItems = ConfigurationProfile.Inventory.ItemsAtTrainplace;
+            var useItems = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
             useItemAtTrainingPlaceMenuItem.Checked = useItems.Contains(inventoryItem.Record.CodeName);
             useItemAtTrainingPlaceMenuItem.Enabled = true;
 
-            var purposiveItems = ConfigurationProfile.Inventory.AutoUseAccordingToPurpose;
+            var purposiveItems = PlayerConfig.Profile.Inventory.AutoUseAccordingToPurpose;
             autoUseAccordingToPurposeToolStripMenuItem.Checked = purposiveItems.Contains(inventoryItem.Record.CodeName);
             autoUseAccordingToPurposeToolStripMenuItem.Enabled = true;
         }
@@ -683,16 +542,13 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void btnSort_Click(object sender, EventArgs e)
     {
-        if (_configurationContext != null)
-            return;
-
         Task.Run(() => Game.Player?.Inventory?.Sort());
     }
 
     private void checkAutoSort_CheckedChanged(object sender, EventArgs e)
     {
-        ConfigurationProfile.Inventory.AutoSort = checkAutoSort.Checked;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Inventory.AutoSort = checkAutoSort.Checked;
+        PlayerConfig.Save();
     }
 
     private void useItemAtTrainingPlaceMenuItem_Click(object sender, EventArgs e)
@@ -701,29 +557,27 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
 
         var lvItem = listViewMain.SelectedItems[0];
-        var itemsToUse = ConfigurationProfile.Inventory.ItemsAtTrainplace;
-        var codeName = lvItem.Tag is IpcItemInfo ipcItem
-            ? ipcItem.CodeName
-            : (lvItem.Tag as InventoryItem)?.Record?.CodeName;
-        if (string.IsNullOrWhiteSpace(codeName))
+        var itemsToUse = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
+        var selectedItem = (InventoryItem)lvItem.Tag;
+        if (selectedItem == null)
             return;
 
-        var useSelectedItem = itemsToUse.Contains(codeName);
+        var useSelectedItem = itemsToUse.Contains(selectedItem.Record.CodeName);
 
         if (useSelectedItem)
         {
             lvItem.Font = Font;
-            itemsToUse.Remove(codeName);
+            itemsToUse.Remove(selectedItem.Record.CodeName);
         }
         else
         {
             lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-            itemsToUse.Add(codeName);
+            itemsToUse.Add(selectedItem.Record.CodeName);
         }
 
         useItemAtTrainingPlaceMenuItem.Checked = !useItemAtTrainingPlaceMenuItem.Checked;
-        ConfigurationProfile.Inventory.ItemsAtTrainplace = itemsToUse;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Inventory.ItemsAtTrainplace = itemsToUse;
+        PlayerConfig.Save();
     }
 
     private void autoUseAccordingToPurposeToolStripMenuItem_Click(object sender, EventArgs e)
@@ -733,29 +587,27 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
         var lvItem = listViewMain.SelectedItems[0];
 
-        var itemsToUse = ConfigurationProfile.Inventory.AutoUseAccordingToPurpose;
-        var codeName = lvItem.Tag is IpcItemInfo ipcItem
-            ? ipcItem.CodeName
-            : (lvItem.Tag as InventoryItem)?.Record?.CodeName;
-        if (string.IsNullOrWhiteSpace(codeName))
+        var itemsToUse = PlayerConfig.Profile.Inventory.AutoUseAccordingToPurpose;
+        var selectedItem = (InventoryItem)lvItem.Tag;
+        if (selectedItem == null)
             return;
 
-        var useSelectedItem = itemsToUse.Contains(codeName);
+        var useSelectedItem = itemsToUse.Contains(selectedItem.Record.CodeName);
 
         if (useSelectedItem)
         {
             lvItem.Font = Font;
-            itemsToUse.Remove(codeName);
+            itemsToUse.Remove(selectedItem.Record.CodeName);
         }
         else
         {
             lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-            itemsToUse.Add(codeName);
+            itemsToUse.Add(selectedItem.Record.CodeName);
         }
 
         useItemAtTrainingPlaceMenuItem.Checked = !useItemAtTrainingPlaceMenuItem.Checked;
-        ConfigurationProfile.Inventory.AutoUseAccordingToPurpose = itemsToUse;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Inventory.AutoUseAccordingToPurpose = itemsToUse;
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -765,9 +617,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="e"></param>
     private void Main_Load(object sender, EventArgs e)
     {
-        checkAutoSort.Checked = ConfigurationProfile.Inventory.AutoSort;
-        btnSort.Enabled = _configurationContext == null;
-        if (_configurationContext != null)
-            UpdateInventoryList();
+        checkAutoSort.Checked = PlayerConfig.Profile.Inventory.AutoSort;
     }
 }

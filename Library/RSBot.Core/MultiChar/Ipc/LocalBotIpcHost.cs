@@ -166,9 +166,7 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
                             CodeName = rec?.Basic_Code ?? string.Empty,
                             Level = (byte)(rec?.Basic_Level ?? 0),
                             MasteryId = (uint)(rec?.ReqCommon_Mastery1 ?? 0),
-                            IsPassive = skill.IsPassive,
-                            IsAttack = skill.IsAttack,
-                            IsLowLevel = rec != null && skill.IsLowLevel(),
+                            IsPassive = rec != null && rec.Basic_Activity == 0,
                             TargetsEnemy = rec != null && (rec.TargetGroup_Enemy_M || rec.TargetGroup_Enemy_P),
                             TargetsSelf = rec != null && rec.TargetGroup_Self,
                             TargetsParty = rec != null && (rec.TargetGroup_Party || rec.TargetGroup_Ally),
@@ -186,128 +184,11 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
 
         try
         {
-            if (player.TryGetAbilitySkills(out var abilitySkills))
-            {
-                foreach (var skill in abilitySkills.Where(skill => skill != null))
-                {
-                    if (payload.KnownSkills.Any(existing => existing.Id == skill.Id))
-                        continue;
-
-                    var rec = skill.Record;
-                    payload.KnownSkills.Add(
-                        new IpcSkillInfo
-                        {
-                            Id = skill.Id,
-                            Name = rec?.GetRealName() ?? $"Ability #{skill.Id}",
-                            CodeName = rec?.Basic_Code ?? string.Empty,
-                            Level = (byte)(rec?.Basic_Level ?? 0),
-                            MasteryId = (uint)(rec?.ReqCommon_Mastery1 ?? 0),
-                            IsPassive = skill.IsPassive,
-                            IsAbility = true,
-                            IsAttack = rec != null && skill.IsAttack,
-                            IsLowLevel = rec != null && skill.IsLowLevel(),
-                            TargetsEnemy = rec != null && (rec.TargetGroup_Enemy_M || rec.TargetGroup_Enemy_P),
-                            TargetsSelf = rec != null && rec.TargetGroup_Self,
-                            TargetsParty = rec != null && (rec.TargetGroup_Party || rec.TargetGroup_Ally),
-                        }
-                    );
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            payload.IsPartial = true;
-            payload.Warnings.Add($"Ability skills snapshot incomplete: {ex.Message}");
-            Log.Debug($"[IPC] Unable to snapshot ability skills: {ex.Message}");
-        }
-
-        try
-        {
-            var masteries = player.Skills?.Masteries?.ToArray();
-            if (masteries != null)
-            {
-                foreach (var mastery in masteries)
-                {
-                    if (mastery?.Record == null)
-                        continue;
-
-                    var nameCode = mastery.Record.NameCode ?? string.Empty;
-                    payload.KnownMasteries.Add(
-                        new IpcMasteryInfo
-                        {
-                            Id = mastery.Id,
-                            Level = mastery.Level,
-                            NameCode = nameCode,
-                            Name = Game.ReferenceManager.GetTranslation(nameCode),
-                        }
-                    );
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            payload.IsPartial = true;
-            payload.Warnings.Add($"Mastery snapshot incomplete: {ex.Message}");
-            Log.Debug($"[IPC] Unable to snapshot masteries: {ex.Message}");
-        }
-
-        try
-        {
-            var buffs = player.State?.ActiveBuffs?.ToArray();
-            if (buffs != null)
-            {
-                foreach (var buff in buffs)
-                {
-                    if (buff == null)
-                        continue;
-
-                    var rec = buff.Record;
-                    payload.ActiveBuffs.Add(
-                        new IpcSkillInfo
-                        {
-                            Id = buff.Id,
-                            Name = rec?.GetRealName() ?? $"Buff #{buff.Id}",
-                            CodeName = rec?.Basic_Code ?? string.Empty,
-                            Level = (byte)(rec?.Basic_Level ?? 0),
-                            MasteryId = (uint)(rec?.ReqCommon_Mastery1 ?? 0),
-                            IsPassive = buff.IsPassive,
-                            IsAttack = buff.IsAttack,
-                            IsLowLevel = rec != null && buff.IsLowLevel(),
-                            TargetsEnemy = rec != null && (rec.TargetGroup_Enemy_M || rec.TargetGroup_Enemy_P),
-                            TargetsSelf = rec != null && rec.TargetGroup_Self,
-                            TargetsParty = rec != null && (rec.TargetGroup_Party || rec.TargetGroup_Ally),
-                        }
-                    );
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            payload.IsPartial = true;
-            payload.Warnings.Add($"Active buffs snapshot incomplete: {ex.Message}");
-            Log.Debug($"[IPC] Unable to snapshot active buffs: {ex.Message}");
-        }
-
-        try
-        {
             var members = Game.Party?.Members?.ToArray();
             if (members != null)
             {
                 foreach (var member in members.Where(m => m != null && !string.IsNullOrWhiteSpace(m.Name)))
-                {
                     payload.PartyMembers.Add(member.Name);
-                    payload.LivePartyMembers.Add(
-                        new IpcPartyMemberInfo
-                        {
-                            Name = member.Name,
-                            Level = member.Level,
-                            Guild = member.Guild ?? string.Empty,
-                            MasteryId1 = member.MasteryId1,
-                            MasteryId2 = member.MasteryId2,
-                            Position = member.Position.ToString(),
-                        }
-                    );
-                }
             }
         }
         catch (Exception ex)

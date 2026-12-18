@@ -9,10 +9,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
-using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI.Controls;
 using CheckBox = SDUI.Controls.CheckBox;
@@ -30,94 +27,14 @@ public partial class Main : DoubleBufferedControl
     private List<RefShopGroup> _stableKeeper;
     private List<RefShopGroup> _weaponTrader;
     private bool _loadingSettings;
-    private readonly CharacterConfigurationContext _configurationContext;
-    private System.Action _onLoadGameData;
-    private System.Action _onEnterGame;
-    private List<string> _scopedSellFilter;
-    private List<string> _scopedStoreFilter;
-    private List<(string CodeName, bool PickOnlyChar)> _scopedPickupFilter;
-
-    private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
-        _configurationContext?.Profile ?? PlayerConfig.Profile;
-
-    private void SaveConfigurationProfile()
-    {
-        if (_configurationContext == null)
-            PlayerConfig.Save();
-    }
-
-    private List<string> SellFilter => _configurationContext == null ? ShoppingManager.SellFilter : _scopedSellFilter;
-
-    private List<string> StoreFilter =>
-        _configurationContext == null ? ShoppingManager.StoreFilter : _scopedStoreFilter;
-
-    private List<(string CodeName, bool PickOnlyChar)> PickupFilter =>
-        _configurationContext == null ? PickupManager.PickupFilter : _scopedPickupFilter;
-
-    private void SaveFilters()
-    {
-        if (_configurationContext == null)
-        {
-            ShoppingManager.SaveFilters();
-            return;
-        }
-
-        ConfigurationProfile.Shopping.SellList = new List<string>(_scopedSellFilter);
-        ConfigurationProfile.Shopping.StoreList = new List<string>(_scopedStoreFilter);
-    }
-
-    private void SavePickupFilter()
-    {
-        if (_configurationContext == null)
-        {
-            PickupManager.SaveFilter();
-            return;
-        }
-
-        ConfigurationProfile.Shopping.PickupList = _scopedPickupFilter
-            .Select(item => $"{item.CodeName}|{item.PickOnlyChar}")
-            .ToList();
-    }
-
-    private void AddPickupFilter(string codeName, bool pickOnlyCharacter = false)
-    {
-        if (_configurationContext == null)
-        {
-            PickupManager.RemoveFilter(codeName);
-            PickupManager.AddFilter(codeName, pickOnlyCharacter);
-            return;
-        }
-
-        _scopedPickupFilter.RemoveAll(item => item.CodeName == codeName);
-        _scopedPickupFilter.Add((codeName, pickOnlyCharacter));
-        SavePickupFilter();
-    }
-
-    private void RemovePickupFilter(string codeName)
-    {
-        if (_configurationContext == null)
-        {
-            PickupManager.RemoveFilter(codeName);
-            return;
-        }
-
-        _scopedPickupFilter.RemoveAll(item => item.CodeName == codeName);
-        SavePickupFilter();
-    }
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
     public Main()
-        : this(null) { }
-
-    public Main(CharacterConfigurationContext configurationContext)
     {
-        _configurationContext = configurationContext;
         InitializeComponent();
-        if (_configurationContext == null)
-            SubscribeEvents();
-        Disposed += (_, _) => UnsubscribeEvents();
+        SubscribeEvents();
 
         listShoppingList.SmallImageList = ListViewExtensions.StaticItemsImageList;
         listAvailableProducts.SmallImageList = ListViewExtensions.StaticItemsImageList;
@@ -127,14 +44,6 @@ public partial class Main : DoubleBufferedControl
         HandleCreated += (_, _) => LayoutPickupSettings();
         DpiChangedAfterParent += (_, _) => LayoutPickupSettings();
         LayoutPickupSettings();
-        if (_configurationContext != null)
-        {
-            Load += (_, _) =>
-            {
-                TryLoadReferenceGroups();
-                LoadSettings();
-            };
-        }
     }
 
     private void LayoutPickupSettings()
@@ -205,34 +114,8 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SubscribeEvents()
     {
-        _onLoadGameData = OnLoadGameData;
-        _onEnterGame = LoadSettings;
-        EventManager.SubscribeEvent("OnLoadGameData", _onLoadGameData);
-        EventManager.SubscribeEvent("OnEnterGame", _onEnterGame);
-    }
-
-    private void UnsubscribeEvents()
-    {
-        if (_configurationContext != null)
-            return;
-
-        if (_onLoadGameData != null)
-            EventManager.UnsubscribeEvent("OnLoadGameData", _onLoadGameData);
-        if (_onEnterGame != null)
-            EventManager.UnsubscribeEvent("OnEnterGame", _onEnterGame);
-    }
-
-    private void TryLoadReferenceGroups()
-    {
-        try
-        {
-            if (Game.ReferenceManager?.ShopGroups != null)
-                LoadGroups();
-        }
-        catch (Exception ex)
-        {
-            Log.Debug($"[Items] Reference item groups unavailable in configuration view: {ex.Message}");
-        }
+        EventManager.SubscribeEvent("OnLoadGameData", OnLoadGameData);
+        EventManager.SubscribeEvent("OnEnterGame", LoadSettings);
     }
 
     /// <summary>
@@ -380,62 +263,28 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveShoppingList()
     {
-        if (_configurationContext == null)
-        {
-            ShoppingManager.ShoppingList.Clear();
-            foreach (ListViewGroup group in listShoppingList.Groups)
-            {
-                var values = GetShoppingGroup(group.Name);
-                foreach (ListViewItem item in group.Items)
-                {
-                    if (
-                        item.Tag is not RefShopGood packageItem
-                        || ShoppingManager.ShoppingList.ContainsKey(packageItem)
-                    )
-                        continue;
-
-                    if (!int.TryParse(item.SubItems[1].Text.Substring(1), out var amount))
-                        continue;
-
-                    ShoppingManager.ShoppingList.Add(packageItem, amount);
-                    values.Add(packageItem.RefPackageItemCodeName + "|" + amount);
-                }
-            }
-            PlayerConfig.Save();
-            return;
-        }
-
-        foreach (ListViewGroup group in listShoppingList.Groups)
-            GetShoppingGroup(group.Name)?.Clear();
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        ShoppingManager.ShoppingList.Clear();
         foreach (ListViewGroup grp in listShoppingList.Groups)
         {
             var values = GetShoppingGroup(grp.Name);
-            if (values == null)
-                continue;
 
             foreach (ListViewItem item in grp.Items)
             {
-                var packageCodeName = item.Tag switch
-                {
-                    RefShopGood packageItem => packageItem.RefPackageItemCodeName,
-                    string rawCodeName => rawCodeName,
-                    _ => null,
-                };
-                if (string.IsNullOrWhiteSpace(packageCodeName) || !seen.Add(packageCodeName))
+                if (!(item.Tag is RefShopGood packageItem))
                     continue;
 
-                if (!int.TryParse(item.SubItems[1].Text.TrimStart('x', 'X'), out var amount))
+                if (ShoppingManager.ShoppingList.ContainsKey(packageItem))
                     continue;
 
-                if (_configurationContext == null && item.Tag is RefShopGood package)
-                    ShoppingManager.ShoppingList.Add(package, amount);
+                if (!int.TryParse(item.SubItems[1].Text.Substring(1), out var amount))
+                    continue;
 
-                values.Add(packageCodeName + "|" + amount);
+                ShoppingManager.ShoppingList.Add(packageItem, amount);
+
+                values.Add(packageItem.RefPackageItemCodeName + "|" + amount);
             }
         }
-        SaveConfigurationProfile();
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -443,60 +292,40 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void LoadShoppingList()
     {
-        if (_configurationContext == null)
-            ShoppingManager.ShoppingList.Clear();
-
         listShoppingList.BeginUpdate();
-        try
+        listShoppingList.Items.Clear();
+
+        foreach (ListViewGroup group in listShoppingList.Groups)
         {
-            listShoppingList.Items.Clear();
-            foreach (ListViewGroup group in listShoppingList.Groups)
+            var values = GetShoppingGroup(group.Name);
+            if (values == null)
+                continue;
+
+            foreach (var value in values)
             {
-                var values = GetShoppingGroup(group.Name);
-                if (values == null)
+                var packageCodeName = value.Split('|')[0];
+                var amount = value.Split('|')[1];
+                var good = Game.ReferenceManager.GetRefShopGood(packageCodeName);
+
+                if (good == null)
                     continue;
 
-                foreach (var value in values)
-                {
-                    var parts = value.Split('|', 2);
-                    if (parts.Length != 2 || !int.TryParse(parts[1], out var amount))
-                        continue;
+                var refPackageItem = Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
+                var item = Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
 
-                    var packageCodeName = parts[0];
-                    var good = Game.ReferenceManager?.GetRefShopGood(packageCodeName);
-                    var refPackageItem =
-                        good == null ? null : Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
-                    var referenceItem =
-                        refPackageItem == null
-                            ? null
-                            : Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
-                    var displayName = referenceItem?.GetRealName() ?? packageCodeName;
-                    var itemCodeName = referenceItem?.CodeName ?? packageCodeName;
-                    var listItem = new ListViewItem(displayName)
-                    {
-                        Name = itemCodeName,
-                        Tag = good ?? (object)packageCodeName,
-                        Group = group,
-                    };
-                    listItem.SubItems.Add("x" + amount);
-                    listShoppingList.Items.Add(listItem);
+                var listItem = new ListViewItem(item.GetRealName()) { Name = item.CodeName, Tag = good };
+                listItem.SubItems.Add("x" + amount);
+                listItem.Group = group;
+                listShoppingList.Items.Add(listItem);
 
-                    if (good != null && referenceItem != null)
-                        listItem.LoadItemImageAsync(good);
+                listItem.LoadItemImageAsync(good);
 
-                    if (
-                        _configurationContext == null
-                        && good != null
-                        && !ShoppingManager.ShoppingList.ContainsKey(good)
-                    )
-                        ShoppingManager.ShoppingList.Add(good, amount);
-                }
+                if (!ShoppingManager.ShoppingList.ContainsKey(good))
+                    ShoppingManager.ShoppingList.Add(good, int.Parse(amount));
             }
         }
-        finally
-        {
-            listShoppingList.EndUpdate();
-        }
+
+        listShoppingList.EndUpdate();
     }
 
     /// <summary>
@@ -747,7 +576,7 @@ public partial class Main : DoubleBufferedControl
         {
             string getSubItemString(RefObjItem item)
             {
-                var filter = PickupFilter.Find(p => p.CodeName == item.CodeName);
+                var filter = PickupManager.PickupFilter.Find(p => p.CodeName == item.CodeName);
                 if (string.IsNullOrWhiteSpace(filter.CodeName))
                     return "•";
 
@@ -771,8 +600,8 @@ public partial class Main : DoubleBufferedControl
                         $"{item.ReqLevel1} (Dg.{item.Degree})",
                         ((ObjectGender)item.ReqGender).ToString(),
                         getSubItemString(item),
-                        SellFilter.Contains(item.CodeName) ? "√" : "•",
-                        StoreFilter.Contains(item.CodeName) ? "√" : "•",
+                        ShoppingManager.SellFilter.Contains(item.CodeName) ? "√" : "•",
+                        ShoppingManager.StoreFilter.Contains(item.CodeName) ? "√" : "•",
                     },
                 };
 
@@ -840,51 +669,31 @@ public partial class Main : DoubleBufferedControl
             _loadingSettings = true;
             try
             {
-                checkEnable.Checked = ConfigurationProfile.Shopping.Enabled;
-                checkRepairGear.Checked = ConfigurationProfile.Shopping.RepairGear;
-                checkSellItemsFromPet.Checked = ConfigurationProfile.Shopping.SellPetItems;
-                checkPickupGold.Checked = ConfigurationProfile.Pickup.PickupGold;
-                checkPickupRare.Checked = ConfigurationProfile.Pickup.PickupRareItems;
-                checkPickupBlue.Checked = ConfigurationProfile.Pickup.PickupBlueItems;
-                checkEnableAbilityPet.Checked = ConfigurationProfile.Pickup.UseAbilityPet;
-                checkStoreItemsFromPet.Checked = ConfigurationProfile.Shopping.StorePetItems;
-                checkDontPickupInBerzerk.Checked = !ConfigurationProfile.Pickup.PickupInBerzerk;
-                cbJustpickmyitems.Checked = ConfigurationProfile.Pickup.JustPickMyItems;
-                cbDontPickupWhileBotting.Checked = !ConfigurationProfile.Pickup.PickupWhileBotting;
+                checkEnable.Checked = PlayerConfig.Profile.Shopping.Enabled;
+                checkRepairGear.Checked = PlayerConfig.Profile.Shopping.RepairGear;
+                checkSellItemsFromPet.Checked = PlayerConfig.Profile.Shopping.SellPetItems;
+                checkPickupGold.Checked = PlayerConfig.Profile.Pickup.PickupGold;
+                checkPickupRare.Checked = PlayerConfig.Profile.Pickup.PickupRareItems;
+                checkPickupBlue.Checked = PlayerConfig.Profile.Pickup.PickupBlueItems;
+                checkEnableAbilityPet.Checked = PlayerConfig.Profile.Pickup.UseAbilityPet;
+                checkStoreItemsFromPet.Checked = PlayerConfig.Profile.Shopping.StorePetItems;
+                checkDontPickupInBerzerk.Checked = !PlayerConfig.Profile.Pickup.PickupInBerzerk;
+                cbJustpickmyitems.Checked = PlayerConfig.Profile.Pickup.JustPickMyItems;
+                cbDontPickupWhileBotting.Checked = !PlayerConfig.Profile.Pickup.PickupWhileBotting;
 
-                checkQuestItems.Checked = ConfigurationProfile.Pickup.PickupQuestItems;
-                checkAllEquips.Checked = ConfigurationProfile.Pickup.PickupAnyEquips;
-                checkEverything.Checked = ConfigurationProfile.Pickup.PickupEverything;
+                checkQuestItems.Checked = PlayerConfig.Profile.Pickup.PickupQuestItems;
+                checkAllEquips.Checked = PlayerConfig.Profile.Pickup.PickupAnyEquips;
+                checkEverything.Checked = PlayerConfig.Profile.Pickup.PickupEverything;
 
-                if (_configurationContext == null)
-                {
-                    ShoppingManager.Enabled = checkEnable.Checked;
-                    ShoppingManager.RepairGear = checkRepairGear.Checked;
-                    ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-                    ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
-                }
+                ShoppingManager.Enabled = checkEnable.Checked;
+                ShoppingManager.RepairGear = checkRepairGear.Checked;
+                ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+                ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
 
                 LoadShoppingList();
 
-                if (_configurationContext == null)
-                {
-                    ShoppingManager.LoadFilters();
-                    PickupManager.LoadFilter();
-                }
-                else
-                {
-                    _scopedSellFilter = new List<string>(ConfigurationProfile.Shopping.SellList ?? new List<string>());
-                    _scopedStoreFilter = new List<string>(
-                        ConfigurationProfile.Shopping.StoreList ?? new List<string>()
-                    );
-                    _scopedPickupFilter = new List<(string CodeName, bool PickOnlyChar)>();
-                    foreach (var value in ConfigurationProfile.Shopping.PickupList ?? new List<string>())
-                    {
-                        var split = value.Split('|');
-                        if (split.Length == 2 && bool.TryParse(split[1], out var pickOnlyCharacter))
-                            _scopedPickupFilter.Add((split[0], pickOnlyCharacter));
-                    }
-                }
+                ShoppingManager.LoadFilters();
+                PickupManager.LoadFilter();
             }
             finally
             {
@@ -922,10 +731,10 @@ public partial class Main : DoubleBufferedControl
         var item = listFilter.SelectedItems[0];
         var codeName = (string)item.Tag;
 
-        btnAddToSell.Checked = SellFilter.Contains(codeName);
-        btnAddToStore.Checked = StoreFilter.Contains(codeName);
-        btnPickup.Checked = PickupFilter.Any(p => p.CodeName == codeName && !p.PickOnlyChar);
-        btnPickOnlyCharacter.Checked = PickupFilter.Any(p => p.CodeName == codeName && p.PickOnlyChar);
+        btnAddToSell.Checked = ShoppingManager.SellFilter.Contains(codeName);
+        btnAddToStore.Checked = ShoppingManager.StoreFilter.Contains(codeName);
+        btnPickup.Checked = PickupManager.PickupFilter.Any(p => p.CodeName == codeName && !p.PickOnlyChar);
+        btnPickOnlyCharacter.Checked = PickupManager.PickupFilter.Any(p => p.CodeName == codeName && p.PickOnlyChar);
     }
 
     #region Shopping manager
@@ -1023,20 +832,19 @@ public partial class Main : DoubleBufferedControl
         if (_loadingSettings)
             return;
 
-        ConfigurationProfile.Shopping.RepairGear = checkRepairGear.Checked;
-        ConfigurationProfile.Shopping.Enabled = checkEnable.Checked;
-        ConfigurationProfile.Shopping.StorePetItems = checkStoreItemsFromPet.Checked;
-        ConfigurationProfile.Shopping.SellPetItems = checkSellItemsFromPet.Checked;
+        ShoppingManager.RepairGear = checkRepairGear.Checked;
+        PlayerConfig.Profile.Shopping.RepairGear = checkRepairGear.Checked;
 
-        if (_configurationContext == null)
-        {
-            ShoppingManager.RepairGear = checkRepairGear.Checked;
-            ShoppingManager.Enabled = checkEnable.Checked;
-            ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
-            ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-        }
+        ShoppingManager.Enabled = checkEnable.Checked;
+        PlayerConfig.Profile.Shopping.Enabled = checkEnable.Checked;
 
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Shopping.StorePetItems = checkSellItemsFromPet.Checked;
+        ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+
+        PlayerConfig.Profile.Shopping.SellPetItems = checkSellItemsFromPet.Checked;
+        ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -1056,11 +864,11 @@ public partial class Main : DoubleBufferedControl
     private List<string> GetShoppingGroup(string groupName) =>
         groupName switch
         {
-            "groupPotion" => ConfigurationProfile.Shopping.PotionGroup,
-            "groupStable" => ConfigurationProfile.Shopping.StableGroup,
-            "groupProtector" => ConfigurationProfile.Shopping.ProtectorGroup,
-            "groupWeapon" => ConfigurationProfile.Shopping.WeaponGroup,
-            "groupAccessory" => ConfigurationProfile.Shopping.AccessoryGroup,
+            "groupPotion" => PlayerConfig.Profile.Shopping.PotionGroup,
+            "groupStable" => PlayerConfig.Profile.Shopping.StableGroup,
+            "groupProtector" => PlayerConfig.Profile.Shopping.ProtectorGroup,
+            "groupWeapon" => PlayerConfig.Profile.Shopping.WeaponGroup,
+            "groupAccessory" => PlayerConfig.Profile.Shopping.AccessoryGroup,
             _ => null,
         };
 
@@ -1089,11 +897,11 @@ public partial class Main : DoubleBufferedControl
         {
             item.SubItems[4].Text = "√";
 
-            SellFilter.Remove((string)item.Tag);
-            SellFilter.Add((string)item.Tag);
+            ShoppingManager.SellFilter.Remove((string)item.Tag);
+            ShoppingManager.SellFilter.Add((string)item.Tag);
         }
 
-        SaveFilters();
+        ShoppingManager.SaveFilters();
     }
 
     /// <summary>
@@ -1107,7 +915,8 @@ public partial class Main : DoubleBufferedControl
         {
             item.SubItems[3].Text = "√";
 
-            AddPickupFilter((string)item.Tag);
+            PickupManager.RemoveFilter((string)item.Tag);
+            PickupManager.AddFilter((string)item.Tag);
         }
     }
 
@@ -1121,7 +930,8 @@ public partial class Main : DoubleBufferedControl
         foreach (ListViewItem item in listFilter.SelectedItems)
         {
             item.SubItems[3].Text = "√ (C)";
-            AddPickupFilter((string)item.Tag, true);
+            PickupManager.RemoveFilter((string)item.Tag);
+            PickupManager.AddFilter((string)item.Tag, true);
         }
     }
 
@@ -1136,11 +946,11 @@ public partial class Main : DoubleBufferedControl
         {
             item.SubItems[5].Text = "√";
 
-            StoreFilter.Remove((string)item.Tag);
-            StoreFilter.Add((string)item.Tag);
+            ShoppingManager.StoreFilter.Remove((string)item.Tag);
+            ShoppingManager.StoreFilter.Add((string)item.Tag);
         }
 
-        SaveFilters();
+        ShoppingManager.SaveFilters();
     }
 
     /// <summary>
@@ -1153,10 +963,10 @@ public partial class Main : DoubleBufferedControl
         foreach (ListViewItem item in listFilter.SelectedItems)
         {
             item.SubItems[4].Text = "•";
-            SellFilter.Remove((string)item.Tag);
+            ShoppingManager.SellFilter.Remove((string)item.Tag);
         }
 
-        SaveFilters();
+        ShoppingManager.SaveFilters();
     }
 
     /// <summary>
@@ -1169,10 +979,10 @@ public partial class Main : DoubleBufferedControl
         foreach (ListViewItem item in listFilter.SelectedItems)
         {
             item.SubItems[5].Text = "•";
-            StoreFilter.Remove((string)item.Tag);
+            ShoppingManager.StoreFilter.Remove((string)item.Tag);
         }
 
-        SaveFilters();
+        ShoppingManager.SaveFilters();
     }
 
     /// <summary>
@@ -1185,10 +995,10 @@ public partial class Main : DoubleBufferedControl
         foreach (ListViewItem item in listFilter.SelectedItems)
         {
             item.SubItems[3].Text = "•";
-            RemovePickupFilter((string)item.Tag);
+            PickupManager.RemoveFilter((string)item.Tag);
         }
 
-        SaveFilters();
+        ShoppingManager.SaveFilters();
     }
 
     /// <summary>
@@ -1227,19 +1037,19 @@ public partial class Main : DoubleBufferedControl
         if (_loadingSettings)
             return;
 
-        ConfigurationProfile.Pickup.PickupEverything = checkEverything.Checked;
-        ConfigurationProfile.Pickup.PickupAnyEquips = checkAllEquips.Checked;
-        ConfigurationProfile.Pickup.PickupQuestItems = checkQuestItems.Checked;
-        ConfigurationProfile.Pickup.PickupWhileAttacking = !cbDontPickupWhileBotting.Checked;
-        ConfigurationProfile.Pickup.PickupWhileBotting = !cbDontPickupWhileBotting.Checked;
-        ConfigurationProfile.Pickup.JustPickMyItems = cbJustpickmyitems.Checked;
-        ConfigurationProfile.Pickup.PickupInBerzerk = !checkDontPickupInBerzerk.Checked;
-        ConfigurationProfile.Pickup.UseAbilityPet = checkEnableAbilityPet.Checked;
-        ConfigurationProfile.Pickup.PickupBlueItems = checkPickupBlue.Checked;
-        ConfigurationProfile.Pickup.PickupRareItems = checkPickupRare.Checked;
-        ConfigurationProfile.Pickup.PickupGold = checkPickupGold.Checked;
+        PlayerConfig.Profile.Pickup.PickupEverything = checkEverything.Checked;
+        PlayerConfig.Profile.Pickup.PickupAnyEquips = checkAllEquips.Checked;
+        PlayerConfig.Profile.Pickup.PickupQuestItems = checkQuestItems.Checked;
+        PlayerConfig.Profile.Pickup.PickupWhileAttacking = !cbDontPickupWhileBotting.Checked;
+        PlayerConfig.Profile.Pickup.PickupWhileBotting = !cbDontPickupWhileBotting.Checked;
+        PlayerConfig.Profile.Pickup.JustPickMyItems = cbJustpickmyitems.Checked;
+        PlayerConfig.Profile.Pickup.PickupInBerzerk = !checkDontPickupInBerzerk.Checked;
+        PlayerConfig.Profile.Pickup.UseAbilityPet = checkEnableAbilityPet.Checked;
+        PlayerConfig.Profile.Pickup.PickupBlueItems = checkPickupBlue.Checked;
+        PlayerConfig.Profile.Pickup.PickupRareItems = checkPickupRare.Checked;
+        PlayerConfig.Profile.Pickup.PickupGold = checkPickupGold.Checked;
 
-        SaveConfigurationProfile();
+        PlayerConfig.Save();
     }
     #endregion Pickup
 }

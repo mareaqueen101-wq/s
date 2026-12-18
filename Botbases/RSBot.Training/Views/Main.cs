@@ -5,11 +5,8 @@ using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
-using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using RSBot.Training.Bot;
 using RSBot.Training.Views.Dialogs;
@@ -19,28 +16,15 @@ using CheckBox = SDUI.Controls.CheckBox;
 namespace RSBot.Training.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDataConsumer
+public partial class Main : DoubleBufferedControl
 {
     private const int ScriptRecorderOwnerId = 2000;
-    private readonly CharacterConfigurationContext _configurationContext;
-
-    private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
-        _configurationContext?.Profile ?? PlayerConfig.Profile;
-
-    private bool HasUsableLiveData => _configurationContext?.HasFreshLiveData == true;
-
-    private void SaveConfigurationProfile()
-    {
-        if (_configurationContext == null)
-            PlayerConfig.Save();
-    }
 
     #region Fields
 
     private bool _settingsLoaded;
     private bool _updatingMasterDropdown;
     private Action<PartyMember> _onPartyMemberChanged;
-    private Action<int, string> _onSaveScript;
     private SDUI.Controls.Button _btnRefetchNavLink;
     private SDUI.Controls.GroupBox _groupBoxAssistant;
     private CheckBox _chkAssistantMode;
@@ -59,15 +43,10 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
     public Main()
-        : this(null) { }
-
-    public Main(CharacterConfigurationContext configurationContext)
     {
-        _configurationContext = configurationContext;
         InitializeComponent();
         InitializeCustomComponents();
-        if (_configurationContext == null)
-            SubscribeEvents();
+        SubscribeEvents();
 
         lvAvoidance.Items[0].Tag = MonsterRarity.General;
         lvAvoidance.Items[1].Tag = MonsterRarity.Champion;
@@ -89,8 +68,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         _onPartyMemberChanged = _ => OnPartyChanged();
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
         EventManager.SubscribeEvent("OnSetTrainingArea", OnSetTrainingArea);
-        _onSaveScript = OnSaveScript;
-        EventManager.SubscribeEvent("OnSaveScript", _onSaveScript);
+        EventManager.SubscribeEvent("OnSaveScript", new Action<int, string>(OnSaveScript));
         EventManager.SubscribeEvent("OnPartyData", OnPartyChanged);
         EventManager.SubscribeEvent("OnPartyDismiss", OnPartyChanged);
         EventManager.SubscribeEvent("OnPartyLeaderChange", OnPartyChanged);
@@ -110,13 +88,13 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkBoxDontFollowMobs":
-                    checkbox.Checked = ConfigurationProfile.Training.AttackWeakerFirst;
+                    checkbox.Checked = PlayerConfig.Profile.Training.AttackWeakerFirst;
                     break;
                 case "checkAttackWeakerFirst":
-                    checkbox.Checked = ConfigurationProfile.Training.DontFollowMobs;
+                    checkbox.Checked = PlayerConfig.Profile.Training.DontFollowMobs;
                     break;
                 case "checkBoxDimensionPillar":
-                    checkbox.Checked = ConfigurationProfile.Training.IgnoreDimensionPillar;
+                    checkbox.Checked = PlayerConfig.Profile.Training.IgnoreDimensionPillar;
                     break;
             }
         }
@@ -126,16 +104,16 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkBerzerkWhenFull":
-                    checkbox.Checked = ConfigurationProfile.Training.BerserkWhenFull;
+                    checkbox.Checked = PlayerConfig.Profile.Training.BerserkWhenFull;
                     break;
                 case "checkBerserkOnMonsterRarity":
-                    checkbox.Checked = ConfigurationProfile.Training.BerserkOnMonsterRarity;
+                    checkbox.Checked = PlayerConfig.Profile.Training.BerserkOnMonsterRarity;
                     break;
                 case "checkBerzerkMonsterAmount":
-                    checkbox.Checked = ConfigurationProfile.Training.BerserkOnMonsterAmount;
+                    checkbox.Checked = PlayerConfig.Profile.Training.BerserkOnMonsterAmount;
                     break;
                 case "checkBerzerkAvoidance":
-                    checkbox.Checked = ConfigurationProfile.Training.BerserkAvoidance;
+                    checkbox.Checked = PlayerConfig.Profile.Training.BerserkAvoidance;
                     break;
             }
         }
@@ -145,7 +123,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (num.Name)
             {
                 case "numBerzerkMonsterAmount":
-                    num.Value = (decimal)ConfigurationProfile.Training.MinBerserkMonsterAmount;
+                    num.Value = (decimal)PlayerConfig.Profile.Training.MinBerserkMonsterAmount;
                     break;
             }
         }
@@ -155,24 +133,24 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkCastBuffs":
-                    checkbox.Checked = ConfigurationProfile.Training.CastBuffs;
+                    checkbox.Checked = PlayerConfig.Profile.Training.CastBuffs;
                     break;
                 case "checkUseMount":
-                    checkbox.Checked = ConfigurationProfile.Training.UseMount;
+                    checkbox.Checked = PlayerConfig.Profile.Training.UseMount;
                     break;
                 case "checkUseSpeedDrug":
-                    checkbox.Checked = ConfigurationProfile.Training.UseSpeedDrug;
+                    checkbox.Checked = PlayerConfig.Profile.Training.UseSpeedDrug;
                     break;
                 case "checkBoxUseReverse":
-                    checkbox.Checked = ConfigurationProfile.Training.UseReverseScroll;
+                    checkbox.Checked = PlayerConfig.Profile.Training.UseReverseScroll;
                     break;
             }
         }
 
-        radioCenter.Checked = ConfigurationProfile.Training.ReturnToCenter;
-        radioWalkAround.Checked = ConfigurationProfile.Training.WalkAround;
+        radioCenter.Checked = PlayerConfig.Profile.Training.ReturnToCenter;
+        radioWalkAround.Checked = PlayerConfig.Profile.Training.WalkAround;
 
-        var training = ConfigurationProfile.Training;
+        var training = PlayerConfig.Profile.Training;
         if (_chkAssistantMode != null)
         {
             _chkAssistantMode.Checked = training.AssistantModeEnabled;
@@ -181,16 +159,9 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             _numCombatRadius.Value = Math.Clamp(training.CombatRadius, 1, 50);
             _numCombatRadius.Enabled = training.AssistantCombatEnabled;
             groupBoxArea.Enabled = !training.AssistantModeEnabled;
-            RefreshMasterMembers(ConfigurationProfile.Party?.MasterCharacterName ?? string.Empty);
-            if (_configurationContext == null)
-            {
-                var assistant = Training.Container.Bot?.Assistant;
-                UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
-            }
-            else
-            {
-                UpdateAssistantStateLabel(AssistantState.Following);
-            }
+            RefreshMasterMembers(PlayerConfig.Profile.Party?.MasterCharacterName ?? string.Empty);
+            var assistant = Training.Container.Bot?.Assistant;
+            UpdateAssistantStateLabel(assistant?.State ?? AssistantState.Following);
         }
 
         LoadAvoidance();
@@ -206,13 +177,13 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkBoxDontFollowMobs":
-                    ConfigurationProfile.Training.AttackWeakerFirst = checkbox.Checked;
+                    PlayerConfig.Profile.Training.AttackWeakerFirst = checkbox.Checked;
                     break;
                 case "checkAttackWeakerFirst":
-                    ConfigurationProfile.Training.DontFollowMobs = checkbox.Checked;
+                    PlayerConfig.Profile.Training.DontFollowMobs = checkbox.Checked;
                     break;
                 case "checkBoxDimensionPillar":
-                    ConfigurationProfile.Training.IgnoreDimensionPillar = checkbox.Checked;
+                    PlayerConfig.Profile.Training.IgnoreDimensionPillar = checkbox.Checked;
                     break;
             }
         }
@@ -222,16 +193,16 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkBerzerkWhenFull":
-                    ConfigurationProfile.Training.BerserkWhenFull = checkbox.Checked;
+                    PlayerConfig.Profile.Training.BerserkWhenFull = checkbox.Checked;
                     break;
                 case "checkBerserkOnMonsterRarity":
-                    ConfigurationProfile.Training.BerserkOnMonsterRarity = checkbox.Checked;
+                    PlayerConfig.Profile.Training.BerserkOnMonsterRarity = checkbox.Checked;
                     break;
                 case "checkBerzerkMonsterAmount":
-                    ConfigurationProfile.Training.BerserkOnMonsterAmount = checkbox.Checked;
+                    PlayerConfig.Profile.Training.BerserkOnMonsterAmount = checkbox.Checked;
                     break;
                 case "checkBerzerkAvoidance":
-                    ConfigurationProfile.Training.BerserkAvoidance = checkbox.Checked;
+                    PlayerConfig.Profile.Training.BerserkAvoidance = checkbox.Checked;
                     break;
             }
         }
@@ -241,7 +212,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (num.Name)
             {
                 case "numBerzerkMonsterAmount":
-                    ConfigurationProfile.Training.MinBerserkMonsterAmount = (byte)num.Value;
+                    PlayerConfig.Profile.Training.MinBerserkMonsterAmount = (byte)num.Value;
                     break;
             }
         }
@@ -251,39 +222,39 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             switch (checkbox.Name)
             {
                 case "checkCastBuffs":
-                    ConfigurationProfile.Training.CastBuffs = checkbox.Checked;
+                    PlayerConfig.Profile.Training.CastBuffs = checkbox.Checked;
                     break;
                 case "checkUseMount":
-                    ConfigurationProfile.Training.UseMount = checkbox.Checked;
+                    PlayerConfig.Profile.Training.UseMount = checkbox.Checked;
                     break;
                 case "checkUseSpeedDrug":
-                    ConfigurationProfile.Training.UseSpeedDrug = checkbox.Checked;
+                    PlayerConfig.Profile.Training.UseSpeedDrug = checkbox.Checked;
                     break;
                 case "checkBoxUseReverse":
-                    ConfigurationProfile.Training.UseReverseScroll = checkbox.Checked;
+                    PlayerConfig.Profile.Training.UseReverseScroll = checkbox.Checked;
                     break;
             }
         }
 
-        ConfigurationProfile.Training.ReturnToCenter = radioCenter.Checked;
-        ConfigurationProfile.Training.WalkAround = radioWalkAround.Checked;
+        PlayerConfig.Profile.Training.ReturnToCenter = radioCenter.Checked;
+        PlayerConfig.Profile.Training.WalkAround = radioWalkAround.Checked;
 
         if (_chkAssistantMode != null)
         {
-            ConfigurationProfile.Training.AssistantModeEnabled = _chkAssistantMode.Checked;
-            ConfigurationProfile.Training.AssistantCombatEnabled = _chkAssistantCombat.Checked;
-            ConfigurationProfile.Training.FollowDistance = (int)_numFollowDistance.Value;
-            ConfigurationProfile.Training.CombatRadius = (int)_numCombatRadius.Value;
+            PlayerConfig.Profile.Training.AssistantModeEnabled = _chkAssistantMode.Checked;
+            PlayerConfig.Profile.Training.AssistantCombatEnabled = _chkAssistantCombat.Checked;
+            PlayerConfig.Profile.Training.FollowDistance = (int)_numFollowDistance.Value;
+            PlayerConfig.Profile.Training.CombatRadius = (int)_numCombatRadius.Value;
             _numCombatRadius.Enabled = _chkAssistantCombat.Checked;
             groupBoxArea.Enabled = !_chkAssistantMode.Checked;
-            if (ConfigurationProfile.Party != null)
+            if (PlayerConfig.Profile.Party != null)
             {
                 var selectedMaster = (_comboMasterName.SelectedItem as MasterPartyOption)?.Name ?? string.Empty;
-                ConfigurationProfile.Party.MasterCharacterName = selectedMaster;
+                PlayerConfig.Profile.Party.MasterCharacterName = selectedMaster;
             }
         }
 
-        SaveConfigurationProfile();
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -315,9 +286,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="path"></param>
     private void OnSaveScript(int ownerId, string path)
     {
-        if (_configurationContext != null)
-            return;
-
         if (IsDisposed || Disposing)
             return;
 
@@ -325,8 +293,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
 
         txtWalkscript.Text = path;
-        ConfigurationProfile.Training.WalkbackFile = path;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Training.WalkbackFile = path;
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -335,9 +303,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     private void OnSetTrainingArea()
     {
-        if (_configurationContext != null)
-            return;
-
         if (IsDisposed || Disposing)
             return;
 
@@ -367,11 +332,11 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             else if (item.Group == lvAvoidance.Groups["grpBerserk"])
                 berserk.Add((MonsterRarity)item.Tag);
 
-        ConfigurationProfile.Avoidance.AvoidMonsters = avoid;
-        ConfigurationProfile.Avoidance.PreferMonsters = prefer;
-        ConfigurationProfile.Avoidance.BerserkMonsters = berserk;
+        PlayerConfig.Profile.Avoidance.AvoidMonsters = avoid;
+        PlayerConfig.Profile.Avoidance.PreferMonsters = prefer;
+        PlayerConfig.Profile.Avoidance.BerserkMonsters = berserk;
 
-        SaveConfigurationProfile();
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -379,15 +344,15 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// </summary>
     private void LoadAvoidance()
     {
-        var prefer = (ConfigurationProfile.Avoidance.PreferMonsters ?? new List<MonsterRarity>()).ToLookup(
+        var prefer = (PlayerConfig.Profile.Avoidance.PreferMonsters ?? new List<MonsterRarity>()).ToLookup(
             p => "Prefer",
             p => p
         );
-        var avoid = (ConfigurationProfile.Avoidance.AvoidMonsters ?? new List<MonsterRarity>()).ToLookup(
+        var avoid = (PlayerConfig.Profile.Avoidance.AvoidMonsters ?? new List<MonsterRarity>()).ToLookup(
             p => "Avoid",
             p => p
         );
-        var berserk = (ConfigurationProfile.Avoidance.BerserkMonsters ?? new List<MonsterRarity>()).ToLookup(
+        var berserk = (PlayerConfig.Profile.Avoidance.BerserkMonsters ?? new List<MonsterRarity>()).ToLookup(
             p => "Berserk",
             p => p
         );
@@ -412,31 +377,13 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnGetCurrent_Click(object sender, EventArgs e)
     {
-        if (HasUsableLiveData)
-        {
-            var data = _configurationContext.LiveData;
-            var position = new Position(data.PosX, data.PosY, new Region(data.RegionId));
-            var scopedArea = GetScopedTrainingArea();
-            scopedArea.Region = data.RegionId;
-            scopedArea.X = position.XOffset;
-            scopedArea.Y = position.YOffset;
-            scopedArea.Z = data.PosZ;
-            scopedArea.IsActive = true;
-            SaveConfigurationProfile();
-            LoadScopedTrainingArea();
-            return;
-        }
-
-        if (_configurationContext != null || Game.Player == null)
-            return;
-
         var pos = Game.Player.Position;
 
-        var currentArea = ConfigurationProfile.Training.Areas.Find(a => a.IsActive);
+        var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
         if (currentArea == null)
         {
             currentArea = new Core.PlayerConfigProfile.TrainingAreaConfig { IsActive = true };
-            ConfigurationProfile.Training.Areas.Add(currentArea);
+            PlayerConfig.Profile.Training.Areas.Add(currentArea);
         }
 
         currentArea.Region = pos.Region.Id;
@@ -444,7 +391,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         currentArea.Y = pos.YOffset;
         currentArea.Z = pos.ZOffset;
 
-        SaveConfigurationProfile();
+        PlayerConfig.Save();
 
         EventManager.FireEvent("OnSetTrainingArea");
     }
@@ -481,16 +428,16 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         if (!int.TryParse(txtRadius.Text, out var result))
             return;
 
-        var currentArea = ConfigurationProfile.Training.Areas.Find(a => a.IsActive);
+        var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
 
         if (currentArea == null)
         {
             currentArea = new Core.PlayerConfigProfile.TrainingAreaConfig { Name = "Default", IsActive = true };
-            ConfigurationProfile.Training.Areas.Add(currentArea);
+            PlayerConfig.Profile.Training.Areas.Add(currentArea);
         }
 
-        ConfigurationProfile.Training.Areas.Find(a => a.IsActive).Radius = result;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive).Radius = result;
+        PlayerConfig.Save();
     }
 
     /// <summary>
@@ -521,24 +468,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
         }
 
-        if (_configurationContext != null)
-        {
-            var areas = ConfigurationProfile.Training.Areas;
-            if (areas.Count == 0)
-                areas.Add(new Core.PlayerConfigProfile.TrainingAreaConfig { Name = "Default" });
-
-            var index = Math.Clamp(ConfigurationProfile.Training.Index, 0, areas.Count - 1);
-            foreach (var area in areas)
-                area.IsActive = false;
-            areas[index].X = x;
-            areas[index].Y = y;
-            areas[index].Region = region;
-            areas[index].IsActive = true;
-            ConfigurationProfile.Training.Index = index;
-            SaveConfigurationProfile();
-            return;
-        }
-
         TrainingManager.ApplyTrainingArea(x, y, region);
     }
 
@@ -559,8 +488,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             return;
 
         txtWalkscript.Text = diag.FileName;
-        ConfigurationProfile.Training.WalkbackFile = txtWalkscript.Text;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Training.WalkbackFile = txtWalkscript.Text;
+        PlayerConfig.Save();
         btnRemove.Visible = true;
     }
 
@@ -639,14 +568,14 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         txtRadius.Text = area.Radius.ToString();
         txtRegion.Text = area.Position.Region.Id.ToString();
         //Walkback
-        txtWalkscript.Text = ConfigurationProfile.Training.WalkbackFile;
+        txtWalkscript.Text = PlayerConfig.Profile.Training.WalkbackFile;
         btnRemove.Visible = !string.IsNullOrEmpty(txtWalkscript.Text);
     }
 
     private void buttonSelectTrainingArea_Click(object sender, EventArgs e)
     {
-        using var trainingArea = new TrainingAreasDialog(_configurationContext);
-        if (trainingArea.ShowDialog(this) == DialogResult.OK && _configurationContext == null)
+        var trainingArea = new TrainingAreasDialog();
+        if (trainingArea.ShowDialog(this) == DialogResult.OK)
             EventManager.FireEvent("OnSetTrainingArea");
     }
 
@@ -662,44 +591,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
     private void linkRecord_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
     {
-        if (_configurationContext != null)
-            return;
-
         EventManager.FireEvent("OnShowScriptRecorder", ScriptRecorderOwnerId, true);
-    }
-
-    public void UpdateCharacterConfigurationLiveData(IpcLiveGameDataPayload liveData)
-    {
-        if (_configurationContext == null)
-            return;
-
-        _configurationContext.UpdateLiveData(liveData);
-        btnGetCurrent.Enabled = liveData?.HasLiveSession == true && !liveData.IsStale();
-        RefreshMasterMembers(ConfigurationProfile.Party?.MasterCharacterName ?? string.Empty);
-    }
-
-    private Core.PlayerConfigProfile.TrainingAreaConfig GetScopedTrainingArea()
-    {
-        var training = ConfigurationProfile.Training;
-        training.Areas ??= new List<Core.PlayerConfigProfile.TrainingAreaConfig>();
-        if (training.Areas.Count == 0)
-            training.Areas.Add(new Core.PlayerConfigProfile.TrainingAreaConfig { Name = "Default" });
-
-        training.Index = Math.Clamp(training.Index, 0, training.Areas.Count - 1);
-        return training.Areas[training.Index];
-    }
-
-    private void LoadScopedTrainingArea()
-    {
-        var areas = ConfigurationProfile.Training.Areas;
-        if (areas == null || areas.Count == 0)
-            return;
-
-        var area = GetScopedTrainingArea();
-        txtXCoord.Text = area.X.ToString("0.0");
-        txtYCoord.Text = area.Y.ToString("0.0");
-        txtRadius.Text = area.Radius.ToString();
-        txtRegion.Text = area.Region.ToString();
     }
 
     private void Main_Load(object sender, EventArgs e)
@@ -707,20 +599,14 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         _settingsLoaded = false;
         LoadSettings();
         _settingsLoaded = true;
-        if (_configurationContext != null)
-        {
-            linkRecord.Enabled = false;
-            btnGetCurrent.Enabled = HasUsableLiveData;
-            LoadScopedTrainingArea();
-        }
         LayoutTrainingPanels();
     }
 
     private void btnRemove_Click(object sender, EventArgs e)
     {
         txtWalkscript.Text = string.Empty;
-        ConfigurationProfile.Training.WalkbackFile = txtWalkscript.Text;
-        SaveConfigurationProfile();
+        PlayerConfig.Profile.Training.WalkbackFile = txtWalkscript.Text;
+        PlayerConfig.Save();
         btnRemove.Visible = false;
     }
 
@@ -742,11 +628,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             ShadowDepth = 4F,
         };
 
-        _btnRefetchNavLink.Enabled = _configurationContext == null;
         _btnRefetchNavLink.Click += async (s, e) =>
         {
-            if (_configurationContext != null)
-                return;
             _btnRefetchNavLink.Enabled = false;
             _btnRefetchNavLink.Text = "Updating...";
 
@@ -878,16 +761,12 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         UiThemeManager.ApplyToControlTree(_groupBoxAssistant);
         UiThemeManager.ThemeChanged += OnAssistantThemeChanged;
 
-        if (_configurationContext == null && Training.Container.Bot?.Assistant != null)
+        if (Training.Container.Bot?.Assistant != null)
             Training.Container.Bot.Assistant.StateChanged += OnAssistantStateChanged;
 
         Disposed += (_, _) =>
         {
             UiThemeManager.ThemeChanged -= OnAssistantThemeChanged;
-            EventManager.UnsubscribeEvent("OnLoadCharacter", OnLoadCharacter);
-            EventManager.UnsubscribeEvent("OnSetTrainingArea", OnSetTrainingArea);
-            if (_onSaveScript != null)
-                EventManager.UnsubscribeEvent("OnSaveScript", _onSaveScript);
             EventManager.UnsubscribeEvent("OnPartyData", OnPartyChanged);
             EventManager.UnsubscribeEvent("OnPartyDismiss", OnPartyChanged);
             EventManager.UnsubscribeEvent("OnPartyLeaderChange", OnPartyChanged);
@@ -899,7 +778,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             }
 
             EventManager.UnsubscribeEvent("OnAgentServerDisconnected", OnPartyChanged);
-            if (_configurationContext == null && Training.Container.Bot?.Assistant != null)
+            if (Training.Container.Bot?.Assistant != null)
                 Training.Container.Bot.Assistant.StateChanged -= OnAssistantStateChanged;
         };
 
@@ -1039,54 +918,38 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             selectedName =
                 _settingsLoaded && _comboMasterName.SelectedItem is MasterPartyOption current
                     ? current.Name
-                    : ConfigurationProfile?.Party?.MasterCharacterName ?? string.Empty;
+                    : PlayerConfig.Profile?.Party?.MasterCharacterName ?? string.Empty;
         }
 
         selectedName = selectedName.Trim();
 
         var options = new List<MasterPartyOption> { new(string.Empty, "(Party Leader)") };
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        if (_configurationContext != null)
+        var selfName = Game.Player?.Name;
+        var party = Game.Party;
+        var leaderName = party?.Leader?.Name;
+        var members = party?.Members;
+
+        if (members != null)
         {
-            var members = HasUsableLiveData
-                ? _configurationContext.LiveData?.LivePartyMembers ?? new List<IpcPartyMemberInfo>()
-                : new List<IpcPartyMemberInfo>();
-            foreach (var member in members.Where(m => !string.IsNullOrWhiteSpace(m.Name)))
+            var orderedMembers = members
+                .Where(m =>
+                    m != null
+                    && !string.IsNullOrWhiteSpace(m.Name)
+                    && !string.Equals(m.Name, selfName, StringComparison.Ordinal)
+                )
+                .OrderByDescending(m => string.Equals(m.Name, leaderName, StringComparison.Ordinal))
+                .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var member in orderedMembers)
             {
                 if (!seen.Add(member.Name))
                     continue;
 
-                options.Add(new MasterPartyOption(member.Name, member.Name));
-            }
-        }
-        else
-        {
-            var selfName = Game.Player?.Name;
-            var party = Game.Party;
-            var leaderName = party?.Leader?.Name;
-            var members = party?.Members;
-
-            if (members != null)
-            {
-                var orderedMembers = members
-                    .Where(m =>
-                        m != null
-                        && !string.IsNullOrWhiteSpace(m.Name)
-                        && !string.Equals(m.Name, selfName, StringComparison.Ordinal)
-                    )
-                    .OrderByDescending(m => string.Equals(m.Name, leaderName, StringComparison.Ordinal))
-                    .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase);
-
-                foreach (var member in orderedMembers)
-                {
-                    if (!seen.Add(member.Name))
-                        continue;
-
-                    var label = string.Equals(member.Name, leaderName, StringComparison.Ordinal)
-                        ? $"{member.Name} (Leader)"
-                        : member.Name;
-                    options.Add(new MasterPartyOption(member.Name, label));
-                }
+                var label = string.Equals(member.Name, leaderName, StringComparison.Ordinal)
+                    ? $"{member.Name} (Leader)"
+                    : member.Name;
+                options.Add(new MasterPartyOption(member.Name, label));
             }
         }
 

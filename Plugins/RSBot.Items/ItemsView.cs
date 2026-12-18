@@ -1,12 +1,11 @@
 ﻿using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.MultiChar;
 using RSBot.Core.Plugins;
 
 namespace RSBot.Items
 {
-    public class ItemsView : IPluginView, ICharacterConfigurationViewProvider
+    public class ItemsView : IPluginView
     {
         /// <inheritdoc />
         public string InternalName => "RSBot.Items";
@@ -25,9 +24,6 @@ namespace RSBot.Items
 
         /// <inheritdoc />
         public Control View => Views.View.Instance;
-
-        public Control CreateCharacterConfigurationView(CharacterConfigurationContext context) =>
-            new Views.Main(context);
 
         /// <inheritdoc />
         public void Translate()

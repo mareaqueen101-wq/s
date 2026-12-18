@@ -1,12 +1,11 @@
-using System.Windows.Forms;
+﻿using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.MultiChar;
 using RSBot.Core.Plugins;
 
 namespace RSBot.Party
 {
-    public class PartyView : IPluginView, ICharacterConfigurationViewProvider
+    public class PartyView : IPluginView
     {
         public string InternalName => "RSBot.Party";
         public string DisplayName => "Party";
@@ -14,9 +13,6 @@ namespace RSBot.Party
         public int Index => 3;
         public bool RequireIngame => true;
         public Control View => Views.View.Instance;
-
-        public Control CreateCharacterConfigurationView(CharacterConfigurationContext context) =>
-            new Views.Main(context);
 
         public void Translate()
         {

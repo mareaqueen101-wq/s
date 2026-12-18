@@ -5,15 +5,12 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using RSBot.Core;
-using RSBot.Core.Components;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
-using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI;
 using SDUI.Controls;
@@ -65,6 +62,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private readonly NumUpDown _numImbueId = CreateNum(0, int.MaxValue);
     private readonly NumUpDown _numTeleportId = CreateNum(0, int.MaxValue);
     private readonly NumUpDown _numResId = CreateNum(0, int.MaxValue);
+    private readonly System.Windows.Forms.TextBox _txtBuffSkills = new();
     private readonly SDUI.Controls.CheckBox _chkSkillsInOrder = new();
     private readonly SDUI.Controls.CheckBox _chkDefaultAttack = new();
     private readonly SDUI.Controls.CheckBox _chkBuffBetween = new();
@@ -80,7 +78,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private readonly SDUI.Controls.CheckBox _chkAutoMastery = new();
     private readonly SDUI.Controls.CheckBox _chkMasteryStopped = new();
     private readonly NumUpDown _numMasteryGap = CreateNum(0, 99);
-
+    private readonly System.Windows.Forms.TextBox _txtSelectedMastery = new();
     private readonly SDUI.Controls.CheckBox _chkShowAttacks = new();
     private readonly SDUI.Controls.CheckBox _chkShowBuffs = new();
     private readonly SDUI.Controls.CheckBox _chkHideLowerLevelSkills = new();
@@ -222,7 +220,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private readonly SDUI.Controls.CheckBox _chkInvAutoSort = new();
     private readonly System.Windows.Forms.TextBox _txtInvTrainItems = new();
     private readonly System.Windows.Forms.TextBox _txtInvAutoUse = new();
-
+    private readonly System.Windows.Forms.TextBox _txtAvoidMonsters = new();
+    private readonly System.Windows.Forms.TextBox _txtPreferMonsters = new();
+    private readonly System.Windows.Forms.TextBox _txtBerserkMonsters = new();
     private readonly System.Windows.Forms.TextBox _txtCmdYes = new();
     private readonly System.Windows.Forms.TextBox _txtCmdNo = new();
     private readonly System.Windows.Forms.TextBox _txtCmdRush = new();
@@ -282,7 +282,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _profile = profile.Clone();
         _config = configuration.DeepClone();
         _config.Settings ??= new();
-        _configurationContext = new CharacterConfigurationContext(_config.Settings);
         _liveDataProvider = liveDataProvider;
 
         ControlBox = false;
@@ -330,28 +329,20 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         _tabs.Bounds = new Rectangle(16, 68, bodyWidth - 32, bodyHeight - 126);
         _tabs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        _tabs.SizeChanged += (_, _) =>
-        {
-            var tabCount = Math.Max(1, _tabs.TabPages.Count);
-            _tabs.ItemSize = new Size(Math.Max(72, (_tabs.ClientSize.Width - 8) / tabCount), 28);
-        };
         _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
         _tabs.SizeMode = TabSizeMode.Fixed;
-        _tabs.ItemSize = new Size(90, 28);
+        _tabs.ItemSize = new Size(88, 28);
         _tabs.DrawItem += OnDrawTabItem;
 
-        _tabs.TabPages.Add(BuildOriginalTrainingTab());
-        if (!IsBotbase((_profile.BotbaseName ?? string.Empty).Trim(), "RSBot.Training", "Training"))
-            _tabs.TabPages.Add(BuildSelectedBotbaseTab());
-        _tabs.TabPages.Add(BuildOriginalSkillsTab());
-        _tabs.TabPages.Add(BuildOriginalProtectionTab());
-        _tabs.TabPages.Add(BuildOriginalPartyTab());
-        _tabs.TabPages.Add(BuildOriginalInventoryTab());
-        _tabs.TabPages.Add(BuildOriginalItemsTab());
-        _tabs.TabPages.Add(CreateGroupedTab("Map", BuildMapTab(), BuildNavMeshTab()));
-        _tabs.TabPages.Add(CreateGroupedTab("Statistics", BuildAlarmsTab(), BuildStatisticsTab()));
+        _tabs.TabPages.Add(BuildSelectedBotbaseTab());
+        _tabs.TabPages.Add(CreateGroupedTab("Skills", BuildSkillsTab(), BuildSkillMatrixTab()));
+        _tabs.TabPages.Add(BuildProtectionTab());
+        _tabs.TabPages.Add(CreateGroupedTab("Party", BuildTownPartyTab(), BuildTownBuffsTab()));
+        _tabs.TabPages.Add(BuildInventoryMiscTab());
+        _tabs.TabPages.Add(BuildPickupTab());
+        _tabs.TabPages.Add(BuildMapTab());
+        _tabs.TabPages.Add(BuildAlarmsStatsTab());
         _tabs.TabPages.Add(BuildChatTab());
-        _tabs.ItemSize = new Size(Math.Max(72, (_tabs.ClientSize.Width - 8) / Math.Max(1, _tabs.TabPages.Count)), 28);
         _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
@@ -407,7 +398,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         {
             Dock = DockStyle.Fill,
             DrawMode = TabDrawMode.OwnerDrawFixed,
-            ItemSize = new Size(132, 28),
+            ItemSize = new Size(112, 28),
             Padding = new Point(8, 4),
             SizeMode = TabSizeMode.Fixed,
         };
@@ -419,225 +410,19 @@ public sealed partial class CharacterConfigDialog : UIWindow
         return page;
     }
 
-    private TabPage BuildOriginalTrainingTab()
-    {
-        var botbaseView = Kernel.BotbaseManager?.BotsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.Name, "RSBot.Training", StringComparison.OrdinalIgnoreCase)
-        );
-        if (botbaseView is ICharacterConfigurationViewProvider provider)
-        {
-            try
-            {
-                var page = CreateTabPage("Training");
-                _originalTrainingView = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (_originalTrainingView != null)
-                {
-                    _originalTrainingView.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(_originalTrainingView, Kernel.Language);
-                    page.Controls.Add(_originalTrainingView);
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Training view: {ex.Message}");
-            }
-        }
-
-        return CreateGroupedTab("Training", BuildTrainingTab(), BuildTrainingAreasTab(), BuildAvoidanceTab());
-    }
-
-    private TabPage BuildOriginalInventoryTab()
-    {
-        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.InternalName, "RSBot.Inventory", StringComparison.OrdinalIgnoreCase)
-        );
-        if (pluginView is ICharacterConfigurationViewProvider provider)
-        {
-            try
-            {
-                var page = CreateTabPage("Inventory");
-                _originalInventoryView = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (_originalInventoryView != null)
-                {
-                    _originalInventoryView.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(_originalInventoryView, Kernel.Language);
-                    page.Controls.Add(_originalInventoryView);
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Inventory view: {ex.Message}");
-            }
-        }
-
-        return CreateGroupedTab("Inventory", BuildInventoryMiscTab(), BuildLiveInventoryTab());
-    }
-
-    private TabPage BuildOriginalItemsTab()
-    {
-        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.InternalName, "RSBot.Items", StringComparison.OrdinalIgnoreCase)
-        );
-        if (pluginView is ICharacterConfigurationViewProvider provider)
-        {
-            try
-            {
-                var page = CreateTabPage("Items");
-                _originalItemsView = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (_originalItemsView != null)
-                {
-                    _originalItemsView.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(_originalItemsView, Kernel.Language);
-                    page.Controls.Add(_originalItemsView);
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Items view: {ex.Message}");
-            }
-        }
-
-        return CreateGroupedTab("Items", BuildShoppingTab(), BuildPickupTab());
-    }
-
-    private TabPage BuildOriginalPartyTab()
-    {
-        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.InternalName, "RSBot.Party", StringComparison.OrdinalIgnoreCase)
-        );
-        if (pluginView is ICharacterConfigurationViewProvider provider)
-        {
-            try
-            {
-                var page = CreateTabPage("Party");
-                _originalPartyView = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (_originalPartyView != null)
-                {
-                    _originalPartyView.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(_originalPartyView, Kernel.Language);
-                    page.Controls.Add(_originalPartyView);
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Party view: {ex.Message}");
-            }
-        }
-
-        return CreateGroupedTab(
-            "Party",
-            BuildTownPartyTab(),
-            BuildPartyMatchingTab(),
-            BuildTownBuffsTab(),
-            BuildPartyLiveTab()
-        );
-    }
-
-    private TabPage BuildOriginalProtectionTab()
-    {
-        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.InternalName, "RSBot.Protection", StringComparison.OrdinalIgnoreCase)
-        );
-        if (pluginView is ICharacterConfigurationViewProvider provider)
-        {
-            try
-            {
-                var page = CreateTabPage("Protection");
-                var view = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (view != null)
-                {
-                    view.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(view, Kernel.Language);
-                    page.Controls.Add(view);
-                    _originalProtectionView = view;
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Protection view: {ex.Message}");
-            }
-        }
-
-        return BuildProtectionTab();
-    }
-
-    private TabPage BuildOriginalSkillsTab()
-    {
-        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-            string.Equals(view.InternalName, "RSBot.Skills", StringComparison.OrdinalIgnoreCase)
-        );
-        var provider = pluginView as ICharacterConfigurationViewProvider;
-
-        if (provider != null)
-        {
-            try
-            {
-                var page = CreateTabPage("Skills");
-                _originalSkillsView = provider.CreateCharacterConfigurationView(_configurationContext);
-                if (_originalSkillsView != null)
-                {
-                    _originalSkillsView.Dock = DockStyle.Fill;
-                    LanguageManager.Translate(_originalSkillsView, Kernel.Language);
-                    page.Controls.Add(_originalSkillsView);
-                    return page;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug($"[CharacterConfigDialog] Could not host original Skills view: {ex.Message}");
-            }
-        }
-
-        return CreateGroupedTab(
-            "Skills",
-            BuildSkillsTab(),
-            BuildSkillMatrixTab(),
-            BuildBuffSkillsTab(),
-            CreateGroupedTab("Player Skills", BuildPlayerSkillsTab(), BuildActiveBuffsTab())
-        );
-    }
-
     private TabPage BuildMapTab()
     {
-        var page = CreateTabPage("Minimap");
-        var panel = CreateColumnPanel(page, 14, 14, 700, 150);
-        AddSectionLabel(panel, "Minimap options", 0);
-        AddCheck(panel, _chkAutoSelectUnique, "Automatically select uniques", 28);
-        _lblMapPosition.Text = "Live map position unavailable — query the selected character's game session.";
-        _lblMapPosition.Bounds = new Rectangle(0, 66, panel.Width - 10, 28);
-        _lblMapPosition.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        panel.Controls.Add(_lblMapPosition);
-        return page;
-    }
-
-    private TabPage BuildNavMeshTab()
-    {
-        var page = CreateTabPage("NavMesh Viewer");
-        var panel = CreateColumnPanel(page, 14, 14, 700, 220);
-        AddSectionLabel(panel, "NavMesh viewer data", 0);
-        var hint = new System.Windows.Forms.Label
-        {
-            Text =
-                "The original NavMesh canvas, collision state, click-to-move and reset action require a live game renderer and are intentionally not embedded here. This editor does not issue movement commands.",
-            Bounds = new Rectangle(0, 30, panel.Width - 10, 72),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
-        panel.Controls.Add(hint);
-        _lblNavMeshPosition.Text = _lblMapPosition.Text;
-        _lblNavMeshPosition.Bounds = new Rectangle(0, 112, panel.Width - 10, 28);
-        panel.Controls.Add(_lblNavMeshPosition);
+        var page = CreateTabPage("Map");
+        var panel = CreateColumnPanel(page, 14, 14, 470, 110);
+        AddSectionLabel(panel, "Map Settings", 0);
+        AddCheck(panel, _chkAutoSelectUnique, "Auto-select unique monsters on map", 28);
         return page;
     }
 
     private TabPage BuildChatTab()
     {
         var page = CreateTabPage("Chat");
-        var panel = CreateColumnPanel(page, 14, 14, 470, 330);
+        var panel = CreateColumnPanel(page, 14, 14, 470, 250);
         AddSectionLabel(panel, "Chat Commands", 0);
         AddField(panel, "Yes", _txtCmdYes, 28);
         AddField(panel, "No", _txtCmdNo, 58);
@@ -646,14 +431,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(panel, "Smile", _txtCmdSmile, 148);
         AddCheck(panel, _chkEnableCmdCenter, "Enable command center", 184);
         AddField(panel, "Last Whisper", _txtLastWhisper, 214);
-        var note = new System.Windows.Forms.Label
-        {
-            Text =
-                "The original Chat tab is a live transcript/send console (All, Private, Party, Guild, Union, Academy, Global/Notice, Stall and Unique). Chat messages are not character profile settings and are not replayed here.",
-            Bounds = new Rectangle(0, 252, panel.Width - 10, 56),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
-        panel.Controls.Add(note);
         return page;
     }
 
@@ -681,10 +458,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private TabPage BuildTrainingTab()
     {
         var page = CreateTabPage("Training");
-        var left = CreateColumnPanel(page, 14, 14, 400, 440);
-        var right = CreateColumnPanel(page, 430, 14, 400, 440);
-        left.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
-        right.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        var left = CreateColumnPanel(page, 14, 14, 340, 390);
+        var right = CreateColumnPanel(page, 370, 14, 340, 390);
 
         AddSectionLabel(left, "Active Training Area", 0);
         AddField(left, "Area Name", _txtAreaName, 26);
@@ -723,29 +498,25 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private TabPage BuildSkillsTab()
     {
-        var page = CreateTabPage("General setup");
+        var page = CreateTabPage("Skills");
         var left = CreateColumnPanel(page, 14, 14, 420, 490);
         var right = CreateColumnPanel(page, 450, 14, 420, 490);
 
-        AddSectionLabel(left, "Selected Skills", 0);
+        AddSectionLabel(left, "Key Skill IDs", 0);
         AddField(left, "Imbue Skill ID", _numImbueId, 26);
         AddField(left, "Teleport Skill ID", _numTeleportId, 58);
-        AddField(left, "Resurrection Skill ID", _numResId, 90);
-        AddSectionLabel(left, "Mastery Update", 138);
-        AddCheck(left, _chkAutoMastery, "Auto-learn mastery", 164);
-        AddCheck(left, _chkMasteryStopped, "Increase even if bot is stopped", 190);
-        AddField(left, "Mastery Gap", _numMasteryGap, 218);
-        _comboMastery.DropDownStyle = ComboBoxStyle.DropDown;
-        _comboMastery.Bounds = new Rectangle(156, 248, 250, 25);
-        left.Controls.Add(
-            new System.Windows.Forms.Label
-            {
-                Text = "Selected Mastery",
-                Bounds = new Rectangle(0, 250, 150, 20),
-                TextAlign = ContentAlignment.MiddleLeft,
-            }
-        );
-        left.Controls.Add(_comboMastery);
+        AddField(left, "Resurrection ID", _numResId, 90);
+        AddSectionLabel(left, "Buff Skill IDs (comma-separated)", 132);
+        _txtBuffSkills.Multiline = true;
+        _txtBuffSkills.ScrollBars = ScrollBars.Vertical;
+        _txtBuffSkills.Bounds = new Rectangle(0, 158, 410, 86);
+        left.Controls.Add(_txtBuffSkills);
+
+        AddSectionLabel(left, "Auto Mastery", 260);
+        AddCheck(left, _chkAutoMastery, "Auto-learn mastery", 286);
+        AddCheck(left, _chkMasteryStopped, "Only when bot stopped", 310);
+        AddField(left, "Mastery Gap", _numMasteryGap, 338);
+        AddField(left, "Selected Mastery Code", _txtSelectedMastery, 376, 250);
 
         AddSectionLabel(right, "Casting Rules", 0);
         AddCheck(right, _chkSkillsInOrder, "Use skills in order", 26);
@@ -756,11 +527,16 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheck(right, _chkUseTeleport, "Use teleport skill", 146);
         AddCheck(right, _chkWarlockMode, "Warlock mode", 170);
         AddCheck(right, _chkDoNotAttack, "Do not attack", 194);
-        AddSectionLabel(right, "Automated Resurrection", 232);
-        AddCheck(right, _chkAcceptRes, "Auto accept resurrection", 258);
-        AddCheck(right, _chkResParty, "Auto resurrect party members", 282);
-        AddField(right, "Resurrection Delay (s)", _numResDelay, 310);
-        AddField(right, "Resurrection Radius", _numResRadius, 342);
+        AddSectionLabel(right, "Skill List Filters", 232);
+        AddCheck(right, _chkShowAttacks, "Show attacks", 258);
+        AddCheck(right, _chkShowBuffs, "Show buffs", 282);
+        AddCheck(right, _chkHideLowerLevelSkills, "Hide lower-level skills", 306);
+
+        AddSectionLabel(right, "Resurrection", 342);
+        AddCheck(right, _chkAcceptRes, "Accept resurrection", 368);
+        AddCheck(right, _chkResParty, "Resurrect party members", 392);
+        AddField(right, "Res Delay (s)", _numResDelay, 420);
+        AddField(right, "Res Radius", _numResRadius, 452);
         return page;
     }
 
@@ -797,36 +573,12 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddSectionLabel(left, "Skill-Based Recovery", 430);
         AddCheck(left, _chkUseSkillHp, "Use HP recovery skill", 456);
         AddField(left, "HP Skill %", _numSkillHpPct, 482);
-        AddField(left, "HP Skill ID", _numHpSkillId, 512, 100);
-        AddSmallButton(
-            left,
-            "Use selected",
-            264,
-            512,
-            140,
-            (_, _) => SetProtectionSkillId(_numHpSkillId, "HP recovery")
-        );
+        AddField(left, "HP Skill ID", _numHpSkillId, 512);
         AddCheck(left, _chkUseSkillMp, "Use MP recovery skill", 542);
         AddField(left, "MP Skill %", _numSkillMpPct, 568);
-        AddField(left, "MP Skill ID", _numMpSkillId, 598, 100);
-        AddSmallButton(
-            left,
-            "Use selected",
-            264,
-            598,
-            140,
-            (_, _) => SetProtectionSkillId(_numMpSkillId, "MP recovery")
-        );
+        AddField(left, "MP Skill ID", _numMpSkillId, 598);
         AddCheck(left, _chkUseBadStatusSkill, "Use bad-status skill", 628);
-        AddField(left, "Bad-status Skill ID", _numBadStatusSkillId, 654, 100);
-        AddSmallButton(
-            left,
-            "Use selected",
-            264,
-            654,
-            140,
-            (_, _) => SetProtectionSkillId(_numBadStatusSkillId, "bad-status")
-        );
+        AddField(left, "Bad-status Skill ID", _numBadStatusSkillId, 654);
 
         AddSectionLabel(right, "Return to Town & Safety", 0);
         AddCheck(right, _chkCheckDead, "Check dead", 24);
@@ -856,7 +608,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private TabPage BuildPickupTab()
     {
-        var page = CreateTabPage("Item filter");
+        var page = CreateTabPage("Items");
         var left = CreateColumnPanel(page, 14, 14, 340, 360);
         var right = CreateColumnPanel(page, 370, 14, 340, 360);
 
@@ -879,105 +631,53 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private TabPage BuildTownPartyTab()
     {
-        var page = CreateTabPage("Auto Party");
-        var panel = CreateColumnPanel(page, 14, 14, 840, 500);
-        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        var page = CreateTabPage("Town & Party");
+        var left = CreateColumnPanel(page, 14, 14, 370, 500);
+        var right = CreateColumnPanel(page, 404, 14, 370, 500);
 
-        AddSectionLabel(panel, "Invitation, sharing and follow behavior", 0);
-        AddCheckAt(panel, _chkPartyAllowInv, "Allow invitations", 0, 28, 170);
-        AddCheckAt(panel, _chkPartyAcceptAll, "Accept all", 180, 28, 170);
-        AddCheckAt(panel, _chkPartyAcceptList, "Accept list only", 360, 28, 170);
-        AddCheckAt(panel, _chkPartyAcceptStopped, "Accept while stopped", 540, 28, 190);
-        AddCheckAt(panel, _chkPartyAcceptArea, "Accept at training place", 0, 56, 210);
-        AddCheckAt(panel, _chkPartyInviteAll, "Invite all", 220, 56, 150);
-        AddCheckAt(panel, _chkPartyInviteList, "Invite list only", 380, 56, 170);
-        AddCheckAt(panel, _chkPartyExpShare, "EXP auto-share", 560, 56, 170);
-        AddCheckAt(panel, _chkPartyItemShare, "Item auto-share", 0, 84, 170);
-        AddCheckAt(panel, _chkPartyFollowMaster, "Always follow master", 180, 84, 190);
-        AddCheckAt(panel, _chkPartyLeaveNoMaster, "Leave if master absent", 380, 84, 210);
-        AddField(panel, "Master Name", _txtPartyMaster, 116, 300);
+        AddSectionLabel(left, "Shopping / Town Loop", 0);
+        AddCheck(left, _chkTownEnabled, "Enable town shopping loop", 26);
+        AddCheck(left, _chkRepairGear, "Repair gear in town", 50);
+        AddCheck(left, _chkSellPetItems, "Sell pet items", 74);
+        AddCheck(left, _chkStorePetItems, "Store pet items", 98);
+        AddSectionLabel(left, "Sell / Store / Pickup Lists (one per line)", 128);
+        AddMultilineField(left, "Sell List", _txtSellList, 152, 54);
+        AddMultilineField(left, "Store List", _txtStoreList, 212, 54);
+        AddMultilineField(left, "Pickup List", _txtPickupList, 272, 54);
 
-        AddSectionLabel(panel, "Command permissions and auto-join", 154);
-        AddCheckAt(panel, _chkPartyListenMaster, "Listen to party master", 0, 180, 200);
-        AddCheckAt(panel, _chkPartyListenList, "Listen to allowlist only", 210, 180, 220);
-        AddCheck(panel, _chkPartyAutoJoinName, "Auto-join by leader name", 210);
-        AddField(panel, "Join Name", _txtPartyAutoJoinName, 236, 300);
-        AddCheck(panel, _chkPartyAutoJoinTitle, "Auto-join by matching title", 264);
-        AddField(panel, "Join Title", _txtPartyAutoJoinTitle, 290, 300);
-        AddMultilineField(panel, "Auto Party List", _txtAutoPartyList, 332, 72);
-        AddMultilineField(panel, "Command Allowed List", _txtCommandAllowedList, 410, 72);
-        return page;
-    }
-
-    private TabPage BuildPartyMatchingTab()
-    {
-        var page = CreateTabPage("Party Matching");
-        var panel = CreateColumnPanel(page, 14, 14, 840, 300);
-        AddSectionLabel(panel, "Party matching configuration", 0);
+        AddSectionLabel(left, "Party Matching", 336);
         _comboMatchPurpose.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboMatchPurpose.Items.Clear();
-        foreach (PartyPurpose purpose in Enum.GetValues(typeof(PartyPurpose)))
-            _comboMatchPurpose.Items.Add(purpose);
-        AddField(panel, "Purpose", _comboMatchPurpose, 30, 260);
-        AddField(panel, "Title", _txtMatchTitle, 62, 520);
-        AddCheckAt(panel, _chkMatchAutoReform, "Auto-reform", 0, 96, 150);
-        AddCheckAt(panel, _chkMatchAutoAccept, "Auto-accept", 160, 96, 150);
-        AddField(panel, "Level From", _numMatchLvlFrom, 132, 120);
-        AddField(panel, "Level To", _numMatchLvlTo, 164, 120);
-        var hint = new System.Windows.Forms.Label
-        {
-            Text =
-                "Match discovery, join, whisper and party-form operations are live game actions and are not run by this configuration editor.",
-            Bounds = new Rectangle(0, 212, panel.Width - 10, 48),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
-        panel.Controls.Add(hint);
-        return page;
-    }
+        foreach (PartyPurpose p in Enum.GetValues(typeof(PartyPurpose)))
+            _comboMatchPurpose.Items.Add(p);
+        AddField(left, "Purpose", _comboMatchPurpose, 360, 190);
+        AddField(left, "Match Title", _txtMatchTitle, 388, 190);
+        AddCheckAt(left, _chkMatchAutoReform, "Auto-reform", 0, 418, 130);
+        AddCheckAt(left, _chkMatchAutoAccept, "Auto-accept", 140, 418, 130);
+        AddField(left, "Level From", _numMatchLvlFrom, 444, 80);
+        AddField(left, "Level To", _numMatchLvlTo, 472, 80);
 
-    private TabPage BuildShoppingTab()
-    {
-        var page = CreateTabPage("Shopping");
-        var left = CreateColumnPanel(page, 14, 14, 410, 470);
-        var right = CreateColumnPanel(page, 442, 14, 410, 470);
-
-        AddSectionLabel(left, "Town shopping", 0);
-        AddCheck(left, _chkTownEnabled, "Automatically run when in town", 28);
-        AddCheck(left, _chkRepairGear, "Automatically repair all gear", 54);
-        AddCheck(left, _chkSellPetItems, "Sell items from pet", 80);
-        AddCheck(left, _chkStorePetItems, "Store items from pet", 106);
-        AddMultilineField(left, "Sell List", _txtSellList, 142, 76);
-        AddMultilineField(left, "Store List", _txtStoreList, 226, 76);
-        AddMultilineField(left, "Pickup List", _txtPickupList, 310, 76);
-
-        AddSectionLabel(right, "Town NPC category groups", 0);
-        AddMultilineField(right, "Potion Group", _txtTownPotionGroup, 28, 48);
-        AddMultilineField(right, "Stable Group", _txtTownStableGroup, 82, 48);
-        AddMultilineField(right, "Protector Group", _txtTownProtectorGroup, 136, 48);
-        AddMultilineField(right, "Weapon Group", _txtTownWeaponGroup, 190, 48);
-        AddMultilineField(right, "Accessory Group", _txtTownAccessoryGroup, 244, 48);
-        AddSectionLabel(right, "Add exact live item name/code", 304);
-        _comboLiveItems.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboLiveItems.Bounds = new Rectangle(0, 330, 250, 26);
-        _comboLiveItems.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        right.Controls.Add(_comboLiveItems);
-        _comboItemTarget.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboItemTarget.Items.Clear();
-        _comboItemTarget.Items.AddRange(
-            new object[] { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" }
-        );
-        _comboItemTarget.SelectedIndex = 0;
-        _comboItemTarget.Bounds = new Rectangle(0, 362, 250, 26);
-        right.Controls.Add(_comboItemTarget);
-        AddSmallButton(right, "Add selected live item", 258, 330, 142, (_, _) => AppendLiveItemToList());
-        var note = new System.Windows.Forms.Label
-        {
-            Text =
-                "No inventory is shown until the selected character returns a live IPC snapshot. Manual named lists remain editable offline.",
-            Bounds = new Rectangle(0, 402, right.Width - 10, 50),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-        };
-        right.Controls.Add(note);
+        AddSectionLabel(right, "Party Automation", 0);
+        AddCheckAt(right, _chkPartyAllowInv, "Allow invitations", 0, 24, 170);
+        AddCheckAt(right, _chkPartyAcceptAll, "Accept all", 180, 24, 170);
+        AddCheckAt(right, _chkPartyAcceptList, "Accept list only", 0, 48, 170);
+        AddCheckAt(right, _chkPartyAcceptStopped, "Accept stopped", 180, 48, 170);
+        AddCheckAt(right, _chkPartyAcceptArea, "Accept at area", 0, 72, 170);
+        AddCheckAt(right, _chkPartyInviteAll, "Invite all", 180, 72, 170);
+        AddCheckAt(right, _chkPartyInviteList, "Invite list only", 0, 96, 170);
+        AddCheckAt(right, _chkPartyExpShare, "EXP auto-share", 180, 96, 170);
+        AddCheckAt(right, _chkPartyItemShare, "Item auto-share", 0, 120, 170);
+        AddCheckAt(right, _chkPartyFollowMaster, "Follow master", 180, 120, 170);
+        AddCheck(right, _chkPartyLeaveNoMaster, "Leave if master absent", 144);
+        AddField(right, "Master Name", _txtPartyMaster, 172, 190);
+        AddCheckAt(right, _chkPartyListenMaster, "Listen master", 0, 202, 170);
+        AddCheckAt(right, _chkPartyListenList, "Listen list only", 180, 202, 170);
+        AddCheck(right, _chkPartyAutoJoinName, "Auto-join by leader name", 228);
+        AddField(right, "Join Name", _txtPartyAutoJoinName, 254, 190);
+        AddCheck(right, _chkPartyAutoJoinTitle, "Auto-join by match title", 282);
+        AddField(right, "Join Title", _txtPartyAutoJoinTitle, 308, 190);
+        AddMultilineField(right, "Auto Party List", _txtAutoPartyList, 342, 62);
+        AddMultilineField(right, "Cmd Allowed List", _txtCommandAllowedList, 412, 62);
         return page;
     }
 
@@ -1045,91 +745,53 @@ public sealed partial class CharacterConfigDialog : UIWindow
         var left = CreateColumnPanel(page, 14, 14, 370, 440);
         var right = CreateColumnPanel(page, 404, 14, 370, 440);
 
-        AddSectionLabel(left, "Inventory behavior", 0);
-        AddCheck(left, _chkInvAutoSort, "Auto-sort inventory", 28);
-        AddMultilineField(left, "Items at train place", _txtInvTrainItems, 62, 100);
-        AddMultilineField(left, "Auto-use by purpose", _txtInvAutoUse, 172, 100);
+        AddSectionLabel(left, "Inventory", 0);
+        AddCheck(left, _chkInvAutoSort, "Auto-sort inventory", 26);
+        AddMultilineField(left, "Use at Trainplace", _txtInvTrainItems, 56, 86);
+        AddMultilineField(left, "Auto-use Purpose", _txtInvAutoUse, 152, 86);
 
-        AddSectionLabel(right, "Quest tracking", 0);
-        AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 28, 96);
-        var note = new System.Windows.Forms.Label
-        {
-            Text =
-                "Quest IDs and inventory lists are saved to this character. Original live inventory actions are not run from this dialog.",
-            Bounds = new Rectangle(0, 144, right.Width - 10, 64),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
-        right.Controls.Add(note);
+        AddSectionLabel(left, "Monster Avoidance (comma-separated rarities)", 256);
+        AddField(left, "Avoid Rarities", _txtAvoidMonsters, 282, 196);
+        AddField(left, "Prefer Rarities", _txtPreferMonsters, 314, 196);
+        AddField(left, "Berserk Rarities", _txtBerserkMonsters, 346, 196);
+
+        AddSectionLabel(right, "Quests", 0);
+        AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 26, 110);
         return page;
     }
 
-    private TabPage BuildLiveInventoryTab()
-    {
-        var page = CreateTabPage("Live inventory");
-        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
-        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        _lblInventoryStatus.Text = "Inventory unavailable — query the selected character's game session.";
-        _lblInventoryStatus.Bounds = new Rectangle(0, 0, panel.Width - 10, 24);
-        _lblInventoryStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        panel.Controls.Add(_lblInventoryStatus);
-        _listLiveInventory.Columns.Add("Slot", 60);
-        _listLiveInventory.Columns.Add("Name", 340);
-        _listLiveInventory.Columns.Add("Code", 300);
-        _listLiveInventory.Columns.Add("Amount", 80);
-        _listLiveInventory.Bounds = new Rectangle(0, 30, panel.Width, 400);
-        _listLiveInventory.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        panel.Controls.Add(_listLiveInventory);
-        return page;
-    }
-
-    private TabPage BuildAlarmsTab()
-    {
-        var page = CreateTabPage("Notifications");
-        var panel = CreateColumnPanel(page, 14, 14, 780, 400);
-
-        AddSectionLabel(panel, "Unique and general alarms", 0);
-        AddAlarmRow(panel, _chkAlarmUnique, "Unique in range", _txtAlarmUnique, 28);
-        AddAlarmRow(panel, _chkAlarmTiger, "Tiger Girl", _txtAlarmTiger, 60);
-        AddAlarmRow(panel, _chkAlarmCerb, "Cerberus", _txtAlarmCerb, 92);
-        AddAlarmRow(panel, _chkAlarmIvy, "Captain Ivy", _txtAlarmIvy, 124);
-        AddAlarmRow(panel, _chkAlarmUruchi, "Uruchi", _txtAlarmUruchi, 156);
-        AddAlarmRow(panel, _chkAlarmIsy, "Isyutaru", _txtAlarmIsy, 188);
-        AddAlarmRow(panel, _chkAlarmYarkan, "Lord Yarkan", _txtAlarmYarkan, 220);
-        AddAlarmRow(panel, _chkAlarmShaitan, "Demon Shaitan", _txtAlarmShaitan, 252);
-        AddAlarmRow(panel, _chkAlarmGeneral, "General regex", _txtAlarmGeneral, 284);
-        AddField(panel, "General Regex", _txtAlarmRegex, 320, 280);
-        return page;
-    }
-
-    private TabPage BuildStatisticsTab()
+    private TabPage BuildAlarmsStatsTab()
     {
         var page = CreateTabPage("Statistics");
-        var left = CreateColumnPanel(page, 14, 14, 380, 420);
-        var right = CreateColumnPanel(page, 410, 14, 380, 420);
+        var left = CreateColumnPanel(page, 14, 14, 410, 440);
+        var right = CreateColumnPanel(page, 442, 14, 330, 440);
 
-        AddSectionLabel(left, "Tracking visibility", 0);
-        AddCheck(left, _chkStatSp, "SP gained", 28);
-        AddCheck(left, _chkStatItems, "Items picked", 54);
-        AddCheck(left, _chkStatLvl, "Level ups", 80);
-        AddCheck(left, _chkStatKills, "Kills", 106);
-        AddCheck(left, _chkStatGold, "Gold gained", 132);
-        AddCheck(left, _chkStatExp, "EXP gained", 158);
-        AddCheck(left, _chkStatDeaths, "Deaths", 184);
-        AddCheck(left, _chkStatTime, "Botting time", 210);
+        AddSectionLabel(left, "Alarms (checkbox + audio path)", 0);
+        AddAlarmRow(left, _chkAlarmUnique, "Unique in range", _txtAlarmUnique, 26);
+        AddAlarmRow(left, _chkAlarmTiger, "Tiger Girl", _txtAlarmTiger, 58);
+        AddAlarmRow(left, _chkAlarmCerb, "Cerberus", _txtAlarmCerb, 90);
+        AddAlarmRow(left, _chkAlarmIvy, "Captain Ivy", _txtAlarmIvy, 122);
+        AddAlarmRow(left, _chkAlarmUruchi, "Uruchi", _txtAlarmUruchi, 154);
+        AddAlarmRow(left, _chkAlarmIsy, "Isyutaru", _txtAlarmIsy, 186);
+        AddAlarmRow(left, _chkAlarmYarkan, "Lord Yarkan", _txtAlarmYarkan, 218);
+        AddAlarmRow(left, _chkAlarmShaitan, "Demon Shaitan", _txtAlarmShaitan, 250);
+        AddAlarmRow(left, _chkAlarmGeneral, "General regex", _txtAlarmGeneral, 282);
+        AddField(left, "General Regex", _txtAlarmRegex, 316, 236);
 
-        AddSectionLabel(right, "Rate / prognosis visibility", 0);
-        AddCheck(right, _chkStatSpHour, "SP per hour", 28);
-        AddCheck(right, _chkStatItemsHour, "Items per hour", 54);
-        AddCheck(right, _chkStatKillsHour, "Kills per hour", 80);
-        AddCheck(right, _chkStatGoldHour, "Gold per hour", 106);
-        AddCheck(right, _chkStatExpHour, "EXP per hour", 132);
-        var hint = new System.Windows.Forms.Label
-        {
-            Text =
-                "These switches control the selected character's statistics display. Counters and Reset remain runtime-only.",
-            Bounds = new Rectangle(0, 182, right.Width - 10, 56),
-        };
-        right.Controls.Add(hint);
+        AddSectionLabel(right, "Statistics Display Toggles", 0);
+        AddCheck(right, _chkStatSpHour, "SP per hour", 26);
+        AddCheck(right, _chkStatItemsHour, "Items per hour", 52);
+        AddCheck(right, _chkStatKillsHour, "Kills per hour", 78);
+        AddCheck(right, _chkStatGoldHour, "Gold per hour", 104);
+        AddCheck(right, _chkStatExpHour, "EXP per hour", 130);
+        AddCheck(right, _chkStatSp, "SP gained", 156);
+        AddCheck(right, _chkStatItems, "Items picked", 182);
+        AddCheck(right, _chkStatLvl, "Level ups", 208);
+        AddCheck(right, _chkStatKills, "Kills", 234);
+        AddCheck(right, _chkStatGold, "Gold gained", 260);
+        AddCheck(right, _chkStatExp, "EXP gained", 286);
+        AddCheck(right, _chkStatDeaths, "Deaths", 312);
+        AddCheck(right, _chkStatTime, "Botting time", 338);
         return page;
     }
 
@@ -1174,9 +836,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _numImbueId.Value = Clamp(_numImbueId, skills.ImbueSkillId);
         _numTeleportId.Value = Clamp(_numTeleportId, skills.TeleportSkillId);
         _numResId.Value = Clamp(_numResId, skills.ResurrectionSkillId);
-        _buffSkillIds.Clear();
-        _buffSkillIds.AddRange(skills.BuffSkills ?? new List<uint>());
-        RefreshBuffSkillList();
+        _txtBuffSkills.Text = string.Join(", ", skills.BuffSkills ?? new List<uint>());
         _chkSkillsInOrder.Checked = skills.UseSkillsInOrder;
         _chkDefaultAttack.Checked = skills.UseDefaultAttack;
         _chkBuffBetween.Checked = skills.CastBuffsBetweenAttacks;
@@ -1192,7 +852,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _chkAutoMastery.Checked = skills.AutoLearnMastery;
         _chkMasteryStopped.Checked = skills.LearnMasteryWhenBotStopped;
         _numMasteryGap.Value = Clamp(_numMasteryGap, skills.MasteryGap);
-        _comboMastery.Text = skills.SelectedMastery;
+        _txtSelectedMastery.Text = skills.SelectedMastery;
         _chkShowAttacks.Checked = skills.ShowAttacks;
         _chkShowBuffs.Checked = skills.ShowBuffs;
         _chkHideLowerLevelSkills.Checked = skills.HideLowerLevelSkills;
@@ -1264,11 +924,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _txtSellList.Text = JoinLines(town.SellList);
         _txtStoreList.Text = JoinLines(town.StoreList);
         _txtPickupList.Text = JoinLines(town.PickupList);
-        _txtTownAccessoryGroup.Text = JoinLines(town.AccessoryGroup);
-        _txtTownPotionGroup.Text = JoinLines(town.PotionGroup);
-        _txtTownProtectorGroup.Text = JoinLines(town.ProtectorGroup);
-        _txtTownStableGroup.Text = JoinLines(town.StableGroup);
-        _txtTownWeaponGroup.Text = JoinLines(town.WeaponGroup);
 
         var party = s.Party ??= new PartyConfig();
         _chkPartyAllowInv.Checked = party.AllowInvitations;
@@ -1347,9 +1002,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _txtInvAutoUse.Text = JoinLines(inv.AutoUseAccordingToPurpose);
 
         var avoid = s.Avoidance ??= new AvoidanceConfig();
-        SetCheckedRarities(_listAvoidMonsters, avoid.AvoidMonsters);
-        SetCheckedRarities(_listPreferMonsters, avoid.PreferMonsters);
-        SetCheckedRarities(_listBerserkMonsters, avoid.BerserkMonsters);
+        _txtAvoidMonsters.Text = string.Join(", ", avoid.AvoidMonsters ?? new List<MonsterRarity>());
+        _txtPreferMonsters.Text = string.Join(", ", avoid.PreferMonsters ?? new List<MonsterRarity>());
+        _txtBerserkMonsters.Text = string.Join(", ", avoid.BerserkMonsters ?? new List<MonsterRarity>());
 
         var cmds = s.Commands ??= new CommandsConfig();
         _txtCmdYes.Text = cmds.EmoticonYes;
@@ -1405,12 +1060,40 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private void OnSaveClick(object sender, EventArgs e)
     {
+        if (!TryParseSkillIds(_txtBuffSkills.Text, out var buffIds, out var badToken))
+        {
+            MessageBox.Show(
+                this,
+                $"Invalid buff skill ID '{badToken}'. Enter comma-separated unsigned integers.",
+                "Invalid Skill IDs",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+            return;
+        }
+
         if (!TryParseSkillIds(_txtTrackedQuests.Text, out var questIds, out var badQuest))
         {
             MessageBox.Show(
                 this,
                 $"Invalid quest ID '{badQuest}'. Enter comma-separated unsigned integers.",
                 "Invalid Quest IDs",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+            return;
+        }
+
+        if (
+            !TryParseMonsterRarities(_txtAvoidMonsters.Text, out var avoidList, out var badRarity)
+            || !TryParseMonsterRarities(_txtPreferMonsters.Text, out var preferList, out badRarity)
+            || !TryParseMonsterRarities(_txtBerserkMonsters.Text, out var berserkList, out badRarity)
+        )
+        {
+            MessageBox.Show(
+                this,
+                $"Invalid monster rarity '{badRarity}'. Valid values include: General, Champion, Giant, Unique, Elite.",
+                "Invalid Monster Rarity",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning
             );
@@ -1461,7 +1144,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         skills.ImbueSkillId = (uint)_numImbueId.Value;
         skills.TeleportSkillId = (uint)_numTeleportId.Value;
         skills.ResurrectionSkillId = (uint)_numResId.Value;
-        skills.BuffSkills = new List<uint>(_buffSkillIds);
+        skills.BuffSkills = buffIds;
         skills.UseSkillsInOrder = _chkSkillsInOrder.Checked;
         skills.UseDefaultAttack = _chkDefaultAttack.Checked;
         skills.CastBuffsBetweenAttacks = _chkBuffBetween.Checked;
@@ -1477,9 +1160,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         skills.AutoLearnMastery = _chkAutoMastery.Checked;
         skills.LearnMasteryWhenBotStopped = _chkMasteryStopped.Checked;
         skills.MasteryGap = (int)_numMasteryGap.Value;
-        skills.SelectedMastery = _comboMastery.SelectedItem is LiveMasteryChoice mastery
-            ? mastery.Mastery.NameCode
-            : _comboMastery.Text.Trim();
+        skills.SelectedMastery = _txtSelectedMastery.Text.Trim();
         skills.ShowAttacks = _chkShowAttacks.Checked;
         skills.ShowBuffs = _chkShowBuffs.Checked;
         skills.HideLowerLevelSkills = _chkHideLowerLevelSkills.Checked;
@@ -1551,11 +1232,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         town.SellList = SplitLines(_txtSellList.Text);
         town.StoreList = SplitLines(_txtStoreList.Text);
         town.PickupList = SplitLines(_txtPickupList.Text);
-        town.AccessoryGroup = SplitLines(_txtTownAccessoryGroup.Text);
-        town.PotionGroup = SplitLines(_txtTownPotionGroup.Text);
-        town.ProtectorGroup = SplitLines(_txtTownProtectorGroup.Text);
-        town.StableGroup = SplitLines(_txtTownStableGroup.Text);
-        town.WeaponGroup = SplitLines(_txtTownWeaponGroup.Text);
 
         var party = s.Party ??= new PartyConfig();
         party.AllowInvitations = _chkPartyAllowInv.Checked;
@@ -1634,9 +1310,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
         inv.AutoUseAccordingToPurpose = SplitLines(_txtInvAutoUse.Text);
 
         var avoid = s.Avoidance ??= new AvoidanceConfig();
-        avoid.AvoidMonsters = ReadCheckedRarities(_listAvoidMonsters);
-        avoid.PreferMonsters = ReadCheckedRarities(_listPreferMonsters);
-        avoid.BerserkMonsters = ReadCheckedRarities(_listBerserkMonsters);
+        avoid.AvoidMonsters = avoidList;
+        avoid.PreferMonsters = preferList;
+        avoid.BerserkMonsters = berserkList;
 
         var cmds = s.Commands ??= new CommandsConfig();
         cmds.EmoticonYes = _txtCmdYes.Text.Trim();

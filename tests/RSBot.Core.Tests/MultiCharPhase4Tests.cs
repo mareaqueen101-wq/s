@@ -76,36 +76,6 @@ public sealed class MultiCharPhase4Tests : IDisposable
             );
         }
 
-        live.ActiveBuffs.Add(
-            new IpcSkillInfo
-            {
-                Id = 9001,
-                Name = "Blessing",
-                Level = 5,
-                IsAttack = false,
-            }
-        );
-        live.LivePartyMembers.Add(
-            new IpcPartyMemberInfo
-            {
-                Name = "PartyMember1",
-                Level = 120,
-                Guild = "TestGuild",
-                MasteryId1 = 257,
-                MasteryId2 = 258,
-                Position = "Region 1",
-            }
-        );
-        live.KnownMasteries.Add(
-            new IpcMasteryInfo
-            {
-                Id = 257,
-                Level = 120,
-                NameCode = "MASTERY_CH_BICHEON",
-                Name = "Bicheon",
-            }
-        );
-
         for (var slot = 13; slot < 141; slot++)
         {
             live.InventoryItems.Add(
@@ -136,11 +106,6 @@ public sealed class MultiCharPhase4Tests : IDisposable
         Assert.NotNull(received);
         Assert.True(received.HasLiveSession);
         Assert.Equal(250, received.KnownSkills.Count);
-        Assert.Single(received.ActiveBuffs);
-        Assert.Single(received.KnownMasteries);
-        Assert.Equal("MASTERY_CH_BICHEON", received.KnownMasteries[0].NameCode);
-        Assert.Single(received.LivePartyMembers);
-        Assert.Equal("TestGuild", received.LivePartyMembers[0].Guild);
         Assert.Equal(128, received.InventoryItems.Count);
         Assert.True(received.InventoryTruncated);
         Assert.Equal(140, received.TotalInventoryCount);
@@ -247,23 +212,6 @@ public sealed class MultiCharPhase4Tests : IDisposable
         };
         Assert.True(partial.IsPartial);
         Assert.Single(partial.Warnings);
-    }
-
-    [Fact]
-    public void IpcLiveGameDataPayload_OldSerializedShapeDefaultsNewLiveCollections()
-    {
-        var oldJson = "{\"HasLiveSession\":true,\"PartyMembers\":[\"A\"],\"InventoryItems\":[]}";
-        var payload = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(
-            oldJson,
-            IpcMessage.SerializerSettings
-        );
-
-        Assert.NotNull(payload);
-        Assert.True(payload.HasLiveSession);
-        Assert.Equal(new[] { "A" }, payload.PartyMembers);
-        Assert.Empty(payload.ActiveBuffs);
-        Assert.Empty(payload.KnownMasteries);
-        Assert.Empty(payload.LivePartyMembers);
     }
 
     [Fact]
