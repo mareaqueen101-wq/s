@@ -1049,7 +1049,9 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (_configurationContext != null)
         {
-            var members = _configurationContext.LiveData?.LivePartyMembers ?? new List<IpcPartyMemberInfo>();
+            var members = HasUsableLiveData
+                ? _configurationContext.LiveData?.LivePartyMembers ?? new List<IpcPartyMemberInfo>()
+                : new List<IpcPartyMemberInfo>();
             foreach (var member in members.Where(m => !string.IsNullOrWhiteSpace(m.Name)))
             {
                 if (!seen.Add(member.Name))
