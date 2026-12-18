@@ -169,14 +169,7 @@ public sealed partial class CharacterConfigDialog
         AddSectionLabel(panel, "Add Skill ID (manual/offline editing)", 348);
         _numMatrixSkillId.Bounds = new Rectangle(0, 374, 180, 26);
         panel.Controls.Add(_numMatrixSkillId);
-        AddSmallButton(
-            panel,
-            "Add Attack",
-            190,
-            372,
-            130,
-            (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value)
-        );
+        AddSmallButton(panel, "Add Attack", 190, 372, 130, (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value));
 
         var note = new System.Windows.Forms.Label
         {
@@ -239,22 +232,8 @@ public sealed partial class CharacterConfigDialog
         AddSmallButton(panel, "Add to Attacks", 0, btnY, 130, (_, _) => AddLiveSkillToMatrix());
         AddSmallButton(panel, "Add to Buffs", 138, btnY, 130, (_, _) => AddLiveSkillToBuffs());
         AddSmallButton(panel, "Set Imbue", 276, btnY, 108, (_, _) => SetLiveSkillId(_numImbueId, "Imbue"));
-        AddSmallButton(
-            panel,
-            "Set Teleport",
-            392,
-            btnY,
-            116,
-            (_, _) => SetLiveSkillId(_numTeleportId, "Teleport")
-        );
-        AddSmallButton(
-            panel,
-            "Set Resurrection",
-            516,
-            btnY,
-            140,
-            (_, _) => SetLiveSkillId(_numResId, "Resurrection")
-        );
+        AddSmallButton(panel, "Set Teleport", 392, btnY, 116, (_, _) => SetLiveSkillId(_numTeleportId, "Teleport"));
+        AddSmallButton(panel, "Set Resurrection", 516, btnY, 140, (_, _) => SetLiveSkillId(_numResId, "Resurrection"));
 
         var hint = new System.Windows.Forms.Label
         {
@@ -693,11 +672,11 @@ public sealed partial class CharacterConfigDialog
 
         if (data == null || !data.HasLiveSession)
         {
-            var selectedMasteryCode = _comboMastery.SelectedItem is LiveMasteryChoice selectedMastery
-                ? selectedMastery.Mastery.NameCode
+            var offlineMasteryCode = _comboMastery.SelectedItem is LiveMasteryChoice offlineMastery
+                ? offlineMastery.Mastery.NameCode
                 : _comboMastery.Text;
             _comboMastery.Items.Clear();
-            _comboMastery.Text = selectedMasteryCode;
+            _comboMastery.Text = offlineMasteryCode;
             RefreshLiveSkillLists();
             RefreshMatrixList();
             RefreshBuffSkillList();
