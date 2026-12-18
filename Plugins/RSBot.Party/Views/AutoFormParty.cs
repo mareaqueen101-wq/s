@@ -34,11 +34,11 @@ public partial class AutoFormParty : UIWindowBase
     {
         if (_configurationContext != null)
         {
-            var matching = _configurationContext.Profile.Party.Matching;
-            cb_AutoReform.Checked = matching.AutoReform;
-            cb_AutoAccept.Checked = matching.AutoAccept;
+            var scopedMatching = _configurationContext.Profile.Party.Matching;
+            cb_AutoReform.Checked = scopedMatching.AutoReform;
+            cb_AutoAccept.Checked = scopedMatching.AutoAccept;
             var selectedPurpose = gbObjective.Controls.OfType<Radio>()
-                .FirstOrDefault(p => p.Name == "rbtn_" + matching.Purpose);
+                .FirstOrDefault(p => p.Name == "rbtn_" + scopedMatching.Purpose);
             if (selectedPurpose != null)
                 selectedPurpose.Checked = true;
             label_partytype.Text = "Experience share: " + _configurationContext.Profile.Party.ExpAutoShare;

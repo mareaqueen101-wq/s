@@ -763,7 +763,6 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     {
         checkAutoSort.Checked = ConfigurationProfile.Inventory.AutoSort;
         btnSort.Enabled = _configurationContext == null;
-        buttonUseItem.Enabled = _configurationContext == null;
         if (_configurationContext != null)
             UpdateInventoryList();
     }

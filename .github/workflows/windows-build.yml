@@ -172,6 +172,12 @@ jobs:
 
       - name: Export formatter output for local review
         if: always()
+        shell: pwsh
+        run: |
+          git diff -- . ':!*.Designer.cs' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+        
+      - name: Upload formatter artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: csharpier-formatted-source

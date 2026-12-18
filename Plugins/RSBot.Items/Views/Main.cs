@@ -12,6 +12,7 @@ using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI.Controls;
 using CheckBox = SDUI.Controls.CheckBox;
