@@ -365,10 +365,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.TabPages.Add(CreateGroupedTab("Map", BuildMapTab(), BuildNavMeshTab()));
         _tabs.TabPages.Add(CreateGroupedTab("Statistics", BuildAlarmsTab(), BuildStatisticsTab()));
         _tabs.TabPages.Add(BuildChatTab());
-        _tabs.ItemSize = new Size(
-            Math.Max(72, (_tabs.ClientSize.Width - 8) / Math.Max(1, _tabs.TabPages.Count)),
-            28
-        );
+        _tabs.ItemSize = new Size(Math.Max(72, (_tabs.ClientSize.Width - 8) / Math.Max(1, _tabs.TabPages.Count)), 28);
         _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";

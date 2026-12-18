@@ -385,10 +385,7 @@ public sealed partial class CharacterConfigDialog
     private static List<MonsterRarity> ReadCheckedRarities(System.Windows.Forms.CheckedListBox list) =>
         list.CheckedItems.Cast<MonsterRarity>().ToList();
 
-    private static void SetCheckedRarities(
-        System.Windows.Forms.CheckedListBox list,
-        IEnumerable<MonsterRarity> values
-    )
+    private static void SetCheckedRarities(System.Windows.Forms.CheckedListBox list, IEnumerable<MonsterRarity> values)
     {
         var selected = new HashSet<MonsterRarity>(values ?? Enumerable.Empty<MonsterRarity>());
         for (var i = 0; i < list.Items.Count; i++)
@@ -815,7 +812,11 @@ public sealed partial class CharacterConfigDialog
 
                 var row = new System.Windows.Forms.ListViewItem(skill.Name ?? $"Skill #{skill.Id}") { Tag = skill };
                 row.SubItems.Add($"Lv. {skill.Level}");
-                row.SubItems.Add(skill.IsAbility ? "Ability" : skill.IsAttack ? "Attack" : "Other");
+                row.SubItems.Add(
+                    skill.IsAbility ? "Ability"
+                    : skill.IsAttack ? "Attack"
+                    : "Other"
+                );
                 _listPlayerSkills.Items.Add(row);
             }
         }
