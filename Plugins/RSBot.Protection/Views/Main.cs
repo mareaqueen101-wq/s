@@ -4,11 +4,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.PlayerConfigProfile;
-using RSBot.Core.MultiChar;
-using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using RSBot.Protection.Components.Player;
@@ -591,8 +591,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         if (_configurationContext != null)
         {
             foreach (
-                var info in
-                    _configurationContext.LiveData?.KnownSkills ?? new System.Collections.Generic.List<IpcSkillInfo>()
+                var info in _configurationContext.LiveData?.KnownSkills
+                    ?? new System.Collections.Generic.List<IpcSkillInfo>()
             )
             {
                 if (info == null || info.IsPassive)
