@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using RSBot.Core;
 using RSBot.Core.MultiChar;
+using RSBot.Core.Objects;
 using RSBot.Core.PlayerConfigProfile;
 using Xunit;
 
@@ -267,6 +268,49 @@ public sealed class MultiCharTests : IDisposable
         Assert.Equal("stop", loadedB.Settings.Commands.EmoticonNo);
         Assert.Empty(loadedB.Settings.Quests.TrackedQuests);
         Assert.False(loadedB.Settings.AutoSelectUniqueOnMap);
+    }
+
+    [Fact]
+    public void TrainingScopedContext_UsesSelectedCloneAndSupportsSaveCancelAndOfflineEditing()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        var characterA = manager.AddCharacter(MakeProfile("TrainingA"));
+        var characterB = manager.AddCharacter(MakeProfile("TrainingB"));
+
+        var configA = manager.GetConfiguration(characterA.Id);
+        var contextA = new CharacterConfigurationContext(configA.Settings);
+        Assert.Null(contextA.LiveData);
+
+        // Offline configuration edits are permitted and stay inside the selected character clone.
+        contextA.Profile.Training.Areas.Add(
+            new TrainingAreaConfig { Name = "Scoped area", Region = 24576, X = 120.5f, Y = 98.25f, Radius = 65 }
+        );
+        contextA.Profile.Training.Index = 0;
+        contextA.Profile.Training.Areas[0].IsActive = true;
+        contextA.Profile.Avoidance.AvoidMonsters.Add(MonsterRarity.Champion);
+        manager.SaveConfiguration(characterA.Id, configA);
+
+        var configB = manager.GetConfiguration(characterB.Id);
+        Assert.Empty(configB.Settings.Training.Areas);
+        Assert.Empty(configB.Settings.Avoidance.AvoidMonsters);
+
+        // A subsequent unsaved edit represents Cancel; it must not alter the stored character.
+        var cancelledContext = new CharacterConfigurationContext(manager.GetConfiguration(characterA.Id).Settings);
+        cancelledContext.Profile.Training.Areas[0].Name = "Cancelled rename";
+        cancelledContext.Profile.Training.Areas.Add(new TrainingAreaConfig { Name = "Cancelled addition" });
+
+        var reopenedA = manager.GetConfiguration(characterA.Id);
+        Assert.Single(reopenedA.Settings.Training.Areas);
+        Assert.Equal("Scoped area", reopenedA.Settings.Training.Areas[0].Name);
+        Assert.Equal(0, reopenedA.Settings.Training.Index);
+        Assert.True(reopenedA.Settings.Training.Areas[0].IsActive);
+        Assert.Contains(MonsterRarity.Champion, reopenedA.Settings.Avoidance.AvoidMonsters);
+
+        // Profile switching creates a fresh context; no selected-character data is carried over.
+        var switchedContext = new CharacterConfigurationContext(configB.Settings);
+        Assert.Empty(switchedContext.Profile.Training.Areas);
+        Assert.Empty(switchedContext.Profile.Avoidance.AvoidMonsters);
     }
 
     [Fact]

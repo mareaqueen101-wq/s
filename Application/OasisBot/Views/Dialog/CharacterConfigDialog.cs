@@ -340,9 +340,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.ItemSize = new Size(90, 28);
         _tabs.DrawItem += OnDrawTabItem;
 
-        _tabs.TabPages.Add(
-            CreateGroupedTab("Training", BuildTrainingTab(), BuildTrainingAreasTab(), BuildAvoidanceTab())
-        );
+        _tabs.TabPages.Add(BuildOriginalTrainingTab());
         if (!IsBotbase((_profile.BotbaseName ?? string.Empty).Trim(), "RSBot.Training", "Training"))
             _tabs.TabPages.Add(BuildSelectedBotbaseTab());
         _tabs.TabPages.Add(BuildOriginalSkillsTab());
@@ -427,6 +425,34 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         page.Controls.Add(nestedTabs);
         return page;
+    }
+
+    private TabPage BuildOriginalTrainingTab()
+    {
+        var botbaseView = Kernel.BotbaseManager?.BotsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.Name, "RSBot.Training", StringComparison.OrdinalIgnoreCase)
+        );
+        if (botbaseView is ICharacterConfigurationViewProvider provider)
+        {
+            try
+            {
+                var page = CreateTabPage("Training");
+                _originalTrainingView = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (_originalTrainingView != null)
+                {
+                    _originalTrainingView.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(_originalTrainingView, Kernel.Language);
+                    page.Controls.Add(_originalTrainingView);
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Training view: {ex.Message}");
+            }
+        }
+
+        return CreateGroupedTab("Training", BuildTrainingTab(), BuildTrainingAreasTab(), BuildAvoidanceTab());
     }
 
     private TabPage BuildOriginalProtectionTab()

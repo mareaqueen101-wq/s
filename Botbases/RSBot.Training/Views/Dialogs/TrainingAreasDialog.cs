@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Objects;
+using RSBot.Core.MultiChar;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
 using SDUI.Controls;
@@ -13,12 +14,64 @@ public partial class TrainingAreasDialog : UIWindowBase
 {
     private const string DIALOG_AREA_NAME = "Enter area name";
     private const string DIALOG_AREA_DESC = "Example: For my custom party at jangan";
+    private readonly CharacterConfigurationContext _configurationContext;
+    private readonly System.Collections.Generic.List<TrainingAreaConfig> _scopedAreas;
+    private int _scopedIndex;
+
+    private System.Collections.Generic.List<TrainingAreaConfig> Areas =>
+        _scopedAreas ?? PlayerConfig.Profile.Training.Areas;
 
     public TrainingAreasDialog()
+        : this(null) { }
+
+    public TrainingAreasDialog(CharacterConfigurationContext configurationContext)
     {
+        _configurationContext = configurationContext;
+        if (_configurationContext != null)
+        {
+            var training = _configurationContext.Profile.Training;
+            training.Areas ??= new System.Collections.Generic.List<TrainingAreaConfig>();
+            _scopedAreas = training.Areas.Select(CloneArea).ToList();
+            _scopedIndex = training.Index;
+        }
+
         InitializeComponent();
         UiThemeManager.ApplyToControlTree(this);
+        if (_configurationContext != null)
+            createToolStripMenuItem.Enabled = HasUsableLiveData();
     }
+
+    private bool HasUsableLiveData() =>
+        _configurationContext?.LiveData is { HasLiveSession: true } data && !data.IsStale();
+
+    private static TrainingAreaConfig CloneArea(TrainingAreaConfig area) => new()
+    {
+        Name = area.Name,
+        Radius = area.Radius,
+        Region = area.Region,
+        X = area.X,
+        Y = area.Y,
+        Z = area.Z,
+        IsActive = area.IsActive,
+    };
+
+    private void SaveScopedAreas(int selectedIndex)
+    {
+        if (_configurationContext == null)
+        {
+            PlayerConfig.Profile.Training.Index = selectedIndex;
+            PlayerConfig.Save();
+            return;
+        }
+
+        _configurationContext.Profile.Training.Areas = _scopedAreas.Select(CloneArea).ToList();
+        _configurationContext.Profile.Training.Index = selectedIndex;
+    }
+
+    private TrainingConfig GetTrainingConfig() =>
+        _configurationContext == null
+            ? PlayerConfig.Profile.Training
+            : new TrainingConfig { Areas = _scopedAreas, Index = _scopedIndex };
 
     private void buttonAccept_Click(object sender, EventArgs e)
     {
@@ -36,7 +89,7 @@ public partial class TrainingAreasDialog : UIWindowBase
             DialogResult = DialogResult.Retry;
             return;
         }
-        var trainingConfig = PlayerConfig.Profile.Training;
+        var trainingConfig = GetTrainingConfig();
         var index = selectedItem.Index;
 
         foreach (var area in trainingConfig.Areas)
@@ -71,14 +124,18 @@ public partial class TrainingAreasDialog : UIWindowBase
             trainingConfig.Index = index;
         }
 
-        PlayerConfig.Save();
+        if (_configurationContext != null)
+            _scopedIndex = trainingConfig.Index;
+        SaveScopedAreas(trainingConfig.Index);
     }
 
-    private void TrainingAreas_Load(object sender, EventArgs e)
+    private void UpdateList()
     {
-        var trainingConfig = PlayerConfig.Profile.Training;
+        var selectedIndex = _configurationContext == null ? PlayerConfig.Profile.Training.Index : _scopedIndex;
+        var trainingConfig = GetTrainingConfig();
+        trainingConfig.Index = selectedIndex;
 
-        var selectedIndex = trainingConfig.Index;
+        selectedIndex = trainingConfig.Index;
 
         listView.BeginUpdate();
         listView.Items.Clear();
@@ -123,6 +180,8 @@ public partial class TrainingAreasDialog : UIWindowBase
         listView.EndUpdate();
     }
 
+    private void TrainingAreas_Load(object sender, EventArgs e) => UpdateList();
+
     private void TrainingAreas_FormClosing(object sender, FormClosingEventArgs e)
     {
         if (DialogResult == DialogResult.Retry)
@@ -131,11 +190,14 @@ public partial class TrainingAreasDialog : UIWindowBase
 
     private void createToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        using var dialog = new CreateTrainingAreaDialog();
+        if (_configurationContext != null && !HasUsableLiveData())
+            return;
+
+        using var dialog = new CreateTrainingAreaDialog(_configurationContext);
 
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            var position = Game.Player.Position;
+            var position = dialog.TrainingPosition;
 
             var trainingArea = new Area
             {
@@ -160,7 +222,7 @@ public partial class TrainingAreasDialog : UIWindowBase
                 }
             );
 
-            var areas = PlayerConfig.Profile.Training.Areas;
+            var areas = Areas;
             areas.Add(
                 new TrainingAreaConfig
                 {
@@ -172,7 +234,8 @@ public partial class TrainingAreasDialog : UIWindowBase
                     Radius = trainingArea.Radius,
                 }
             );
-            PlayerConfig.Save();
+            SaveScopedAreas(_configurationContext == null ? PlayerConfig.Profile.Training.Index : _scopedIndex);
+            UpdateList();
         }
     }
 
@@ -182,11 +245,22 @@ public partial class TrainingAreasDialog : UIWindowBase
             return;
 
         var selectedIndex = listView.SelectedIndices[0];
-        var areas = PlayerConfig.Profile.Training.Areas;
+        var areas = Areas;
+        if (selectedIndex < 0 || selectedIndex >= areas.Count)
+            return;
+
         areas.RemoveAt(selectedIndex);
+        var selectedTrainingIndex = _configurationContext == null
+            ? PlayerConfig.Profile.Training.Index
+            : _scopedIndex;
+        if (areas.Count == 0)
+            selectedTrainingIndex = 0;
+        else if (selectedTrainingIndex >= areas.Count)
+            selectedTrainingIndex = areas.Count - 1;
 
-        listView.Items.RemoveAt(selectedIndex);
-
-        PlayerConfig.Save();
+        if (_configurationContext != null)
+            _scopedIndex = selectedTrainingIndex;
+        SaveScopedAreas(selectedTrainingIndex);
+        UpdateList();
     }
 }

@@ -36,6 +36,7 @@ public sealed partial class CharacterConfigDialog
 
     private readonly Func<Task<IpcLiveGameDataPayload>> _liveDataProvider;
     private readonly CharacterConfigurationContext _configurationContext;
+    private Control _originalTrainingView;
     private Control _originalSkillsView;
     private Control _originalProtectionView;
     private readonly System.Windows.Forms.Button _btnQueryLive = new();
@@ -646,6 +647,8 @@ public sealed partial class CharacterConfigDialog
 
             _lastLiveData = data;
             _configurationContext.UpdateLiveData(data);
+            if (_originalTrainingView is ICharacterConfigurationLiveDataConsumer trainingConsumer)
+                trainingConsumer.UpdateCharacterConfigurationLiveData(data);
             if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
                 skillsConsumer.UpdateCharacterConfigurationLiveData(data);
             if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)
@@ -659,6 +662,8 @@ public sealed partial class CharacterConfigDialog
 
             _lastLiveData = null;
             _configurationContext.UpdateLiveData(null);
+            if (_originalTrainingView is ICharacterConfigurationLiveDataConsumer trainingConsumer)
+                trainingConsumer.UpdateCharacterConfigurationLiveData(null);
             if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
                 skillsConsumer.UpdateCharacterConfigurationLiveData(null);
             if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)
