@@ -216,8 +216,13 @@ public sealed partial class CharacterConfigDialog
             AnchorStyles.Top | AnchorStyles.Right;
         AddSmallButton(panel, "Remove", buttonX, 58, 122, (_, _) => RemoveSelectedArea()).Anchor =
             AnchorStyles.Top | AnchorStyles.Right;
-        AddSmallButton(panel, "Record Live Position", buttonX, 90, 122, (_, _) =>
-            RecordLivePositionToTrainingArea()
+        AddSmallButton(
+            panel,
+            "Record Live Position",
+            buttonX,
+            90,
+            122,
+            (_, _) => RecordLivePositionToTrainingArea()
         ).Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
         _txtNewAreaName.PlaceholderText = "New training area name";
