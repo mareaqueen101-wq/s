@@ -568,12 +568,14 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(left, "Mastery Gap", _numMasteryGap, 218);
         _comboMastery.DropDownStyle = ComboBoxStyle.DropDown;
         _comboMastery.Bounds = new Rectangle(156, 248, 250, 25);
-        left.Controls.Add(new System.Windows.Forms.Label
-        {
-            Text = "Selected Mastery",
-            Bounds = new Rectangle(0, 250, 150, 20),
-            TextAlign = ContentAlignment.MiddleLeft,
-        });
+        left.Controls.Add(
+            new System.Windows.Forms.Label
+            {
+                Text = "Selected Mastery",
+                Bounds = new Rectangle(0, 250, 150, 20),
+                TextAlign = ContentAlignment.MiddleLeft,
+            }
+        );
         left.Controls.Add(_comboMastery);
 
         AddSectionLabel(right, "Casting Rules", 0);
