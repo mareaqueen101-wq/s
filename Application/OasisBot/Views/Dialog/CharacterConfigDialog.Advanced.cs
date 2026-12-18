@@ -202,27 +202,38 @@ public sealed partial class CharacterConfigDialog
     private TabPage BuildTrainingAreasTab()
     {
         var page = CreateTabPage("Areas");
-        var panel = CreateColumnPanel(page, 14, 14, 420, 460);
+        var panel = CreateColumnPanel(page, 14, 14, 860, 460);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
         AddSectionLabel(panel, "Multi-Area Training Spots", 0);
-        _listTrainingAreas.Bounds = new Rectangle(0, 26, 308, 132);
+        _listTrainingAreas.Bounds = new Rectangle(0, 26, panel.Width - 146, 180);
+        _listTrainingAreas.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _listTrainingAreas.SelectedIndexChanged += (_, _) => OnTrainingAreaSelected();
         panel.Controls.Add(_listTrainingAreas);
 
-        AddSmallButton(panel, "Set Active", 316, 26, 98, (_, _) => SetSelectedAreaActive());
-        AddSmallButton(panel, "Remove", 316, 58, 98, (_, _) => RemoveSelectedArea());
-        AddSmallButton(panel, "Record Live Pos", 316, 90, 98, (_, _) => RecordLivePositionToTrainingArea());
+        var buttonX = panel.Width - 132;
+        AddSmallButton(panel, "Set Active", buttonX, 26, 122, (_, _) => SetSelectedAreaActive()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Remove", buttonX, 58, 122, (_, _) => RemoveSelectedArea()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Record Live Position", buttonX, 90, 122, (_, _) =>
+            RecordLivePositionToTrainingArea()
+        ).Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
-        _txtNewAreaName.Bounds = new Rectangle(0, 166, 246, 24);
+        _txtNewAreaName.PlaceholderText = "New training area name";
+        _txtNewAreaName.Bounds = new Rectangle(0, 220, panel.Width - 172, 26);
+        _txtNewAreaName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         panel.Controls.Add(_txtNewAreaName);
-        AddSmallButton(panel, "Add Area", 254, 164, 160, (_, _) => AddTrainingArea());
+        AddSmallButton(panel, "Add Area", panel.Width - 160, 218, 150, (_, _) => AddTrainingArea()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
         return page;
     }
 
     private TabPage BuildLureAreaTab()
     {
         var page = CreateTabPage("Area");
-        var panel = CreateColumnPanel(page, 14, 14, 420, 460);
+        var panel = CreateColumnPanel(page, 14, 14, 860, 460);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
         AddSectionLabel(panel, "Lure Area Coordinates", 0);
         AddField(panel, "Lure Region ID", _numLureRegion, 28);
@@ -230,30 +241,38 @@ public sealed partial class CharacterConfigDialog
         AddField(panel, "Lure Pos Y", _numLureY, 88);
         AddField(panel, "Lure Pos Z", _numLureZ, 118);
         AddField(panel, "Lure Radius", _numLureRadius, 148);
-        AddSmallButton(panel, "Record Live Pos to Lure Area", 0, 180, 210, (_, _) => RecordLivePositionToLureArea());
+        AddSmallButton(panel, "Record Live Position", 0, 180, 180, (_, _) => RecordLivePositionToLureArea());
         return page;
     }
 
     private TabPage BuildTradeRoutesTab()
     {
         var page = CreateTabPage("Routes");
-        var panel = CreateColumnPanel(page, 14, 14, 440, 460);
+        var panel = CreateColumnPanel(page, 14, 14, 860, 460);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
         AddSectionLabel(panel, "Trade Route Scripts", 0);
         _comboRouteListName.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboRouteListName.Bounds = new Rectangle(0, 26, 314, 24);
+        _comboRouteListName.Bounds = new Rectangle(0, 26, panel.Width - 118, 26);
+        _comboRouteListName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         _comboRouteListName.SelectedIndexChanged += (_, _) => OnRouteListSelectionChanged();
         panel.Controls.Add(_comboRouteListName);
-        AddSmallButton(panel, "Remove List", 322, 24, 104, (_, _) => RemoveActiveRouteList());
+        AddSmallButton(panel, "Remove List", panel.Width - 104, 26, 104, (_, _) => RemoveActiveRouteList()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
 
-        _txtNewRouteList.Bounds = new Rectangle(0, 58, 314, 24);
+        _txtNewRouteList.PlaceholderText = "New route list name";
+        _txtNewRouteList.Bounds = new Rectangle(0, 60, panel.Width - 118, 26);
+        _txtNewRouteList.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         panel.Controls.Add(_txtNewRouteList);
-        AddSmallButton(panel, "Add Route List", 322, 56, 104, (_, _) => AddRouteList());
-        AddMultilineField(panel, "Script Paths", _txtRouteScripts, 94, 260);
+        AddSmallButton(panel, "Add Route List", panel.Width - 104, 60, 104, (_, _) => AddRouteList()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddMultilineField(panel, "Script Paths", _txtRouteScripts, 98, 260);
+        _txtRouteScripts.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         var routeHint = new System.Windows.Forms.Label
         {
             Text = "Enter one route script file path per line. Changes sync with TradeConfig on Save.",
-            Bounds = new Rectangle(0, 366, 420, 44),
+            Bounds = new Rectangle(0, 366, panel.Width - 10, 44),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
         panel.Controls.Add(routeHint);
         return page;
@@ -930,7 +949,14 @@ public sealed partial class CharacterConfigDialog
         _lblLiveStatus.ForeColor = _lastLiveData?.HasLiveSession == true ? palette.Success : palette.TextSecondary;
     }
 
-    private static void AddSmallButton(Control parent, string text, int x, int y, int width, EventHandler onClick)
+    private static System.Windows.Forms.Button AddSmallButton(
+        Control parent,
+        string text,
+        int x,
+        int y,
+        int width,
+        EventHandler onClick
+    )
     {
         var btn = new System.Windows.Forms.Button
         {
@@ -941,6 +967,7 @@ public sealed partial class CharacterConfigDialog
         btn.FlatAppearance.BorderSize = 1;
         btn.Click += onClick;
         parent.Controls.Add(btn);
+        return btn;
     }
 
     private sealed class LiveSkillChoice

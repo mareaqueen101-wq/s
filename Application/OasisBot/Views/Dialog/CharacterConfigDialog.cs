@@ -78,6 +78,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private readonly SDUI.Controls.CheckBox _chkAutoMastery = new();
     private readonly SDUI.Controls.CheckBox _chkMasteryStopped = new();
     private readonly NumUpDown _numMasteryGap = CreateNum(0, 99);
+    private readonly System.Windows.Forms.TextBox _txtSelectedMastery = new();
+    private readonly SDUI.Controls.CheckBox _chkShowAttacks = new();
+    private readonly SDUI.Controls.CheckBox _chkShowBuffs = new();
+    private readonly SDUI.Controls.CheckBox _chkHideLowerLevelSkills = new();
 
     // Protection controls
     private readonly SDUI.Controls.CheckBox _chkUseHpPot = new();
@@ -92,6 +96,15 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private readonly NumUpDown _numVigorMpPct = CreateNum(1, 100);
     private readonly SDUI.Controls.CheckBox _chkUniversalPills = new();
     private readonly SDUI.Controls.CheckBox _chkAbnormalPot = new();
+    private readonly SDUI.Controls.CheckBox _chkUseSkillHp = new();
+    private readonly NumUpDown _numSkillHpPct = CreateNum(1, 100);
+    private readonly NumUpDown _numHpSkillId = CreateNum(0, int.MaxValue);
+    private readonly SDUI.Controls.CheckBox _chkUseSkillMp = new();
+    private readonly NumUpDown _numSkillMpPct = CreateNum(1, 100);
+    private readonly NumUpDown _numMpSkillId = CreateNum(0, int.MaxValue);
+    private readonly SDUI.Controls.CheckBox _chkUseBadStatusSkill = new();
+    private readonly NumUpDown _numBadStatusSkillId = CreateNum(0, int.MaxValue);
+    private readonly SDUI.Controls.CheckBox _chkIncreaseWhenStopped = new();
     private readonly SDUI.Controls.CheckBox _chkAutoHammer = new();
     private readonly SDUI.Controls.CheckBox _chkCheckDead = new();
     private readonly NumUpDown _numDeadTimeout = CreateNum(0, 3600);
@@ -330,7 +343,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.TabPages.Add(BuildMapTab());
         _tabs.TabPages.Add(BuildAlarmsStatsTab());
         _tabs.TabPages.Add(BuildChatTab());
-        _tabs.TabPages.Add(BuildLogTab());
         _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
@@ -379,10 +391,18 @@ public sealed partial class CharacterConfigDialog : UIWindow
         value.Equals(fullName, StringComparison.OrdinalIgnoreCase)
         || value.Equals(shortName, StringComparison.OrdinalIgnoreCase);
 
-    private static TabPage CreateGroupedTab(string title, params TabPage[] sections)
+    private TabPage CreateGroupedTab(string title, params TabPage[] sections)
     {
         var page = CreateTabPage(title);
-        var nestedTabs = new System.Windows.Forms.TabControl { Dock = DockStyle.Fill, Padding = new Point(8, 4) };
+        var nestedTabs = new System.Windows.Forms.TabControl
+        {
+            Dock = DockStyle.Fill,
+            DrawMode = TabDrawMode.OwnerDrawFixed,
+            ItemSize = new Size(112, 28),
+            Padding = new Point(8, 4),
+            SizeMode = TabSizeMode.Fixed,
+        };
+        nestedTabs.DrawItem += OnDrawTabItem;
         foreach (var section in sections)
             nestedTabs.TabPages.Add(section);
 
@@ -413,9 +433,6 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(panel, "Last Whisper", _txtLastWhisper, 214);
         return page;
     }
-
-    private TabPage BuildLogTab() =>
-        BuildInfoTab("Log", "Logs are shown in Bot Manager and are already isolated per character.");
 
     private TabPage BuildAlchemyTab() =>
         BuildInfoTab(
@@ -482,8 +499,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private TabPage BuildSkillsTab()
     {
         var page = CreateTabPage("Skills");
-        var left = CreateColumnPanel(page, 14, 14, 340, 390);
-        var right = CreateColumnPanel(page, 370, 14, 340, 390);
+        var left = CreateColumnPanel(page, 14, 14, 420, 490);
+        var right = CreateColumnPanel(page, 450, 14, 420, 490);
 
         AddSectionLabel(left, "Key Skill IDs", 0);
         AddField(left, "Imbue Skill ID", _numImbueId, 26);
@@ -492,13 +509,14 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddSectionLabel(left, "Buff Skill IDs (comma-separated)", 132);
         _txtBuffSkills.Multiline = true;
         _txtBuffSkills.ScrollBars = ScrollBars.Vertical;
-        _txtBuffSkills.Bounds = new Rectangle(0, 158, 330, 86);
+        _txtBuffSkills.Bounds = new Rectangle(0, 158, 410, 86);
         left.Controls.Add(_txtBuffSkills);
 
         AddSectionLabel(left, "Auto Mastery", 260);
         AddCheck(left, _chkAutoMastery, "Auto-learn mastery", 286);
         AddCheck(left, _chkMasteryStopped, "Only when bot stopped", 310);
         AddField(left, "Mastery Gap", _numMasteryGap, 338);
+        AddField(left, "Selected Mastery Code", _txtSelectedMastery, 376, 250);
 
         AddSectionLabel(right, "Casting Rules", 0);
         AddCheck(right, _chkSkillsInOrder, "Use skills in order", 26);
@@ -509,20 +527,24 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheck(right, _chkUseTeleport, "Use teleport skill", 146);
         AddCheck(right, _chkWarlockMode, "Warlock mode", 170);
         AddCheck(right, _chkDoNotAttack, "Do not attack", 194);
+        AddSectionLabel(right, "Skill List Filters", 232);
+        AddCheck(right, _chkShowAttacks, "Show attacks", 258);
+        AddCheck(right, _chkShowBuffs, "Show buffs", 282);
+        AddCheck(right, _chkHideLowerLevelSkills, "Hide lower-level skills", 306);
 
-        AddSectionLabel(right, "Resurrection", 232);
-        AddCheck(right, _chkAcceptRes, "Accept resurrection", 258);
-        AddCheck(right, _chkResParty, "Resurrect party members", 282);
-        AddField(right, "Res Delay (s)", _numResDelay, 310);
-        AddField(right, "Res Radius", _numResRadius, 342);
+        AddSectionLabel(right, "Resurrection", 342);
+        AddCheck(right, _chkAcceptRes, "Accept resurrection", 368);
+        AddCheck(right, _chkResParty, "Resurrect party members", 392);
+        AddField(right, "Res Delay (s)", _numResDelay, 420);
+        AddField(right, "Res Radius", _numResRadius, 452);
         return page;
     }
 
     private TabPage BuildProtectionTab()
     {
         var page = CreateTabPage("Protection");
-        var left = CreateColumnPanel(page, 14, 14, 340, 396);
-        var right = CreateColumnPanel(page, 370, 14, 340, 396);
+        var left = CreateColumnPanel(page, 14, 14, 420, 700);
+        var right = CreateColumnPanel(page, 450, 14, 420, 700);
 
         AddSectionLabel(left, "Potions & Recovery", 0);
         AddCheck(left, _chkUseHpPot, "Use HP potions", 24);
@@ -548,6 +570,16 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheck(left, _chkUsePetHgp, "Use Pet HGP", 370);
         AddField(left, "Pet HGP %", _numPetHgpPct, 392);
 
+        AddSectionLabel(left, "Skill-Based Recovery", 430);
+        AddCheck(left, _chkUseSkillHp, "Use HP recovery skill", 456);
+        AddField(left, "HP Skill %", _numSkillHpPct, 482);
+        AddField(left, "HP Skill ID", _numHpSkillId, 512);
+        AddCheck(left, _chkUseSkillMp, "Use MP recovery skill", 542);
+        AddField(left, "MP Skill %", _numSkillMpPct, 568);
+        AddField(left, "MP Skill ID", _numMpSkillId, 598);
+        AddCheck(left, _chkUseBadStatusSkill, "Use bad-status skill", 628);
+        AddField(left, "Bad-status Skill ID", _numBadStatusSkillId, 654);
+
         AddSectionLabel(right, "Return to Town & Safety", 0);
         AddCheck(right, _chkCheckDead, "Check dead", 24);
         AddField(right, "Dead Timeout (s)", _numDeadTimeout, 48);
@@ -570,6 +602,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheckAt(right, _chkAutoInt, "INT", 180, 386, 68);
         _numPtsInt.Bounds = new Rectangle(250, 384, 80, 25);
         right.Controls.Add(_numPtsInt);
+        AddCheck(right, _chkIncreaseWhenStopped, "Increase stats when bot is stopped", 420);
         return page;
     }
 
@@ -819,6 +852,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _chkAutoMastery.Checked = skills.AutoLearnMastery;
         _chkMasteryStopped.Checked = skills.LearnMasteryWhenBotStopped;
         _numMasteryGap.Value = Clamp(_numMasteryGap, skills.MasteryGap);
+        _txtSelectedMastery.Text = skills.SelectedMastery;
+        _chkShowAttacks.Checked = skills.ShowAttacks;
+        _chkShowBuffs.Checked = skills.ShowBuffs;
+        _chkHideLowerLevelSkills.Checked = skills.HideLowerLevelSkills;
 
         var prot = s.Protection ??= new ProtectionConfig();
         _chkUseHpPot.Checked = prot.UseHpPotions;
@@ -833,6 +870,15 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _numVigorMpPct.Value = Clamp(_numVigorMpPct, prot.MinPlayerMpVigorPercent);
         _chkUniversalPills.Checked = prot.UseUniversalPills;
         _chkAbnormalPot.Checked = prot.UseAbnormalStatePotion;
+        _chkUseSkillHp.Checked = prot.UseSkillHp;
+        _numSkillHpPct.Value = Clamp(_numSkillHpPct, prot.MinSkillHpPercent);
+        _numHpSkillId.Value = Clamp(_numHpSkillId, prot.HpSkillId ?? 0);
+        _chkUseSkillMp.Checked = prot.UseSkillMp;
+        _numSkillMpPct.Value = Clamp(_numSkillMpPct, prot.MinSkillMpPercent);
+        _numMpSkillId.Value = Clamp(_numMpSkillId, prot.MpSkillId ?? 0);
+        _chkUseBadStatusSkill.Checked = prot.UseBadStatusSkill;
+        _numBadStatusSkillId.Value = Clamp(_numBadStatusSkillId, prot.BadStatusSkillId ?? 0);
+        _chkIncreaseWhenStopped.Checked = prot.IncreaseWhenBotStopped;
         _chkAutoHammer.Checked = prot.AutoRepairWeaponWithHammer;
         _chkCheckDead.Checked = prot.CheckDead;
         _numDeadTimeout.Value = Clamp(_numDeadTimeout, prot.DeadTimeoutSeconds);
@@ -1114,6 +1160,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         skills.AutoLearnMastery = _chkAutoMastery.Checked;
         skills.LearnMasteryWhenBotStopped = _chkMasteryStopped.Checked;
         skills.MasteryGap = (int)_numMasteryGap.Value;
+        skills.SelectedMastery = _txtSelectedMastery.Text.Trim();
+        skills.ShowAttacks = _chkShowAttacks.Checked;
+        skills.ShowBuffs = _chkShowBuffs.Checked;
+        skills.HideLowerLevelSkills = _chkHideLowerLevelSkills.Checked;
 
         var prot = s.Protection ??= new ProtectionConfig();
         prot.UseHpPotions = _chkUseHpPot.Checked;
@@ -1128,6 +1178,15 @@ public sealed partial class CharacterConfigDialog : UIWindow
         prot.MinPlayerMpVigorPercent = (int)_numVigorMpPct.Value;
         prot.UseUniversalPills = _chkUniversalPills.Checked;
         prot.UseAbnormalStatePotion = _chkAbnormalPot.Checked;
+        prot.UseSkillHp = _chkUseSkillHp.Checked;
+        prot.MinSkillHpPercent = (int)_numSkillHpPct.Value;
+        prot.HpSkillId = (uint)_numHpSkillId.Value;
+        prot.UseSkillMp = _chkUseSkillMp.Checked;
+        prot.MinSkillMpPercent = (int)_numSkillMpPct.Value;
+        prot.MpSkillId = (uint)_numMpSkillId.Value;
+        prot.UseBadStatusSkill = _chkUseBadStatusSkill.Checked;
+        prot.BadStatusSkillId = (uint)_numBadStatusSkillId.Value;
+        prot.IncreaseWhenBotStopped = _chkIncreaseWhenStopped.Checked;
         prot.AutoRepairWeaponWithHammer = _chkAutoHammer.Checked;
         prot.CheckDead = _chkCheckDead.Checked;
         prot.DeadTimeoutSeconds = (int)_numDeadTimeout.Value;
@@ -1313,8 +1372,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private void OnDrawTabItem(object sender, DrawItemEventArgs e)
     {
+        if (sender is not System.Windows.Forms.TabControl tabs || e.Index < 0 || e.Index >= tabs.TabPages.Count)
+            return;
+
         var palette = UiThemeManager.Current;
-        var selected = e.Index == _tabs.SelectedIndex;
+        var selected = e.Index == tabs.SelectedIndex;
         var bg = selected ? palette.PrimaryAccent : palette.Surface;
         var fg = selected ? Color.White : palette.TextPrimary;
 
@@ -1322,11 +1384,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
         e.Graphics.FillRectangle(brush, e.Bounds);
         TextRenderer.DrawText(
             e.Graphics,
-            _tabs.TabPages[e.Index].Text,
+            tabs.TabPages[e.Index].Text,
             Font,
             e.Bounds,
             fg,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
         );
     }
 
@@ -1376,6 +1438,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
             {
                 continue;
             }
+            else if (c is System.Windows.Forms.TabControl tabControl)
+            {
+                tabControl.BackColor = palette.ContentBackground;
+                tabControl.ForeColor = palette.TextPrimary;
+            }
             else if (c is TabPage tp)
             {
                 tp.BackColor = palette.ContentBackground;
@@ -1414,15 +1481,15 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private static void AddSectionLabel(Control parent, string text, int y)
     {
-        parent.Controls.Add(
-            new System.Windows.Forms.Label
-            {
-                Text = text,
-                Tag = "heading",
-                Font = UiDesignTokens.GetFont(UiFontRole.BodyBold),
-                Bounds = new Rectangle(0, y, parent.Width - 4, 20),
-            }
-        );
+        var label = new System.Windows.Forms.Label
+        {
+            Text = text,
+            Tag = "heading",
+            Font = UiDesignTokens.GetFont(UiFontRole.BodyBold),
+            Bounds = new Rectangle(0, y, parent.Width - 4, 20),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        parent.Controls.Add(label);
     }
 
     private static void AddField(Control parent, string label, Control input, int y, int inputWidth = 174)
