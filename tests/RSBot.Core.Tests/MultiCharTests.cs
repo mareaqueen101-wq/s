@@ -184,6 +184,27 @@ public sealed class MultiCharTests : IDisposable
         cfgA.Settings.Skills.BuffSkills.Add(1001);
         cfgA.Settings.Pickup.PickupEverything = true;
         cfgA.Settings.Party.MasterCharacterName = "LeaderA";
+        cfgA.Settings.Party.Matching.Title = "PartyA";
+        cfgA.Settings.Party.Matching.AutoAccept = false;
+        cfgA.Settings.Party.Buffing.SelectedGroup = "GroupA";
+        cfgA.Settings.Party.Buffing.Groups.Add("GroupA");
+        cfgA.Settings.Party.Buffing.Members = "MemberA|GroupA|1001;";
+        cfgA.Settings.Inventory.AutoSort = false;
+        cfgA.Settings.Inventory.ItemsAtTrainplace.Add("ITEM_TEST");
+        cfgA.Settings.Shopping.AccessoryGroup.Add("ACCESSORY_GROUP_A");
+        cfgA.Settings.Shopping.PotionGroup.Add("POTION_GROUP_A");
+        cfgA.Settings.Shopping.ProtectorGroup.Add("PROTECTOR_GROUP_A");
+        cfgA.Settings.Shopping.StableGroup.Add("STABLE_GROUP_A");
+        cfgA.Settings.Shopping.WeaponGroup.Add("WEAPON_GROUP_A");
+        cfgA.Settings.Shopping.Enabled = false;
+        cfgA.Settings.Shopping.RepairGear = false;
+        cfgA.Settings.Shopping.SellList.Add("ITEM_SELL_ONLY_A");
+        cfgA.Settings.Trade.RouteScripts["A"] = new List<string> { "route-a.txt" };
+        cfgA.Settings.Statistics.Deaths = false;
+        cfgA.Settings.Alarms.PlayTigerGirl = true;
+        cfgA.Settings.Commands.EmoticonNo = "stop-a";
+        cfgA.Settings.Quests.TrackedQuests.Add(1234);
+        cfgA.Settings.AutoSelectUniqueOnMap = true;
         manager.SaveConfiguration(charA.Id, cfgA);
 
         // Mutate the caller's object after save to verify no shared reference leaks back.
@@ -198,12 +219,84 @@ public sealed class MultiCharTests : IDisposable
         Assert.Equal(new uint[] { 1001 }, loadedA.Settings.Skills.BuffSkills);
         Assert.True(loadedA.Settings.Pickup.PickupEverything);
         Assert.Equal("LeaderA", loadedA.Settings.Party.MasterCharacterName);
+        Assert.Equal("PartyA", loadedA.Settings.Party.Matching.Title);
+        Assert.False(loadedA.Settings.Party.Matching.AutoAccept);
+        Assert.Equal("GroupA", loadedA.Settings.Party.Buffing.SelectedGroup);
+        Assert.Contains("GroupA", loadedA.Settings.Party.Buffing.Groups);
+        Assert.Equal("MemberA|GroupA|1001;", loadedA.Settings.Party.Buffing.Members);
+        Assert.False(loadedA.Settings.Inventory.AutoSort);
+        Assert.Equal(new[] { "ITEM_TEST" }, loadedA.Settings.Inventory.ItemsAtTrainplace);
+        Assert.False(loadedA.Settings.Shopping.Enabled);
+        Assert.False(loadedA.Settings.Shopping.RepairGear);
+        Assert.Equal(new[] { "ACCESSORY_GROUP_A" }, loadedA.Settings.Shopping.AccessoryGroup);
+        Assert.Equal(new[] { "POTION_GROUP_A" }, loadedA.Settings.Shopping.PotionGroup);
+        Assert.Equal(new[] { "PROTECTOR_GROUP_A" }, loadedA.Settings.Shopping.ProtectorGroup);
+        Assert.Equal(new[] { "STABLE_GROUP_A" }, loadedA.Settings.Shopping.StableGroup);
+        Assert.Equal(new[] { "WEAPON_GROUP_A" }, loadedA.Settings.Shopping.WeaponGroup);
+        Assert.Equal(new[] { "ITEM_SELL_ONLY_A" }, loadedA.Settings.Shopping.SellList);
+        Assert.Equal(new[] { "route-a.txt" }, loadedA.Settings.Trade.RouteScripts["A"]);
+        Assert.False(loadedA.Settings.Statistics.Deaths);
+        Assert.True(loadedA.Settings.Alarms.PlayTigerGirl);
+        Assert.Equal("stop-a", loadedA.Settings.Commands.EmoticonNo);
+        Assert.Equal(new uint[] { 1234 }, loadedA.Settings.Quests.TrackedQuests);
+        Assert.True(loadedA.Settings.AutoSelectUniqueOnMap);
 
         Assert.Empty(loadedB.Settings.Training.Areas);
         Assert.Equal(75, loadedB.Settings.Protection.MinHpPotionPercent);
         Assert.Empty(loadedB.Settings.Skills.BuffSkills);
         Assert.False(loadedB.Settings.Pickup.PickupEverything);
         Assert.Equal(string.Empty, loadedB.Settings.Party.MasterCharacterName);
+        Assert.Equal("For opening hunting on the silkroad!", loadedB.Settings.Party.Matching.Title);
+        Assert.True(loadedB.Settings.Party.Matching.AutoAccept);
+        Assert.Equal("Default", loadedB.Settings.Party.Buffing.SelectedGroup);
+        Assert.Equal(new[] { "Default" }, loadedB.Settings.Party.Buffing.Groups);
+        Assert.Empty(loadedB.Settings.Party.Buffing.Members);
+        Assert.True(loadedB.Settings.Inventory.AutoSort);
+        Assert.Empty(loadedB.Settings.Inventory.ItemsAtTrainplace);
+        Assert.True(loadedB.Settings.Shopping.Enabled);
+        Assert.True(loadedB.Settings.Shopping.RepairGear);
+        Assert.Empty(loadedB.Settings.Shopping.AccessoryGroup);
+        Assert.Empty(loadedB.Settings.Shopping.PotionGroup);
+        Assert.Empty(loadedB.Settings.Shopping.ProtectorGroup);
+        Assert.Empty(loadedB.Settings.Shopping.StableGroup);
+        Assert.Empty(loadedB.Settings.Shopping.WeaponGroup);
+        Assert.Empty(loadedB.Settings.Shopping.SellList);
+        Assert.Empty(loadedB.Settings.Trade.RouteScripts);
+        Assert.True(loadedB.Settings.Statistics.Deaths);
+        Assert.False(loadedB.Settings.Alarms.PlayTigerGirl);
+        Assert.Equal("stop", loadedB.Settings.Commands.EmoticonNo);
+        Assert.Empty(loadedB.Settings.Quests.TrackedQuests);
+        Assert.False(loadedB.Settings.AutoSelectUniqueOnMap);
+    }
+
+    [Fact]
+    public void UnsavedDialogEdits_AreDiscardedWhenCancelledAndProfilesRemainIsolated()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        var charA = manager.AddCharacter(MakeProfile("CancelA"));
+        var charB = manager.AddCharacter(MakeProfile("CancelB"));
+
+        var initialA = manager.GetConfiguration(charA.Id);
+        initialA.Settings.Training.AttackWeakerFirst = true;
+        manager.SaveConfiguration(charA.Id, initialA);
+        var initialB = manager.GetConfiguration(charB.Id);
+        initialB.Settings.Training.AttackWeakerFirst = false;
+        manager.SaveConfiguration(charB.Id, initialB);
+
+        // CharacterConfigDialog edits a deep clone and only calls SaveConfiguration after OK.
+        var cancelledEdit = manager.GetConfiguration(charA.Id);
+        cancelledEdit.Settings.Training.AttackWeakerFirst = false;
+        cancelledEdit.Settings.Party.MasterCharacterName = "must-not-persist";
+        // Simulate Cancel: deliberately do not call SaveConfiguration.
+
+        var switchedToB = manager.GetConfiguration(charB.Id);
+        Assert.False(switchedToB.Settings.Training.AttackWeakerFirst);
+        Assert.Equal(string.Empty, switchedToB.Settings.Party.MasterCharacterName);
+
+        var reopenedA = manager.GetConfiguration(charA.Id);
+        Assert.True(reopenedA.Settings.Training.AttackWeakerFirst);
+        Assert.Equal(string.Empty, reopenedA.Settings.Party.MasterCharacterName);
     }
 
     [Fact]

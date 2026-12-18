@@ -249,9 +249,30 @@ public sealed class IpcSkillInfo
     public byte Level { get; set; }
     public uint MasteryId { get; set; }
     public bool IsPassive { get; set; }
+    public bool IsAbility { get; set; }
+    public bool IsAttack { get; set; }
+    public bool IsLowLevel { get; set; }
     public bool TargetsEnemy { get; set; }
     public bool TargetsSelf { get; set; }
     public bool TargetsParty { get; set; }
+}
+
+public sealed class IpcPartyMemberInfo
+{
+    public string Name { get; set; } = string.Empty;
+    public byte Level { get; set; }
+    public string Guild { get; set; } = string.Empty;
+    public uint MasteryId1 { get; set; }
+    public uint MasteryId2 { get; set; }
+    public string Position { get; set; } = string.Empty;
+}
+
+public sealed class IpcMasteryInfo
+{
+    public uint Id { get; set; }
+    public byte Level { get; set; }
+    public string NameCode { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
 }
 
 public sealed class IpcItemInfo
@@ -282,6 +303,9 @@ public sealed class IpcLiveGameDataPayload
     public int TotalInventoryCount { get; set; }
     public System.Collections.Generic.List<string> Warnings { get; set; } = new();
     public System.Collections.Generic.List<IpcSkillInfo> KnownSkills { get; set; } = new();
+    public System.Collections.Generic.List<IpcSkillInfo> ActiveBuffs { get; set; } = new();
+    public System.Collections.Generic.List<IpcMasteryInfo> KnownMasteries { get; set; } = new();
+    public System.Collections.Generic.List<IpcPartyMemberInfo> LivePartyMembers { get; set; } = new();
     public System.Collections.Generic.List<string> PartyMembers { get; set; } = new();
     public System.Collections.Generic.List<IpcItemInfo> InventoryItems { get; set; } = new();
     public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;

@@ -34,6 +34,10 @@ public sealed partial class CharacterConfigDialog
     private readonly Func<Task<IpcLiveGameDataPayload>> _liveDataProvider;
     private readonly System.Windows.Forms.Button _btnQueryLive = new();
     private readonly System.Windows.Forms.Label _lblLiveStatus = new();
+    private readonly System.Windows.Forms.Label _lblMapPosition = new();
+    private readonly System.Windows.Forms.Label _lblInventoryStatus = new();
+    private readonly System.Windows.Forms.Label _lblNavMeshPosition = new();
+    private readonly SDUI.Controls.ComboBox _comboMastery = new();
 
     private IpcLiveGameDataPayload _lastLiveData;
 
@@ -41,7 +45,39 @@ public sealed partial class CharacterConfigDialog
     private readonly SDUI.Controls.ComboBox _comboMatrixRarity = new();
     private readonly System.Windows.Forms.ListBox _listMatrixSkills = new();
     private readonly NumUpDown _numMatrixSkillId = CreateNum(0, int.MaxValue);
-    private readonly SDUI.Controls.ComboBox _comboLiveSkills = new();
+    private readonly System.Windows.Forms.CheckedListBox _listAvoidMonsters = new() { CheckOnClick = true };
+    private readonly System.Windows.Forms.CheckedListBox _listPreferMonsters = new() { CheckOnClick = true };
+    private readonly System.Windows.Forms.CheckedListBox _listBerserkMonsters = new() { CheckOnClick = true };
+    private readonly System.Windows.Forms.ListView _listPlayerSkills = new()
+    {
+        View = System.Windows.Forms.View.Details,
+        FullRowSelect = true,
+        HideSelection = false,
+        MultiSelect = false,
+        HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable,
+    };
+    private readonly System.Windows.Forms.ListView _listLiveInventory = new()
+    {
+        View = System.Windows.Forms.View.Details,
+        FullRowSelect = true,
+        HideSelection = false,
+    };
+    private readonly System.Windows.Forms.ListView _listActiveBuffs = new()
+    {
+        View = System.Windows.Forms.View.Details,
+        FullRowSelect = true,
+        HideSelection = false,
+        HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable,
+    };
+    private readonly System.Windows.Forms.ListBox _listBuffSkills = new();
+    private readonly System.Windows.Forms.ListView _listLiveParty = new()
+    {
+        View = System.Windows.Forms.View.Details,
+        FullRowSelect = true,
+        HideSelection = false,
+    };
+    private readonly NumUpDown _numBuffSkillId = CreateNum(0, int.MaxValue);
+    private readonly List<uint> _buffSkillIds = new();
     private readonly Dictionary<int, List<uint>> _attackMatrix = new();
     private int _activeRarityIndex;
 
@@ -104,98 +140,180 @@ public sealed partial class CharacterConfigDialog
 
     private TabPage BuildSkillMatrixTab()
     {
-        var page = CreateTabPage("Skill Matrix");
-        var left = CreateColumnPanel(page, 14, 14, 420, 450);
-        var right = CreateColumnPanel(page, 450, 14, 440, 450);
+        var page = CreateTabPage("Attacking skills");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
-        AddSectionLabel(left, "Attack Skill Priority by Monster Rarity", 0);
+        AddSectionLabel(panel, "Attacking Skills — select monster type, then order the skills to use", 0);
         _comboMatrixRarity.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboMatrixRarity.Items.AddRange(SkillRarityNames);
         _comboMatrixRarity.SelectedIndex = 0;
-        _comboMatrixRarity.Bounds = new Rectangle(0, 26, 260, 24);
+        _comboMatrixRarity.Bounds = new Rectangle(0, 28, 300, 26);
         _comboMatrixRarity.SelectedIndexChanged += (_, _) => OnMatrixRarityChanged();
-        left.Controls.Add(_comboMatrixRarity);
+        panel.Controls.Add(_comboMatrixRarity);
 
-        _listMatrixSkills.Bounds = new Rectangle(0, 58, 300, 260);
-        left.Controls.Add(_listMatrixSkills);
+        _listMatrixSkills.Bounds = new Rectangle(0, 64, panel.Width - 142, 270);
+        _listMatrixSkills.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        _listMatrixSkills.IntegralHeight = false;
+        panel.Controls.Add(_listMatrixSkills);
 
-        AddSmallButton(left, "Move Up", 310, 58, 96, (_, _) => MoveMatrixSkill(-1));
-        AddSmallButton(left, "Move Down", 310, 90, 96, (_, _) => MoveMatrixSkill(1));
-        AddSmallButton(left, "Remove", 310, 122, 96, (_, _) => RemoveSelectedMatrixSkill());
+        var buttonX = panel.Width - 130;
+        AddSmallButton(panel, "Move Up", buttonX, 64, 120, (_, _) => MoveMatrixSkill(-1)).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Move Down", buttonX, 96, 120, (_, _) => MoveMatrixSkill(1)).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Remove", buttonX, 128, 120, (_, _) => RemoveSelectedMatrixSkill()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
 
-        AddSectionLabel(left, "Add Skill ID Manually", 332);
-        _numMatrixSkillId.Bounds = new Rectangle(0, 358, 170, 24);
-        left.Controls.Add(_numMatrixSkillId);
-        AddSmallButton(left, "Add to Rarity", 178, 356, 122, (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value));
-
-        AddSectionLabel(right, "Live Learned Skills (requires active game session)", 0);
-        _comboLiveSkills.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboLiveSkills.Bounds = new Rectangle(0, 26, 420, 24);
-        right.Controls.Add(_comboLiveSkills);
-
-        AddSmallButton(right, "Add Attack -> Rarity", 0, 60, 140, (_, _) => AddLiveSkillToMatrix());
-        AddSmallButton(right, "Add to Buff List", 148, 60, 132, (_, _) => AddLiveSkillToBuffs());
-        AddSmallButton(right, "Set Imbue", 288, 60, 132, (_, _) => SetLiveSkillId(_numImbueId, "Imbue"));
-        AddSmallButton(right, "Set Teleport", 0, 92, 140, (_, _) => SetLiveSkillId(_numTeleportId, "Teleport"));
-        AddSmallButton(right, "Set Resurrection", 148, 92, 132, (_, _) => SetLiveSkillId(_numResId, "Resurrection"));
+        AddSectionLabel(panel, "Add Skill ID (manual/offline editing)", 348);
+        _numMatrixSkillId.Bounds = new Rectangle(0, 374, 180, 26);
+        panel.Controls.Add(_numMatrixSkillId);
+        AddSmallButton(panel, "Add Attack", 190, 372, 130, (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value));
 
         var note = new System.Windows.Forms.Label
         {
-            Text =
-                "Rarity indices match RSBot.Skills (0=General .. 9=Event).\r\n"
-                + "No placeholder skills are generated when offline; enter IDs manually or query a logged-in session.",
-            Bounds = new Rectangle(0, 138, 420, 56),
+            Text = "Attack order and per-monster-type lists are saved only to this character's profile.",
+            Bounds = new Rectangle(0, 414, panel.Width - 10, 36),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
-        right.Controls.Add(note);
+        panel.Controls.Add(note);
+        return page;
+    }
 
+    private TabPage BuildBuffSkillsTab()
+    {
+        var page = CreateTabPage("Buffing skills");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        AddSectionLabel(panel, "Buffing Skills — maintain the selected cast order", 0);
+
+        _listBuffSkills.Bounds = new Rectangle(0, 28, panel.Width - 142, 292);
+        _listBuffSkills.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        _listBuffSkills.IntegralHeight = false;
+        panel.Controls.Add(_listBuffSkills);
+
+        var buttonX = panel.Width - 130;
+        AddSmallButton(panel, "Move Up", buttonX, 28, 120, (_, _) => MoveBuffSkill(-1)).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Move Down", buttonX, 60, 120, (_, _) => MoveBuffSkill(1)).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+        AddSmallButton(panel, "Remove", buttonX, 92, 120, (_, _) => RemoveBuffSkill()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
+
+        AddSectionLabel(panel, "Add Skill ID (manual/offline editing)", 334);
+        _numBuffSkillId.Bounds = new Rectangle(0, 360, 180, 26);
+        panel.Controls.Add(_numBuffSkillId);
+        AddSmallButton(panel, "Add Buff", 190, 358, 130, (_, _) => AddBuffSkill((uint)_numBuffSkillId.Value));
+        return page;
+    }
+
+    private TabPage BuildPlayerSkillsTab()
+    {
+        var page = CreateTabPage("Player skills");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        AddCheckAt(panel, _chkShowAttacks, "Attacks", 0, 0, 96);
+        AddCheckAt(panel, _chkShowBuffs, "Buffs", 102, 0, 86);
+        AddCheckAt(panel, _chkHideLowerLevelSkills, "Hide lower-level skills", 194, 0, 200);
+        _chkShowAttacks.CheckedChanged += (_, _) => RefreshLiveSkillLists();
+        _chkShowBuffs.CheckedChanged += (_, _) => RefreshLiveSkillLists();
+        _chkHideLowerLevelSkills.CheckedChanged += (_, _) => RefreshLiveSkillLists();
+
+        _listPlayerSkills.Columns.Add("Name", 480);
+        _listPlayerSkills.Columns.Add("Level", 80);
+        _listPlayerSkills.Columns.Add("Type", 100);
+        _listPlayerSkills.Bounds = new Rectangle(0, 32, panel.Width, 330);
+        _listPlayerSkills.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        panel.Controls.Add(_listPlayerSkills);
+
+        var btnY = 374;
+        AddSmallButton(panel, "Add to Attacks", 0, btnY, 130, (_, _) => AddLiveSkillToMatrix());
+        AddSmallButton(panel, "Add to Buffs", 138, btnY, 130, (_, _) => AddLiveSkillToBuffs());
+        AddSmallButton(panel, "Set Imbue", 276, btnY, 108, (_, _) => SetLiveSkillId(_numImbueId, "Imbue"));
+        AddSmallButton(panel, "Set Teleport", 392, btnY, 116, (_, _) => SetLiveSkillId(_numTeleportId, "Teleport"));
+        AddSmallButton(panel, "Set Resurrection", 516, btnY, 140, (_, _) => SetLiveSkillId(_numResId, "Resurrection"));
+
+        var hint = new System.Windows.Forms.Label
+        {
+            Text = "Known skills are supplied by the selected bot's live IPC snapshot. Offline, use the ID editors on the skills tabs.",
+            Bounds = new Rectangle(0, 414, panel.Width - 10, 38),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        panel.Controls.Add(hint);
+        return page;
+    }
+
+    private TabPage BuildActiveBuffsTab()
+    {
+        var page = CreateTabPage("Active buffs");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        _listActiveBuffs.Columns.Add("Name", 560);
+        _listActiveBuffs.Columns.Add("Level", 90);
+        _listActiveBuffs.Bounds = new Rectangle(0, 0, panel.Width, 360);
+        _listActiveBuffs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        panel.Controls.Add(_listActiveBuffs);
+        var hint = new System.Windows.Forms.Label
+        {
+            Text = "Active buffs are read-only live data. The list is empty while offline; it is never synthesized from configured skills.",
+            Bounds = new Rectangle(0, 378, panel.Width - 10, 56),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        panel.Controls.Add(hint);
+        return page;
+    }
+
+    private TabPage BuildPartyLiveTab()
+    {
+        var page = CreateTabPage("Party members");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 470);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        AddSectionLabel(panel, "Live party members (read-only)", 0);
+        _listLiveParty.Columns.Add("Name", 220);
+        _listLiveParty.Columns.Add("Level", 60);
+        _listLiveParty.Columns.Add("Guild", 180);
+        _listLiveParty.Columns.Add("Masteries", 140);
+        _listLiveParty.Columns.Add("Location", 180);
+        _listLiveParty.Bounds = new Rectangle(0, 28, panel.Width - 10, 320);
+        _listLiveParty.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        panel.Controls.Add(_listLiveParty);
+        var hint = new System.Windows.Forms.Label
+        {
+            Text = "Query Live Data to refresh. Party membership and game actions are not modified from this isolated editor.",
+            Bounds = new Rectangle(0, 362, panel.Width - 10, 50),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        panel.Controls.Add(hint);
         return page;
     }
 
     private TabPage BuildTownBuffsTab()
     {
-        var page = CreateTabPage("Town & Buffs");
-        var left = CreateColumnPanel(page, 14, 14, 420, 460);
-        var right = CreateColumnPanel(page, 450, 14, 440, 460);
+        var page = CreateTabPage("Party Buffing");
+        var panel = CreateColumnPanel(page, 14, 14, 840, 510);
+        panel.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
 
-        AddSectionLabel(left, "Town NPC & Inventory Category Groups (one per line)", 0);
-        AddMultilineField(left, "Potion Group", _txtTownPotionGroup, 26, 48);
-        AddMultilineField(left, "Stable Group", _txtTownStableGroup, 80, 48);
-        AddMultilineField(left, "Protector Group", _txtTownProtectorGroup, 134, 48);
-        AddMultilineField(left, "Weapon Group", _txtTownWeaponGroup, 188, 48);
-        AddMultilineField(left, "Accessory Group", _txtTownAccessoryGroup, 242, 48);
+        AddSectionLabel(panel, "Party buff groups and member assignments", 0);
+        AddField(panel, "Selected Group", _txtBuffSelectedGroup, 28, 250);
+        AddCheck(panel, _chkBuffHideLower, "Hide lower-level duplicate skills", 58);
+        AddMultilineField(panel, "Groups (one per line)", _txtBuffGroups, 88, 74);
 
-        AddSectionLabel(left, "Add Live Inventory Item (requires active session)", 306);
-        _comboLiveItems.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboLiveItems.Bounds = new Rectangle(0, 332, 248, 24);
-        left.Controls.Add(_comboLiveItems);
-        _comboItemTarget.DropDownStyle = ComboBoxStyle.DropDownList;
-        object[] itemTargets = { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" };
-        _comboItemTarget.Items.AddRange(itemTargets);
-        _comboItemTarget.SelectedIndex = 0;
-        _comboItemTarget.Bounds = new Rectangle(254, 332, 152, 24);
-        left.Controls.Add(_comboItemTarget);
-        AddSmallButton(left, "Append Item CodeName", 0, 364, 174, (_, _) => AppendLiveItemToList());
-
-        AddSectionLabel(right, "Party Buffing Groups & Member Matrix", 0);
-        AddField(right, "Selected Group", _txtBuffSelectedGroup, 26);
-        AddCheck(right, _chkBuffHideLower, "Hide lower-level duplicate skills", 56);
-        AddMultilineField(right, "Groups", _txtBuffGroups, 82, 46);
-
-        _listBuffMembers.Bounds = new Rectangle(0, 138, 326, 128);
+        _listBuffMembers.Bounds = new Rectangle(0, 176, panel.Width - 146, 170);
+        _listBuffMembers.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _listBuffMembers.SelectedIndexChanged += (_, _) => OnBuffMemberSelected();
-        right.Controls.Add(_listBuffMembers);
-        AddSmallButton(right, "Remove", 334, 138, 92, (_, _) => RemoveSelectedBuffMember());
+        panel.Controls.Add(_listBuffMembers);
+        AddSmallButton(panel, "Remove", panel.Width - 132, 176, 122, (_, _) => RemoveSelectedBuffMember()).Anchor =
+            AnchorStyles.Top | AnchorStyles.Right;
 
         _comboLiveParty.DropDownStyle = ComboBoxStyle.DropDownList;
-        _comboLiveParty.Bounds = new Rectangle(0, 274, 248, 24);
-        right.Controls.Add(_comboLiveParty);
-        AddSmallButton(right, "Use Party Member", 254, 272, 172, (_, _) => PickLivePartyMember());
-
-        AddField(right, "Member Name", _txtBuffMemberName, 306);
-        AddField(right, "Member Group", _txtBuffMemberGroup, 336);
-        AddField(right, "Buff Skill IDs", _txtBuffMemberIds, 366);
-        AddSmallButton(right, "Add / Update Member", 0, 398, 172, (_, _) => UpsertBuffMember());
-
+        _comboLiveParty.Bounds = new Rectangle(0, 358, 260, 26);
+        panel.Controls.Add(_comboLiveParty);
+        AddSmallButton(panel, "Use Live Party Member", 270, 358, 170, (_, _) => PickLivePartyMember());
+        AddField(panel, "Member Name", _txtBuffMemberName, 390, 250);
+        AddField(panel, "Member Group", _txtBuffMemberGroup, 420, 250);
+        AddField(panel, "Buff Skill IDs", _txtBuffMemberIds, 450, 250);
+        AddSmallButton(panel, "Add / Update", 530, 450, 130, (_, _) => UpsertBuffMember());
         return page;
     }
 
@@ -232,6 +350,42 @@ public sealed partial class CharacterConfigDialog
         AddSmallButton(panel, "Add Area", panel.Width - 160, 218, 150, (_, _) => AddTrainingArea()).Anchor =
             AnchorStyles.Top | AnchorStyles.Right;
         return page;
+    }
+
+    private TabPage BuildAvoidanceTab()
+    {
+        var page = CreateTabPage("Targeting & Avoidance");
+        var left = CreateColumnPanel(page, 14, 14, 270, 420);
+        var middle = CreateColumnPanel(page, 296, 14, 270, 420);
+        var right = CreateColumnPanel(page, 578, 14, 270, 420);
+
+        AddSectionLabel(left, "Avoid these rarities", 0);
+        AddSectionLabel(middle, "Prefer these rarities", 0);
+        AddSectionLabel(right, "Berserk on these rarities", 0);
+        ConfigureRarityList(_listAvoidMonsters, left);
+        ConfigureRarityList(_listPreferMonsters, middle);
+        ConfigureRarityList(_listBerserkMonsters, right);
+        return page;
+    }
+
+    private static void ConfigureRarityList(System.Windows.Forms.CheckedListBox list, Control parent)
+    {
+        list.Items.Clear();
+        foreach (MonsterRarity rarity in Enum.GetValues(typeof(MonsterRarity)))
+            list.Items.Add(rarity, false);
+        list.Bounds = new Rectangle(0, 28, parent.Width - 8, 360);
+        list.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        parent.Controls.Add(list);
+    }
+
+    private static List<MonsterRarity> ReadCheckedRarities(System.Windows.Forms.CheckedListBox list) =>
+        list.CheckedItems.Cast<MonsterRarity>().ToList();
+
+    private static void SetCheckedRarities(System.Windows.Forms.CheckedListBox list, IEnumerable<MonsterRarity> values)
+    {
+        var selected = new HashSet<MonsterRarity>(values ?? Enumerable.Empty<MonsterRarity>());
+        for (var i = 0; i < list.Items.Count; i++)
+            list.SetItemChecked(i, list.Items[i] is MonsterRarity rarity && selected.Contains(rarity));
     }
 
     private TabPage BuildLureAreaTab()
@@ -418,6 +572,14 @@ public sealed partial class CharacterConfigDialog
         var training = s.Training ??= new TrainingConfig();
         if (_trainingAreas.Count > 0)
         {
+            var currentAreaIndex = Math.Clamp(_activeAreaIndex, 0, _trainingAreas.Count - 1);
+            _trainingAreas[currentAreaIndex].Name = _txtAreaName.Text.Trim();
+            _trainingAreas[currentAreaIndex].Region = (ushort)_numRegion.Value;
+            _trainingAreas[currentAreaIndex].X = (float)_numAreaX.Value;
+            _trainingAreas[currentAreaIndex].Y = (float)_numAreaY.Value;
+            _trainingAreas[currentAreaIndex].Z = (float)_numAreaZ.Value;
+            _trainingAreas[currentAreaIndex].Radius = (int)_numRadius.Value;
+
             var nextAreas = new List<TrainingAreaConfig>(_trainingAreas.Count);
             for (var idx = 0; idx < _trainingAreas.Count; idx++)
             {
@@ -481,6 +643,8 @@ public sealed partial class CharacterConfigDialog
             if (IsDisposed || Disposing)
                 return;
 
+            _lastLiveData = null;
+            PopulateLivePickers(null);
             _lblLiveStatus.Text = $"Live query failed: {ex.Message}";
         }
         finally
@@ -492,35 +656,108 @@ public sealed partial class CharacterConfigDialog
 
     private void PopulateLivePickers(IpcLiveGameDataPayload data)
     {
-        _comboLiveSkills.Items.Clear();
+        _listPlayerSkills.Items.Clear();
+        _listActiveBuffs.Items.Clear();
+        _listLiveParty.Items.Clear();
+        _listLiveInventory.Items.Clear();
         _comboLiveItems.Items.Clear();
         _comboLiveParty.Items.Clear();
 
         if (data == null || !data.HasLiveSession)
         {
+            var selectedMasteryCode = _comboMastery.SelectedItem is LiveMasteryChoice selectedMastery
+                ? selectedMastery.Mastery.NameCode
+                : _comboMastery.Text;
+            _comboMastery.Items.Clear();
+            _comboMastery.Text = selectedMasteryCode;
+            RefreshLiveSkillLists();
+            RefreshMatrixList();
+            RefreshBuffSkillList();
             _lblLiveStatus.Text = data?.DataSourceMessage ?? "No active game session.";
+            _lblInventoryStatus.Text = data?.DataSourceMessage ?? "Live inventory unavailable.";
+            _lblMapPosition.Text = "Live map position unavailable — no active game session.";
+            _lblNavMeshPosition.Text = _lblMapPosition.Text;
             return;
         }
 
-        foreach (var skill in data.KnownSkills.Where(sk => !sk.IsPassive).OrderBy(sk => sk.Name))
-            _comboLiveSkills.Items.Add(new LiveSkillChoice(skill));
-        if (_comboLiveSkills.Items.Count > 0)
-            _comboLiveSkills.SelectedIndex = 0;
+        var selectedMasteryCode = _comboMastery.SelectedItem is LiveMasteryChoice selectedMastery
+            ? selectedMastery.Mastery.NameCode
+            : _comboMastery.Text;
+        _comboMastery.BeginUpdate();
+        try
+        {
+            _comboMastery.Items.Clear();
+            foreach (var mastery in (data.KnownMasteries ?? new List<IpcMasteryInfo>()).OrderByDescending(m => m.Level).ThenBy(m => m.Name))
+            {
+                var choice = new LiveMasteryChoice(mastery);
+                _comboMastery.Items.Add(choice);
+                if (string.Equals(mastery.NameCode, selectedMasteryCode, StringComparison.OrdinalIgnoreCase))
+                    _comboMastery.SelectedItem = choice;
+            }
+            if (_comboMastery.SelectedItem == null)
+                _comboMastery.Text = selectedMasteryCode;
+        }
+        finally
+        {
+            _comboMastery.EndUpdate();
+        }
 
-        foreach (var item in data.InventoryItems.OrderBy(it => it.Slot))
-            _comboLiveItems.Items.Add(new LiveItemChoice(item));
-        if (_comboLiveItems.Items.Count > 0)
-            _comboLiveItems.SelectedIndex = 0;
+        foreach (var buff in (data.ActiveBuffs ?? new List<IpcSkillInfo>()).OrderBy(sk => sk.Name))
+        {
+            var row = new System.Windows.Forms.ListViewItem(buff.Name ?? $"Skill #{buff.Id}") { Tag = buff };
+            row.SubItems.Add($"Lv. {buff.Level}");
+            _listActiveBuffs.Items.Add(row);
+        }
 
-        foreach (var member in data.PartyMembers)
+        foreach (var member in data.PartyMembers ?? new List<string>())
             _comboLiveParty.Items.Add(member);
+
+        if (data.LivePartyMembers?.Count > 0)
+        {
+            foreach (var member in data.LivePartyMembers)
+            {
+                var row = new System.Windows.Forms.ListViewItem(member.Name ?? string.Empty);
+                row.SubItems.Add(member.Level.ToString());
+                row.SubItems.Add(member.Guild ?? string.Empty);
+                row.SubItems.Add($"{member.MasteryId1}, {member.MasteryId2}");
+                row.SubItems.Add(member.Position ?? string.Empty);
+                _listLiveParty.Items.Add(row);
+            }
+        }
+        else
+        {
+            foreach (var member in data.PartyMembers ?? new List<string>())
+                _listLiveParty.Items.Add(new System.Windows.Forms.ListViewItem(member));
+        }
         if (_comboLiveParty.Items.Count > 0)
             _comboLiveParty.SelectedIndex = 0;
 
-        var pos = $"R{data.RegionId} ({data.PosX:F0},{data.PosY:F0})";
-        var sk = data.KnownSkills.Count;
-        var pm = data.PartyMembers.Count;
-        var it = data.InventoryItems.Count;
+        foreach (var item in (data.InventoryItems ?? new List<IpcItemInfo>()).OrderBy(it => it.Slot))
+        {
+            _comboLiveItems.Items.Add(new LiveItemChoice(item));
+            var row = new System.Windows.Forms.ListViewItem(item.Slot.ToString());
+            row.SubItems.Add(item.Name ?? string.Empty);
+            row.SubItems.Add(item.CodeName ?? string.Empty);
+            row.SubItems.Add(item.Amount.ToString());
+            _listLiveInventory.Items.Add(row);
+        }
+        if (_comboLiveItems.Items.Count > 0)
+            _comboLiveItems.SelectedIndex = 0;
+        _lblInventoryStatus.Text = data.InventoryTruncated
+            ? $"Live: showing {data.InventoryItems?.Count ?? 0} of {data.TotalInventoryCount} items."
+            : $"Live: {data.InventoryItems?.Count ?? 0} items for {data.CharacterName}.";
+
+        RefreshLiveSkillLists();
+        RefreshMatrixList();
+        RefreshBuffSkillList();
+
+        var pos = $"R{data.RegionId} ({data.PosX:F0},{data.PosY:F0},{data.PosZ:F0})";
+        _lblMapPosition.Text = $"{data.CharacterName} — {data.CurrentAreaName} — {pos}";
+        _lblNavMeshPosition.Text = _lblMapPosition.Text;
+        var sk = data.KnownSkills?.Count ?? 0;
+        var buffs = data.ActiveBuffs?.Count ?? 0;
+        var pm = data.PartyMembers?.Count ?? 0;
+        var it = data.InventoryItems?.Count ?? 0;
         var tags = new List<string>();
         if (data.IsStale())
         {
@@ -539,7 +776,37 @@ public sealed partial class CharacterConfigDialog
         var prefix = data.IsStale() ? "Stale" : "Live";
         var suffix = tags.Count > 0 ? $" [{string.Join(", ", tags)}]" : string.Empty;
         _lblLiveStatus.Text =
-            $"{prefix}: {data.CharacterName} @ {data.ServerName} | {pos} | {sk}sk {pm}pt {it}it{suffix}";
+            $"{prefix}: {data.CharacterName} @ {data.ServerName} | {pos} | {sk}sk {buffs}buff {pm}pt {it}it{suffix}";
+    }
+
+    private void RefreshLiveSkillLists()
+    {
+        _listPlayerSkills.BeginUpdate();
+        try
+        {
+            _listPlayerSkills.Items.Clear();
+            if (_lastLiveData?.HasLiveSession != true)
+                return;
+
+            foreach (var skill in (_lastLiveData.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill => skill != null && !skill.IsPassive).OrderBy(skill => skill.MasteryId).ThenBy(skill => skill.Name))
+            {
+                if (_chkHideLowerLevelSkills.Checked && skill.IsLowLevel)
+                    continue;
+                if (skill.IsAttack && !_chkShowAttacks.Checked)
+                    continue;
+                if (!skill.IsAttack && !_chkShowBuffs.Checked)
+                    continue;
+
+                var row = new System.Windows.Forms.ListViewItem(skill.Name ?? $"Skill #{skill.Id}") { Tag = skill };
+                row.SubItems.Add($"Lv. {skill.Level}");
+                row.SubItems.Add(skill.IsAbility ? "Ability" : skill.IsAttack ? "Attack" : "Other");
+                _listPlayerSkills.Items.Add(row);
+            }
+        }
+        finally
+        {
+            _listPlayerSkills.EndUpdate();
+        }
     }
 
     private void OnMatrixRarityChanged()
@@ -559,13 +826,31 @@ public sealed partial class CharacterConfigDialog
 
             foreach (var id in list)
             {
-                var known = _lastLiveData?.KnownSkills.FirstOrDefault(s => s.Id == id);
-                _listMatrixSkills.Items.Add(known != null ? $"{id} — {known.Name}" : id.ToString());
+                var known = _lastLiveData?.KnownSkills?.FirstOrDefault(skill => skill.Id == id);
+                _listMatrixSkills.Items.Add(known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)");
             }
         }
         finally
         {
             _listMatrixSkills.EndUpdate();
+        }
+    }
+
+    private void RefreshBuffSkillList()
+    {
+        _listBuffSkills.BeginUpdate();
+        try
+        {
+            _listBuffSkills.Items.Clear();
+            foreach (var id in _buffSkillIds)
+            {
+                var known = _lastLiveData?.KnownSkills?.FirstOrDefault(skill => skill.Id == id);
+                _listBuffSkills.Items.Add(known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)");
+            }
+        }
+        finally
+        {
+            _listBuffSkills.EndUpdate();
         }
     }
 
@@ -608,41 +893,104 @@ public sealed partial class CharacterConfigDialog
         RefreshMatrixList();
     }
 
+    private void AddBuffSkill(uint skillId)
+    {
+        if (skillId == 0 || _buffSkillIds.Contains(skillId))
+            return;
+
+        _buffSkillIds.Add(skillId);
+        RefreshBuffSkillList();
+    }
+
+    private void MoveBuffSkill(int delta)
+    {
+        var idx = _listBuffSkills.SelectedIndex;
+        var target = idx + delta;
+        if (idx < 0 || target < 0 || target >= _buffSkillIds.Count)
+            return;
+
+        (_buffSkillIds[idx], _buffSkillIds[target]) = (_buffSkillIds[target], _buffSkillIds[idx]);
+        RefreshBuffSkillList();
+        _listBuffSkills.SelectedIndex = target;
+    }
+
+    private void RemoveBuffSkill()
+    {
+        var idx = _listBuffSkills.SelectedIndex;
+        if (idx < 0 || idx >= _buffSkillIds.Count)
+            return;
+
+        _buffSkillIds.RemoveAt(idx);
+        RefreshBuffSkillList();
+    }
+
+    private IpcSkillInfo GetSelectedLiveSkill() =>
+        _listPlayerSkills.SelectedItems.Count > 0 ? _listPlayerSkills.SelectedItems[0].Tag as IpcSkillInfo : null;
+
     private void AddLiveSkillToMatrix()
     {
-        if (_comboLiveSkills.SelectedItem is not LiveSkillChoice choice)
+        var skill = GetSelectedLiveSkill();
+        if (skill == null)
         {
-            MessageBox.Show(this, "Query a logged-in game session first to load real learned skills.", "Live Data");
+            MessageBox.Show(this, "Query a logged-in game session and select a learned skill first.", "Live Data");
             return;
         }
 
-        AddMatrixSkill(choice.Skill.Id);
+        if (!skill.IsAttack)
+        {
+            MessageBox.Show(this, "Select an attack skill to add it to the attack priority list.", "Skill Type");
+            return;
+        }
+
+        AddMatrixSkill(skill.Id);
     }
 
     private void AddLiveSkillToBuffs()
     {
-        if (_comboLiveSkills.SelectedItem is not LiveSkillChoice choice)
+        var skill = GetSelectedLiveSkill();
+        if (skill == null)
         {
-            MessageBox.Show(this, "Query a logged-in game session first to load real learned skills.", "Live Data");
+            MessageBox.Show(this, "Query a logged-in game session and select a learned skill first.", "Live Data");
             return;
         }
 
-        if (TryParseSkillIds(_txtBuffSkills.Text, out var existing, out _) && !existing.Contains(choice.Skill.Id))
+        if (skill.IsAttack)
         {
-            existing.Add(choice.Skill.Id);
-            _txtBuffSkills.Text = string.Join(", ", existing);
+            MessageBox.Show(this, "Select a non-attack skill to add it to the buff list.", "Skill Type");
+            return;
         }
+
+        AddBuffSkill(skill.Id);
+    }
+
+    private void SetProtectionSkillId(NumUpDown target, string label)
+    {
+        var skill = GetSelectedLiveSkill();
+        if (skill == null)
+        {
+            MessageBox.Show(this, $"Query live data and select a skill on Skills > Player Skills to set the {label} skill.", "Live Data");
+            return;
+        }
+
+        if (skill.IsPassive)
+        {
+            MessageBox.Show(this, "Passive skills cannot be assigned to recovery automation.", "Skill Type");
+            return;
+        }
+
+        target.Value = Clamp(target, skill.Id);
     }
 
     private void SetLiveSkillId(NumUpDown target, string label)
     {
-        if (_comboLiveSkills.SelectedItem is not LiveSkillChoice choice)
+        var skill = GetSelectedLiveSkill();
+        if (skill == null)
         {
-            MessageBox.Show(this, $"Query a logged-in game session first to pick a live {label} skill.", "Live Data");
+            MessageBox.Show(this, $"Query a logged-in game session and select a learned {label} skill.", "Live Data");
             return;
         }
 
-        target.Value = Clamp(target, choice.Skill.Id);
+        target.Value = Clamp(target, skill.Id);
     }
 
     private void AppendLiveItemToList()
@@ -975,13 +1323,13 @@ public sealed partial class CharacterConfigDialog
         return btn;
     }
 
-    private sealed class LiveSkillChoice
+    private sealed class LiveMasteryChoice
     {
-        public IpcSkillInfo Skill { get; }
+        public IpcMasteryInfo Mastery { get; }
 
-        public LiveSkillChoice(IpcSkillInfo skill) => Skill = skill;
+        public LiveMasteryChoice(IpcMasteryInfo mastery) => Mastery = mastery;
 
-        public override string ToString() => $"{Skill.Name} (ID {Skill.Id}, Lv.{Skill.Level})";
+        public override string ToString() => $"{Mastery.Name} (Lv. {Mastery.Level})";
     }
 
     private sealed class LiveItemChoice
