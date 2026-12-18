@@ -253,7 +253,10 @@ public sealed class MultiCharPhase4Tests : IDisposable
     public void IpcLiveGameDataPayload_OldSerializedShapeDefaultsNewLiveCollections()
     {
         var oldJson = "{\"HasLiveSession\":true,\"PartyMembers\":[\"A\"],\"InventoryItems\":[]}";
-        var payload = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(oldJson, IpcProtocol.SerializerSettings);
+        var payload = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(
+            oldJson,
+            IpcMessage.SerializerSettings
+        );
 
         Assert.NotNull(payload);
         Assert.True(payload.HasLiveSession);

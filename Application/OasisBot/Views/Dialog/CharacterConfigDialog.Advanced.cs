@@ -8,6 +8,7 @@ using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
@@ -168,7 +169,14 @@ public sealed partial class CharacterConfigDialog
         AddSectionLabel(panel, "Add Skill ID (manual/offline editing)", 348);
         _numMatrixSkillId.Bounds = new Rectangle(0, 374, 180, 26);
         panel.Controls.Add(_numMatrixSkillId);
-        AddSmallButton(panel, "Add Attack", 190, 372, 130, (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value));
+        AddSmallButton(
+            panel,
+            "Add Attack",
+            190,
+            372,
+            130,
+            (_, _) => AddMatrixSkill((uint)_numMatrixSkillId.Value)
+        );
 
         var note = new System.Windows.Forms.Label
         {
@@ -231,12 +239,27 @@ public sealed partial class CharacterConfigDialog
         AddSmallButton(panel, "Add to Attacks", 0, btnY, 130, (_, _) => AddLiveSkillToMatrix());
         AddSmallButton(panel, "Add to Buffs", 138, btnY, 130, (_, _) => AddLiveSkillToBuffs());
         AddSmallButton(panel, "Set Imbue", 276, btnY, 108, (_, _) => SetLiveSkillId(_numImbueId, "Imbue"));
-        AddSmallButton(panel, "Set Teleport", 392, btnY, 116, (_, _) => SetLiveSkillId(_numTeleportId, "Teleport"));
-        AddSmallButton(panel, "Set Resurrection", 516, btnY, 140, (_, _) => SetLiveSkillId(_numResId, "Resurrection"));
+        AddSmallButton(
+            panel,
+            "Set Teleport",
+            392,
+            btnY,
+            116,
+            (_, _) => SetLiveSkillId(_numTeleportId, "Teleport")
+        );
+        AddSmallButton(
+            panel,
+            "Set Resurrection",
+            516,
+            btnY,
+            140,
+            (_, _) => SetLiveSkillId(_numResId, "Resurrection")
+        );
 
         var hint = new System.Windows.Forms.Label
         {
-            Text = "Known skills are supplied by the selected bot's live IPC snapshot. Offline, use the ID editors on the skills tabs.",
+            Text =
+                "Known skills are supplied by the selected bot's live IPC snapshot. Offline, use the ID editors on the skills tabs.",
             Bounds = new Rectangle(0, 414, panel.Width - 10, 38),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -256,7 +279,8 @@ public sealed partial class CharacterConfigDialog
         panel.Controls.Add(_listActiveBuffs);
         var hint = new System.Windows.Forms.Label
         {
-            Text = "Active buffs are read-only live data. The list is empty while offline; it is never synthesized from configured skills.",
+            Text =
+                "Active buffs are read-only live data. The list is empty while offline; it is never synthesized from configured skills.",
             Bounds = new Rectangle(0, 378, panel.Width - 10, 56),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -280,7 +304,8 @@ public sealed partial class CharacterConfigDialog
         panel.Controls.Add(_listLiveParty);
         var hint = new System.Windows.Forms.Label
         {
-            Text = "Query Live Data to refresh. Party membership and game actions are not modified from this isolated editor.",
+            Text =
+                "Query Live Data to refresh. Party membership and game actions are not modified from this isolated editor.",
             Bounds = new Rectangle(0, 362, panel.Width - 10, 50),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -381,7 +406,10 @@ public sealed partial class CharacterConfigDialog
     private static List<MonsterRarity> ReadCheckedRarities(System.Windows.Forms.CheckedListBox list) =>
         list.CheckedItems.Cast<MonsterRarity>().ToList();
 
-    private static void SetCheckedRarities(System.Windows.Forms.CheckedListBox list, IEnumerable<MonsterRarity> values)
+    private static void SetCheckedRarities(
+        System.Windows.Forms.CheckedListBox list,
+        IEnumerable<MonsterRarity> values
+    )
     {
         var selected = new HashSet<MonsterRarity>(values ?? Enumerable.Empty<MonsterRarity>());
         for (var i = 0; i < list.Items.Count; i++)
@@ -687,7 +715,11 @@ public sealed partial class CharacterConfigDialog
         try
         {
             _comboMastery.Items.Clear();
-            foreach (var mastery in (data.KnownMasteries ?? new List<IpcMasteryInfo>()).OrderByDescending(m => m.Level).ThenBy(m => m.Name))
+            foreach (
+                var mastery in (data.KnownMasteries ?? new List<IpcMasteryInfo>())
+                    .OrderByDescending(m => m.Level)
+                    .ThenBy(m => m.Name)
+            )
             {
                 var choice = new LiveMasteryChoice(mastery);
                 _comboMastery.Items.Add(choice);
@@ -788,7 +820,12 @@ public sealed partial class CharacterConfigDialog
             if (_lastLiveData?.HasLiveSession != true)
                 return;
 
-            foreach (var skill in (_lastLiveData.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill => skill != null && !skill.IsPassive).OrderBy(skill => skill.MasteryId).ThenBy(skill => skill.Name))
+            foreach (
+                var skill in (_lastLiveData.KnownSkills ?? new List<IpcSkillInfo>())
+                    .Where(skill => skill != null && !skill.IsPassive)
+                    .OrderBy(skill => skill.MasteryId)
+                    .ThenBy(skill => skill.Name)
+            )
             {
                 if (_chkHideLowerLevelSkills.Checked && skill.IsLowLevel)
                     continue;
@@ -827,7 +864,9 @@ public sealed partial class CharacterConfigDialog
             foreach (var id in list)
             {
                 var known = _lastLiveData?.KnownSkills?.FirstOrDefault(skill => skill.Id == id);
-                _listMatrixSkills.Items.Add(known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)");
+                _listMatrixSkills.Items.Add(
+                    known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)"
+                );
             }
         }
         finally
@@ -845,7 +884,9 @@ public sealed partial class CharacterConfigDialog
             foreach (var id in _buffSkillIds)
             {
                 var known = _lastLiveData?.KnownSkills?.FirstOrDefault(skill => skill.Id == id);
-                _listBuffSkills.Items.Add(known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)");
+                _listBuffSkills.Items.Add(
+                    known != null ? $"{known.Name}  (Lv. {known.Level}, ID {id})" : $"Skill ID {id} (offline)"
+                );
             }
         }
         finally
@@ -968,7 +1009,11 @@ public sealed partial class CharacterConfigDialog
         var skill = GetSelectedLiveSkill();
         if (skill == null)
         {
-            MessageBox.Show(this, $"Query live data and select a skill on Skills > Player Skills to set the {label} skill.", "Live Data");
+            MessageBox.Show(
+                this,
+                $"Query live data and select a skill on Skills > Player Skills to set the {label} skill.",
+                "Live Data"
+            );
             return;
         }
 

@@ -365,7 +365,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.TabPages.Add(CreateGroupedTab("Map", BuildMapTab(), BuildNavMeshTab()));
         _tabs.TabPages.Add(CreateGroupedTab("Statistics", BuildAlarmsTab(), BuildStatisticsTab()));
         _tabs.TabPages.Add(BuildChatTab());
-        _tabs.ItemSize = new Size(Math.Max(72, (_tabs.ClientSize.Width - 8) / Math.Max(1, _tabs.TabPages.Count)), 28);
+        _tabs.ItemSize = new Size(
+            Math.Max(72, (_tabs.ClientSize.Width - 8) / Math.Max(1, _tabs.TabPages.Count)),
+            28
+        );
         _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
@@ -453,7 +456,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddSectionLabel(panel, "NavMesh viewer data", 0);
         var hint = new System.Windows.Forms.Label
         {
-            Text = "The original NavMesh canvas, collision state, click-to-move and reset action require a live game renderer and are intentionally not embedded here. This editor does not issue movement commands.",
+            Text =
+                "The original NavMesh canvas, collision state, click-to-move and reset action require a live game renderer and are intentionally not embedded here. This editor does not issue movement commands.",
             Bounds = new Rectangle(0, 30, panel.Width - 10, 72),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -478,7 +482,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(panel, "Last Whisper", _txtLastWhisper, 214);
         var note = new System.Windows.Forms.Label
         {
-            Text = "The original Chat tab is a live transcript/send console (All, Private, Party, Guild, Union, Academy, Global/Notice, Stall and Unique). Chat messages are not character profile settings and are not replayed here.",
+            Text =
+                "The original Chat tab is a live transcript/send console (All, Private, Party, Guild, Union, Academy, Global/Notice, Stall and Unique). Chat messages are not character profile settings and are not replayed here.",
             Bounds = new Rectangle(0, 252, panel.Width - 10, 56),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -625,14 +630,35 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheck(left, _chkUseSkillHp, "Use HP recovery skill", 456);
         AddField(left, "HP Skill %", _numSkillHpPct, 482);
         AddField(left, "HP Skill ID", _numHpSkillId, 512, 100);
-        AddSmallButton(left, "Use selected", 264, 512, 140, (_, _) => SetProtectionSkillId(_numHpSkillId, "HP recovery"));
+        AddSmallButton(
+            left,
+            "Use selected",
+            264,
+            512,
+            140,
+            (_, _) => SetProtectionSkillId(_numHpSkillId, "HP recovery")
+        );
         AddCheck(left, _chkUseSkillMp, "Use MP recovery skill", 542);
         AddField(left, "MP Skill %", _numSkillMpPct, 568);
         AddField(left, "MP Skill ID", _numMpSkillId, 598, 100);
-        AddSmallButton(left, "Use selected", 264, 598, 140, (_, _) => SetProtectionSkillId(_numMpSkillId, "MP recovery"));
+        AddSmallButton(
+            left,
+            "Use selected",
+            264,
+            598,
+            140,
+            (_, _) => SetProtectionSkillId(_numMpSkillId, "MP recovery")
+        );
         AddCheck(left, _chkUseBadStatusSkill, "Use bad-status skill", 628);
         AddField(left, "Bad-status Skill ID", _numBadStatusSkillId, 654, 100);
-        AddSmallButton(left, "Use selected", 264, 654, 140, (_, _) => SetProtectionSkillId(_numBadStatusSkillId, "bad-status"));
+        AddSmallButton(
+            left,
+            "Use selected",
+            264,
+            654,
+            140,
+            (_, _) => SetProtectionSkillId(_numBadStatusSkillId, "bad-status")
+        );
 
         AddSectionLabel(right, "Return to Town & Safety", 0);
         AddCheck(right, _chkCheckDead, "Check dead", 24);
@@ -732,7 +758,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(panel, "Level To", _numMatchLvlTo, 164, 120);
         var hint = new System.Windows.Forms.Label
         {
-            Text = "Match discovery, join, whisper and party-form operations are live game actions and are not run by this configuration editor.",
+            Text =
+                "Match discovery, join, whisper and party-form operations are live game actions and are not run by this configuration editor.",
             Bounds = new Rectangle(0, 212, panel.Width - 10, 48),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -768,14 +795,17 @@ public sealed partial class CharacterConfigDialog : UIWindow
         right.Controls.Add(_comboLiveItems);
         _comboItemTarget.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboItemTarget.Items.Clear();
-        _comboItemTarget.Items.AddRange(new object[] { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" });
+        _comboItemTarget.Items.AddRange(
+            new object[] { "SellList", "StoreList", "PickupList", "TrainplaceItems", "AutoUseItems" }
+        );
         _comboItemTarget.SelectedIndex = 0;
         _comboItemTarget.Bounds = new Rectangle(0, 362, 250, 26);
         right.Controls.Add(_comboItemTarget);
         AddSmallButton(right, "Add selected live item", 258, 330, 142, (_, _) => AppendLiveItemToList());
         var note = new System.Windows.Forms.Label
         {
-            Text = "No inventory is shown until the selected character returns a live IPC snapshot. Manual named lists remain editable offline.",
+            Text =
+                "No inventory is shown until the selected character returns a live IPC snapshot. Manual named lists remain editable offline.",
             Bounds = new Rectangle(0, 402, right.Width - 10, 50),
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -856,7 +886,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 28, 96);
         var note = new System.Windows.Forms.Label
         {
-            Text = "Quest IDs and inventory lists are saved to this character. Original live inventory actions are not run from this dialog.",
+            Text =
+                "Quest IDs and inventory lists are saved to this character. Original live inventory actions are not run from this dialog.",
             Bounds = new Rectangle(0, 144, right.Width - 10, 64),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
@@ -926,7 +957,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheck(right, _chkStatExpHour, "EXP per hour", 132);
         var hint = new System.Windows.Forms.Label
         {
-            Text = "These switches control the selected character's statistics display. Counters and Reset remain runtime-only.",
+            Text =
+                "These switches control the selected character's statistics display. Counters and Reset remain runtime-only.",
             Bounds = new Rectangle(0, 182, right.Width - 10, 56),
         };
         right.Controls.Add(hint);
