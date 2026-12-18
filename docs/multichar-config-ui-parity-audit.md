@@ -103,7 +103,7 @@ Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates on
 
 ## Phase 6B implementation status — original view reuse (work in progress)
 
-**Status as of commit `08c2b19`:** the Skills/Protection reuse changes are committed and pushed. Windows CI run `50297267191` passed Debug and Release x86/native Win32 builds, 183/183 tests, and the vulnerability audit (24 projects, zero findings), but the run failed the CSharpier formatting gate. Run `50298682444` is validating the latest formatting corrections. No screenshots, visual comparison, or manual interaction/isolation checks have been performed. Do not treat this section as parity acceptance.
+**Status as of commit `82015dc`:** the Skills/Protection reuse changes are committed and pushed. Windows CI run `50299385479` passed CSharpier, Debug and Release x86/native Win32 builds, 183/183 tests, and the vulnerability audit (24 projects, zero findings); the Release artifact was uploaded. The first two CI runs caught a missing `LanguageManager` import and formatting issues, both corrected before the passing run. No screenshots, visual comparison, or manual interaction/isolation checks have been performed. Do not treat this section as parity acceptance.
 
 - Added an opt-in `ICharacterConfigurationViewProvider` and `CharacterConfigurationContext`. The context points to the dialog's deep-cloned settings profile; the dialog remains the only owner of Save/Cancel persistence.
 - The original Skills `Main` control is now offered inside Configure. In context mode it binds profile preferences and ordered attack/buff lists to the clone, takes live skills/masteries from the selected character's IPC snapshot, and avoids the original event subscriptions and `SkillsManager` persistence/apply calls. Runtime-use menu actions are suppressed. Legacy singleton mode retains the original profile, events and runtime calls.
@@ -113,7 +113,7 @@ Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates on
 
 ### Unverified risks and immediate validation required
 
-1. Build the full solution on Windows (Debug/Release x86 and native Win32) and run regression tests; this environment has no `dotnet` executable, so local compilation was unavailable.
-2. Review all Skills original-control callbacks and Protection handlers under scoped mode; verify no path can invoke a runtime action or mutate global `PlayerConfig`, including context-menu actions and live-data refreshes.
+1. The full Windows solution builds, tests, formatting and vulnerability audit passed in CI; this environment itself has no `dotnet` executable, so local compilation was unavailable.
+2. Static scoped-mode guards were added for Skills and Protection, but manual interaction has not verified every path against runtime side effects or global `PlayerConfig` mutation.
 3. Compare original and hosted Skills/Protection at matching Windows resolutions; manually test selection, ordering, thresholds, profile switching, Save, Cancel, offline/live snapshots and per-character isolation. No screenshot evidence exists yet.
 4. Continue the same audit/refactor for Training, Items/Inventory, Party, Map/NavMesh, Alchemy and remaining settings. Complete original workflow implementation and manual checks before claiming parity.
