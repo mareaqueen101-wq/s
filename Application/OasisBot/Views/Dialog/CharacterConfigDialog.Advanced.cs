@@ -9,10 +9,10 @@ using RSBot.Core;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
-using RSBot.Core.Plugins;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
+using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI.Controls;
 
