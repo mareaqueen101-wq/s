@@ -12,7 +12,10 @@ public sealed class CharacterConfigurationContext
     public PlayerConfig.PlayerConfigProfile Profile { get; }
     public IpcLiveGameDataPayload LiveData { get; private set; }
 
-    public CharacterConfigurationContext(PlayerConfig.PlayerConfigProfile profile, IpcLiveGameDataPayload liveData = null)
+    public CharacterConfigurationContext(
+        PlayerConfig.PlayerConfigProfile profile,
+        IpcLiveGameDataPayload liveData = null
+    )
     {
         Profile = profile ?? throw new System.ArgumentNullException(nameof(profile));
         LiveData = liveData;

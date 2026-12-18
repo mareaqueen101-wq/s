@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
+using RSBot.Core.Components;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;

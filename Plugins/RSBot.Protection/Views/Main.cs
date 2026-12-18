@@ -590,7 +590,10 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         var config = Configuration;
         if (_configurationContext != null)
         {
-            foreach (var info in _configurationContext.LiveData?.KnownSkills ?? new System.Collections.Generic.List<IpcSkillInfo>())
+            foreach (
+                var info in
+                    _configurationContext.LiveData?.KnownSkills ?? new System.Collections.Generic.List<IpcSkillInfo>()
+            )
             {
                 if (info == null || info.IsPassive)
                     continue;

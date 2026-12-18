@@ -463,7 +463,12 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
         foreach (var skill in skills ?? Enumerable.Empty<SkillInfo>())
         {
             var record = skill.Record;
-            if (record == null || record.Action_ActionDuration != 0 || record.Params.Count <= 2 || record.Params[2] != 500)
+            if (
+                record == null
+                || record.Action_ActionDuration != 0
+                || record.Params.Count <= 2
+                || record.Params[2] != 500
+            )
                 continue;
 
             if (_configurationContext == null && !skill.CanBeCasted)
@@ -555,8 +560,13 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
 
             comboImbue.SelectedIndex = comboImbue.Items.Add("None");
 
-            var knownSkills = _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
-            foreach (var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s => s.IsImbue && (_configurationContext != null || s.Enabled)))
+            var knownSkills =
+                _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
+            foreach (
+                var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s =>
+                    s.IsImbue && (_configurationContext != null || s.Enabled)
+                )
+            )
             {
                 /*
                 if (skill.IsLowLevel())
@@ -583,11 +593,15 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             comboResurrectionSkill.Items.Clear();
             comboResurrectionSkill.Items.Add("None");
 
-            var knownSkills = _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
+            var knownSkills =
+                _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
             foreach (
                 var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s =>
                     s.Record != null
-                    && ((s.Record.TargetEtc_SelectDeadBody && !s.Record.TargetGroup_Enemy_M) || s.Record.GroupID == 659)
+                    && (
+                        (s.Record.TargetEtc_SelectDeadBody && !s.Record.TargetGroup_Enemy_M)
+                        || s.Record.GroupID == 659
+                    )
                 )
             ) //group res
             {
@@ -660,7 +674,11 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             if (listSkills.Items.Cast<ListViewItem>().Any(item => item.Group == abilityGroup))
                 listSkills.Groups.Add(abilityGroup);
 
-            foreach (var info in (data.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill => skill != null && !skill.IsAbility))
+            foreach (
+                var info in (data.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill =>
+                    skill != null && !skill.IsAbility
+                )
+            )
             {
                 var skill = new SkillInfo(info.Id, true);
                 if (skill.Record == null || info.IsPassive || skill.IsImbue)
