@@ -164,8 +164,12 @@ jobs:
               $summary = "$summary`n$diffText"
             }
             $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 50000) { $esc = $esc.Substring(0, 50000) }
-            Write-Host "::error title=CSharpier check failed::$esc"
+            $chunkSize = 2500
+            for ($offset = 0; $offset -lt $esc.Length; $offset += $chunkSize) {
+              $length = [Math]::Min($chunkSize, $esc.Length - $offset)
+              $chunk = $esc.Substring($offset, $length)
+              Write-Host "::error title=CSharpier check failed::$chunk"
+            }
             exit $fmtExit
           }
           Write-Host "::notice title=CSharpier::Formatting check passed."
