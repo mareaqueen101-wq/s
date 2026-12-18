@@ -284,7 +284,14 @@ public sealed class MultiCharTests : IDisposable
 
         // Offline configuration edits are permitted and stay inside the selected character clone.
         contextA.Profile.Training.Areas.Add(
-            new TrainingAreaConfig { Name = "Scoped area", Region = 24576, X = 120.5f, Y = 98.25f, Radius = 65 }
+            new TrainingAreaConfig
+            {
+                Name = "Scoped area",
+                Region = 24576,
+                X = 120.5f,
+                Y = 98.25f,
+                Radius = 65,
+            }
         );
         contextA.Profile.Training.Index = 0;
         contextA.Profile.Training.Areas[0].IsActive = true;

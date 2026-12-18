@@ -248,9 +248,7 @@ public partial class TrainingAreasDialog : UIWindowBase
             return;
 
         areas.RemoveAt(selectedIndex);
-        var selectedTrainingIndex = _configurationContext == null
-            ? PlayerConfig.Profile.Training.Index
-            : _scopedIndex;
+        var selectedTrainingIndex = _configurationContext == null ? PlayerConfig.Profile.Training.Index : _scopedIndex;
         if (areas.Count == 0)
             selectedTrainingIndex = 0;
         else if (selectedTrainingIndex >= areas.Count)
