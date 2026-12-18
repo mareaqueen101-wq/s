@@ -484,7 +484,11 @@ public partial class Main : DoubleBufferedControl
                     if (good != null && referenceItem != null)
                         listItem.LoadItemImageAsync(good);
 
-                    if (_configurationContext == null && good != null && !ShoppingManager.ShoppingList.ContainsKey(good))
+                    if (
+                        _configurationContext == null
+                        && good != null
+                        && !ShoppingManager.ShoppingList.ContainsKey(good)
+                    )
                         ShoppingManager.ShoppingList.Add(good, amount);
                 }
             }
