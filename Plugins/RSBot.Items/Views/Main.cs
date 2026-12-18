@@ -381,27 +381,55 @@ public partial class Main : DoubleBufferedControl
     private void SaveShoppingList()
     {
         if (_configurationContext == null)
+        {
             ShoppingManager.ShoppingList.Clear();
+            foreach (ListViewGroup group in listShoppingList.Groups)
+            {
+                var values = GetShoppingGroup(group.Name);
+                foreach (ListViewItem item in group.Items)
+                {
+                    if (item.Tag is not RefShopGood packageItem || ShoppingManager.ShoppingList.ContainsKey(packageItem))
+                        continue;
+
+                    if (!int.TryParse(item.SubItems[1].Text.Substring(1), out var amount))
+                        continue;
+
+                    ShoppingManager.ShoppingList.Add(packageItem, amount);
+                    values.Add(packageItem.RefPackageItemCodeName + "|" + amount);
+                }
+            }
+            PlayerConfig.Save();
+            return;
+        }
+
+        foreach (ListViewGroup group in listShoppingList.Groups)
+            GetShoppingGroup(group.Name)?.Clear();
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (ListViewGroup grp in listShoppingList.Groups)
         {
             var values = GetShoppingGroup(grp.Name);
+            if (values == null)
+                continue;
 
             foreach (ListViewItem item in grp.Items)
             {
-                if (!(item.Tag is RefShopGood packageItem))
+                var packageCodeName = item.Tag switch
+                {
+                    RefShopGood packageItem => packageItem.RefPackageItemCodeName,
+                    string rawCodeName => rawCodeName,
+                    _ => null,
+                };
+                if (string.IsNullOrWhiteSpace(packageCodeName) || !seen.Add(packageCodeName))
                     continue;
 
-                if (!seen.Add(packageItem.RefPackageItemCodeName))
+                if (!int.TryParse(item.SubItems[1].Text.TrimStart('x', 'X'), out var amount))
                     continue;
 
-                if (!int.TryParse(item.SubItems[1].Text.Substring(1), out var amount))
-                    continue;
+                if (_configurationContext == null && item.Tag is RefShopGood package)
+                    ShoppingManager.ShoppingList.Add(package, amount);
 
-                if (_configurationContext == null)
-                    ShoppingManager.ShoppingList.Add(packageItem, amount);
-
-                values.Add(packageItem.RefPackageItemCodeName + "|" + amount);
+                values.Add(packageCodeName + "|" + amount);
             }
         }
         SaveConfigurationProfile();
@@ -414,40 +442,54 @@ public partial class Main : DoubleBufferedControl
     {
         if (_configurationContext == null)
             ShoppingManager.ShoppingList.Clear();
+
         listShoppingList.BeginUpdate();
-        listShoppingList.Items.Clear();
-
-        foreach (ListViewGroup group in listShoppingList.Groups)
+        try
         {
-            var values = GetShoppingGroup(group.Name);
-            if (values == null)
-                continue;
-
-            foreach (var value in values)
+            listShoppingList.Items.Clear();
+            foreach (ListViewGroup group in listShoppingList.Groups)
             {
-                var packageCodeName = value.Split('|')[0];
-                var amount = value.Split('|')[1];
-                var good = Game.ReferenceManager.GetRefShopGood(packageCodeName);
-
-                if (good == null)
+                var values = GetShoppingGroup(group.Name);
+                if (values == null)
                     continue;
 
-                var refPackageItem = Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
-                var item = Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
+                foreach (var value in values)
+                {
+                    var parts = value.Split('|', 2);
+                    if (parts.Length != 2 || !int.TryParse(parts[1], out var amount))
+                        continue;
 
-                var listItem = new ListViewItem(item.GetRealName()) { Name = item.CodeName, Tag = good };
-                listItem.SubItems.Add("x" + amount);
-                listItem.Group = group;
-                listShoppingList.Items.Add(listItem);
+                    var packageCodeName = parts[0];
+                    var good = Game.ReferenceManager?.GetRefShopGood(packageCodeName);
+                    var refPackageItem = good == null
+                        ? null
+                        : Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
+                    var referenceItem = refPackageItem == null
+                        ? null
+                        : Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
+                    var displayName = referenceItem?.GetRealName() ?? packageCodeName;
+                    var itemCodeName = referenceItem?.CodeName ?? packageCodeName;
+                    var listItem = new ListViewItem(displayName)
+                    {
+                        Name = itemCodeName,
+                        Tag = good ?? (object)packageCodeName,
+                        Group = group,
+                    };
+                    listItem.SubItems.Add("x" + amount);
+                    listShoppingList.Items.Add(listItem);
 
-                listItem.LoadItemImageAsync(good);
+                    if (good != null && referenceItem != null)
+                        listItem.LoadItemImageAsync(good);
 
-                if (_configurationContext == null && !ShoppingManager.ShoppingList.ContainsKey(good))
-                    ShoppingManager.ShoppingList.Add(good, int.Parse(amount));
+                    if (_configurationContext == null && good != null && !ShoppingManager.ShoppingList.ContainsKey(good))
+                        ShoppingManager.ShoppingList.Add(good, amount);
+                }
             }
         }
-
-        listShoppingList.EndUpdate();
+        finally
+        {
+            listShoppingList.EndUpdate();
+        }
     }
 
     /// <summary>

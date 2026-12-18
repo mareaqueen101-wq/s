@@ -4,6 +4,7 @@ using RSBot.Core;
 using RSBot.Core.MultiChar;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
+using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
 using SDUI.Controls;
 
@@ -12,6 +13,7 @@ namespace RSBot.Party.Views;
 public partial class AutoFormParty : UIWindowBase
 {
     private readonly CharacterConfigurationContext _configurationContext;
+    private PartyMatchingConfig _scopedMatching = new();
 
     public AutoFormParty()
         : this(null) { }
@@ -19,11 +21,25 @@ public partial class AutoFormParty : UIWindowBase
     public AutoFormParty(CharacterConfigurationContext configurationContext)
     {
         _configurationContext = configurationContext;
+        if (_configurationContext != null)
+            _scopedMatching = CloneMatching(_configurationContext.Profile.Party.Matching);
+
         InitializeComponent();
         UiThemeManager.ApplyToControlTree(this);
         UiThemeManager.ThemeChanged += OnThemeChanged;
         Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
     }
+
+    private static PartyMatchingConfig CloneMatching(PartyMatchingConfig source) =>
+        new()
+        {
+            Purpose = source.Purpose,
+            Title = source.Title,
+            AutoReform = source.AutoReform,
+            AutoAccept = source.AutoAccept,
+            LevelFrom = source.LevelFrom,
+            LevelTo = source.LevelTo,
+        };
 
     private void OnThemeChanged(object sender, UiPalette palette)
     {
@@ -34,7 +50,7 @@ public partial class AutoFormParty : UIWindowBase
     {
         if (_configurationContext != null)
         {
-            var scopedMatching = _configurationContext.Profile.Party.Matching;
+            var scopedMatching = _scopedMatching;
             cb_AutoReform.Checked = scopedMatching.AutoReform;
             cb_AutoAccept.Checked = scopedMatching.AutoAccept;
             var selectedPurpose = gbObjective
@@ -91,10 +107,10 @@ public partial class AutoFormParty : UIWindowBase
     {
         if (_configurationContext != null)
         {
-            var matching = _configurationContext.Profile.Party.Matching;
-            matching.Title = tb_Title.Text;
-            matching.LevelFrom = (byte)min_level.Value;
-            matching.LevelTo = (byte)max_level.Value;
+            _scopedMatching.Title = tb_Title.Text;
+            _scopedMatching.LevelFrom = (byte)min_level.Value;
+            _scopedMatching.LevelTo = (byte)max_level.Value;
+            _configurationContext.Profile.Party.Matching = CloneMatching(_scopedMatching);
             DialogResult = System.Windows.Forms.DialogResult.OK;
             return;
         }
@@ -107,7 +123,7 @@ public partial class AutoFormParty : UIWindowBase
     private void cb_AutoAccept_CheckedChanged(object sender, EventArgs e)
     {
         if (_configurationContext != null)
-            _configurationContext.Profile.Party.Matching.AutoAccept = cb_AutoAccept.Checked;
+            _scopedMatching.AutoAccept = cb_AutoAccept.Checked;
         else
             Bundle.Container.PartyMatching.Config.AutoAccept = cb_AutoAccept.Checked;
     }
@@ -115,7 +131,7 @@ public partial class AutoFormParty : UIWindowBase
     private void cb_AutoReform_CheckedChanged(object sender, EventArgs e)
     {
         if (_configurationContext != null)
-            _configurationContext.Profile.Party.Matching.AutoReform = cb_AutoReform.Checked;
+            _scopedMatching.AutoReform = cb_AutoReform.Checked;
         else
             Bundle.Container.PartyMatching.Config.AutoReform = cb_AutoReform.Checked;
     }
@@ -129,11 +145,13 @@ public partial class AutoFormParty : UIWindowBase
                 return;
 
             var purpose = (PartyPurpose)(Convert.ToByte(rbtn.Tag) - 1);
-            var matching = _configurationContext.Profile.Party.Matching;
-            matching.Purpose = purpose;
+            if (purpose == _scopedMatching.Purpose)
+                return;
+
+            _scopedMatching.Purpose = purpose;
             var defaultTitle = Game.ReferenceManager?.GetTranslation("UIIT_MSG_PARTYMATCH_RECORD_DEFAULT" + rbtn.Tag);
             if (!string.IsNullOrWhiteSpace(defaultTitle))
-                tb_Title.Text = matching.Title = defaultTitle;
+                tb_Title.Text = _scopedMatching.Title = defaultTitle;
             return;
         }
 
