@@ -43,9 +43,9 @@ public partial class AutoFormParty : UIWindowBase
                 selectedPurpose.Checked = true;
             label_partytype.Text = "Experience share: " + _configurationContext.Profile.Party.ExpAutoShare;
             label_partytype2.Text = "Item share: " + _configurationContext.Profile.Party.ItemAutoShare;
-            min_level.Value = matching.LevelFrom;
-            max_level.Value = matching.LevelTo;
-            tb_Title.Text = matching.Title;
+            min_level.Value = scopedMatching.LevelFrom;
+            max_level.Value = scopedMatching.LevelTo;
+            tb_Title.Text = scopedMatching.Title;
             return;
         }
 
