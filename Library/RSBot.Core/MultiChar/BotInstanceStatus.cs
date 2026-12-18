@@ -47,7 +47,7 @@ public enum BotLaunchMode
     AttachCurrent,
 
     /// <summary>
-    /// Launches an isolated OasisBot.exe child process in headless console mode with IPC.
+    /// Launches a headless OasisBot.exe child process with IPC, then starts a separate game client.
     /// </summary>
     Headless,
 

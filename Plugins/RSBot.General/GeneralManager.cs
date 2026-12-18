@@ -165,7 +165,7 @@ namespace RSBot.General
             while (!Game.Ready)
                 await Task.Delay(100);
 
-            var startBot = GlobalConfig.Profile.Bot.StartBot;
+            var startBot = GlobalConfig.Profile.Bot.StartBot || !string.IsNullOrEmpty(Kernel.LaunchMode);
             var useReturnScroll = GlobalConfig.Profile.Bot.UseReturnScroll;
 
             if (useReturnScroll)

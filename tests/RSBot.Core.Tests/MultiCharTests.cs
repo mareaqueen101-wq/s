@@ -454,7 +454,10 @@ public sealed class MultiCharTests : IDisposable
             LaunchMode = BotLaunchMode.Headless,
         };
         var args = ProcessBotRuntime.BuildArguments(headless);
-        Assert.Equal(new[] { "-p", "FarmProfile", "-a", "acc1", "-c", "Hunter One", "--headless" }, args);
+        Assert.Equal(
+            new[] { "-p", "FarmProfile", "-a", "acc1", "-c", "Hunter One", "--headless", "--launch-client" },
+            args
+        );
 
         var clientless = headless.Clone();
         clientless.AccountName = string.Empty;

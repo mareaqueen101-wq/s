@@ -195,6 +195,9 @@ internal static class Program
 
         BotCL.Initialize(ProfileManager.SelectedProfile);
 
+        if (Kernel.LaunchMode == "client")
+            CLIManager.Execute("start-client", Array.Empty<string>());
+
         bool running = true;
         while (running && System.Threading.Volatile.Read(ref shutdownTriggered) == 0)
         {

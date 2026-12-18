@@ -339,8 +339,7 @@ public sealed class CharacterEditorDialog : UIWindow
                     "Controls the active in-process bot. Live HP/MP, area, and Pause/Resume are supported.";
                 break;
             case BotLaunchMode.Headless:
-                _lblModeHint.Text =
-                    "Spawns an isolated --headless process with Named Pipe IPC, live telemetry, and Pause/Resume.";
+                _lblModeHint.Text = "Runs OasisBot headless, starts a separate game client, and supports IPC control.";
                 break;
             case BotLaunchMode.Clientless:
                 _lblModeHint.Text =

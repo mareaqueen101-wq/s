@@ -85,6 +85,7 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         {
             case BotLaunchMode.Headless:
                 args.Add("--headless");
+                args.Add("--launch-client");
                 break;
             case BotLaunchMode.Clientless:
                 args.Add("--launch-clientless");
