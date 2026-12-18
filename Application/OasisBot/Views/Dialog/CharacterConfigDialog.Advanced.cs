@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Config.PlayerConfigProfile;
+using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
@@ -33,6 +35,9 @@ public sealed partial class CharacterConfigDialog
     };
 
     private readonly Func<Task<IpcLiveGameDataPayload>> _liveDataProvider;
+    private readonly CharacterConfigurationContext _configurationContext;
+    private Control _originalSkillsView;
+    private Control _originalProtectionView;
     private readonly System.Windows.Forms.Button _btnQueryLive = new();
     private readonly System.Windows.Forms.Label _lblLiveStatus = new();
     private readonly System.Windows.Forms.Label _lblMapPosition = new();
@@ -640,6 +645,11 @@ public sealed partial class CharacterConfigDialog
                 return;
 
             _lastLiveData = data;
+            _configurationContext.UpdateLiveData(data);
+            if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
+                skillsConsumer.UpdateCharacterConfigurationLiveData(data);
+            if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)
+                protectionConsumer.UpdateCharacterConfigurationLiveData(data);
             PopulateLivePickers(data);
         }
         catch (Exception ex)
@@ -648,6 +658,11 @@ public sealed partial class CharacterConfigDialog
                 return;
 
             _lastLiveData = null;
+            _configurationContext.UpdateLiveData(null);
+            if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
+                skillsConsumer.UpdateCharacterConfigurationLiveData(null);
+            if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)
+                protectionConsumer.UpdateCharacterConfigurationLiveData(null);
             PopulateLivePickers(null);
             _lblLiveStatus.Text = $"Live query failed: {ex.Message}";
         }

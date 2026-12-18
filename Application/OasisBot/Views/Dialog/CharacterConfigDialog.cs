@@ -5,9 +5,11 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using RSBot.Core;
 using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
@@ -279,6 +281,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _profile = profile.Clone();
         _config = configuration.DeepClone();
         _config.Settings ??= new();
+        _configurationContext = new CharacterConfigurationContext(_config.Settings);
         _liveDataProvider = liveDataProvider;
 
         ControlBox = false;
@@ -341,16 +344,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         );
         if (!IsBotbase((_profile.BotbaseName ?? string.Empty).Trim(), "RSBot.Training", "Training"))
             _tabs.TabPages.Add(BuildSelectedBotbaseTab());
-        _tabs.TabPages.Add(
-            CreateGroupedTab(
-                "Skills",
-                BuildSkillsTab(),
-                BuildSkillMatrixTab(),
-                BuildBuffSkillsTab(),
-                CreateGroupedTab("Player Skills", BuildPlayerSkillsTab(), BuildActiveBuffsTab())
-            )
-        );
-        _tabs.TabPages.Add(BuildProtectionTab());
+        _tabs.TabPages.Add(BuildOriginalSkillsTab());
+        _tabs.TabPages.Add(BuildOriginalProtectionTab());
         _tabs.TabPages.Add(
             CreateGroupedTab(
                 "Party",
@@ -431,6 +426,71 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         page.Controls.Add(nestedTabs);
         return page;
+    }
+
+    private TabPage BuildOriginalProtectionTab()
+    {
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.InternalName, "RSBot.Protection", StringComparison.OrdinalIgnoreCase)
+        );
+        if (pluginView is ICharacterConfigurationViewProvider provider)
+        {
+            try
+            {
+                var page = CreateTabPage("Protection");
+                var view = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (view != null)
+                {
+                    view.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(view, Kernel.Language);
+                    page.Controls.Add(view);
+                    _originalProtectionView = view;
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Protection view: {ex.Message}");
+            }
+        }
+
+        return BuildProtectionTab();
+    }
+
+    private TabPage BuildOriginalSkillsTab()
+    {
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.InternalName, "RSBot.Skills", StringComparison.OrdinalIgnoreCase)
+        );
+        var provider = pluginView as ICharacterConfigurationViewProvider;
+
+        if (provider != null)
+        {
+            try
+            {
+                var page = CreateTabPage("Skills");
+                _originalSkillsView = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (_originalSkillsView != null)
+                {
+                    _originalSkillsView.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(_originalSkillsView, Kernel.Language);
+                    page.Controls.Add(_originalSkillsView);
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Skills view: {ex.Message}");
+            }
+        }
+
+        return CreateGroupedTab(
+            "Skills",
+            BuildSkillsTab(),
+            BuildSkillMatrixTab(),
+            BuildBuffSkillsTab(),
+            CreateGroupedTab("Player Skills", BuildPlayerSkillsTab(), BuildActiveBuffsTab())
+        );
     }
 
     private TabPage BuildMapTab()

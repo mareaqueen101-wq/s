@@ -100,3 +100,20 @@ The implementation changes in this section are committed and have passed Windows
 8. GUI automation/screenshots and manual Windows validation against a logged-in game client remain outstanding.
 
 Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates only its deep-cloned `CharacterConfiguration`; Cancel returns without invoking manager persistence. IPC is read-only and tied to the selected character ID. Legacy migration code is unchanged. Windows CI run `50292717673` passed CSharpier, Debug and Release x86/native Win32 builds, all 183/183 core tests, and the vulnerability audit (24 projects, zero findings); the Release artifact was uploaded. The UI itself was not launched for screenshots or game-session interaction, so visual layout, actual client IPC queries, and live-game workflows still require manual Windows validation. The known gaps above mean this does not claim complete original-runtime UI parity.
+
+## Phase 6B implementation status — original view reuse (work in progress)
+
+**Status as of this working tree:** implementation is uncommitted and has not been compiled or run. No Phase 6B Windows CI, screenshots, visual comparison, or manual interaction/isolation checks have been performed. Do not treat this section as parity acceptance.
+
+- Added an opt-in `ICharacterConfigurationViewProvider` and `CharacterConfigurationContext`. The context points to the dialog's deep-cloned settings profile; the dialog remains the only owner of Save/Cancel persistence.
+- The original Skills `Main` control is now offered inside Configure. In context mode it binds profile preferences and ordered attack/buff lists to the clone, takes live skills/masteries from the selected character's IPC snapshot, and avoids the original event subscriptions and `SkillsManager` persistence/apply calls. Runtime-use menu actions are suppressed. Legacy singleton mode retains the original profile, events and runtime calls.
+- The original Protection `Main` control is now offered inside Configure. Its existing settings controls write to the scoped clone and do not call `PlayerConfig.Save()` in context mode; it does not subscribe to gameplay events. The stat-run action and repair-hammer live panel are disabled/hidden in scoped mode. Protection skill selectors consume selected-character IPC data.
+- The dialog sends each successful live-data refresh to both hosted controls through `ICharacterConfigurationLiveDataConsumer`. Empty/offline data leaves those selectors without live choices, while saved IDs/settings remain editable.
+- The custom Skills/Protection pages remain fallback paths if a provider cannot be found/created. Other screens still use the custom editor and the outstanding Phase 6 gaps listed above remain.
+
+### Unverified risks and immediate validation required
+
+1. Build the full solution on Windows (Debug/Release x86 and native Win32) and run regression tests; this environment has no `dotnet` executable, so local compilation was unavailable.
+2. Review all Skills original-control callbacks and Protection handlers under scoped mode; verify no path can invoke a runtime action or mutate global `PlayerConfig`, including context-menu actions and live-data refreshes.
+3. Compare original and hosted Skills/Protection at matching Windows resolutions; manually test selection, ordering, thresholds, profile switching, Save, Cancel, offline/live snapshots and per-character isolation. No screenshot evidence exists yet.
+4. Continue the same audit/refactor for Training, Items/Inventory, Party, Map/NavMesh, Alchemy and remaining settings. Complete original workflow implementation and manual checks before claiming parity.

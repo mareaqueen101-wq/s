@@ -1,11 +1,15 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.Extensions;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
@@ -19,15 +23,26 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Skills.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDataConsumer
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
+    private readonly CharacterConfigurationContext _configurationContext;
+
+    private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
+        _configurationContext?.Profile ?? PlayerConfig.Profile;
+
     public Main()
+        : this(null) { }
+
+    public Main(CharacterConfigurationContext configurationContext)
     {
+        _configurationContext = configurationContext;
         InitializeComponent();
-        SubscribeEvents();
+
+        if (_configurationContext == null)
+            SubscribeEvents();
 
         listAttackingSkills.SmallImageList = ListViewExtensions.StaticImageList;
         listBuffs.SmallImageList = ListViewExtensions.StaticImageList;
@@ -35,6 +50,12 @@ public partial class Main : DoubleBufferedControl
         listActiveBuffs.SmallImageList = ListViewExtensions.StaticImageList;
 
         _lock = new object();
+        if (_configurationContext != null)
+        {
+            useToolStripMenuItem.Visible = false;
+            useToPartyMemberToolStripMenuItem.Visible = false;
+            listActiveBuffs.Enabled = false;
+        }
     }
 
     /// <summary>
@@ -111,13 +132,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkHideLowerLevelSkills":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.HideLowerLevelSkills;
+                    checkbox.Checked = ConfigurationProfile.Skills.HideLowerLevelSkills;
                     break;
                 case "checkShowAttacks":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.ShowAttacks;
+                    checkbox.Checked = ConfigurationProfile.Skills.ShowAttacks;
                     break;
                 case "checkShowBuffs":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.ShowBuffs;
+                    checkbox.Checked = ConfigurationProfile.Skills.ShowBuffs;
                     break;
             }
         }
@@ -127,10 +148,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkUseSkillsInOrder":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.UseSkillsInOrder;
+                    checkbox.Checked = ConfigurationProfile.Skills.UseSkillsInOrder;
                     break;
                 case "checkBoxNoAttack":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.DoNotAttack;
+                    checkbox.Checked = ConfigurationProfile.Skills.DoNotAttack;
                     break;
             }
         }
@@ -140,10 +161,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkAcceptResurrection":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.AcceptResurrection;
+                    checkbox.Checked = ConfigurationProfile.Skills.AcceptResurrection;
                     break;
                 case "checkResurrectParty":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.ResurrectPartyMembers;
+                    checkbox.Checked = ConfigurationProfile.Skills.ResurrectPartyMembers;
                     break;
             }
         }
@@ -153,13 +174,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkCastBuffsBetweenAttacks":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.CastBuffsBetweenAttacks;
+                    checkbox.Checked = ConfigurationProfile.Skills.CastBuffsBetweenAttacks;
                     break;
                 case "checkCastBuffsDuringWalkBack":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.CastBuffsDuringWalkBack;
+                    checkbox.Checked = ConfigurationProfile.Skills.CastBuffsDuringWalkBack;
                     break;
                 case "checkCastBuffsInTowns":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.CastBuffsInTowns;
+                    checkbox.Checked = ConfigurationProfile.Skills.CastBuffsInTowns;
                     break;
             }
         }
@@ -169,10 +190,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkLearnMastery":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.AutoLearnMastery;
+                    checkbox.Checked = ConfigurationProfile.Skills.AutoLearnMastery;
                     break;
                 case "checkLearnMasteryBotStopped":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.LearnMasteryWhenBotStopped;
+                    checkbox.Checked = ConfigurationProfile.Skills.LearnMasteryWhenBotStopped;
                     break;
             }
         }
@@ -182,7 +203,7 @@ public partial class Main : DoubleBufferedControl
             switch (num.Name)
             {
                 case "numMasteryGap":
-                    num.Value = (decimal)PlayerConfig.Profile.Skills.MasteryGap;
+                    num.Value = (decimal)ConfigurationProfile.Skills.MasteryGap;
                     break;
             }
         }
@@ -192,10 +213,10 @@ public partial class Main : DoubleBufferedControl
             switch (num.Name)
             {
                 case "numResRadius":
-                    num.Value = PlayerConfig.Profile.Skills.ResRadius ?? SkillConfig.DefaultResRadius;
+                    num.Value = ConfigurationProfile.Skills.ResRadius ?? SkillConfig.DefaultResRadius;
                     break;
                 case "numResDelay":
-                    num.Value = PlayerConfig.Profile.Skills.ResDelaySeconds ?? SkillConfig.DefaultResDelaySeconds;
+                    num.Value = ConfigurationProfile.Skills.ResDelaySeconds ?? SkillConfig.DefaultResDelaySeconds;
                     break;
             }
         }
@@ -205,13 +226,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkUseTeleportSkill":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.UseTeleportSkill;
+                    checkbox.Checked = ConfigurationProfile.Skills.UseTeleportSkill;
                     break;
                 case "checkWarlockMode":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.WarlockMode;
+                    checkbox.Checked = ConfigurationProfile.Skills.WarlockMode;
                     break;
                 case "checkUseDefaultAttack":
-                    checkbox.Checked = PlayerConfig.Profile.Skills.UseDefaultAttack;
+                    checkbox.Checked = ConfigurationProfile.Skills.UseDefaultAttack;
                     break;
             }
         }
@@ -227,13 +248,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkHideLowerLevelSkills":
-                    PlayerConfig.Profile.Skills.HideLowerLevelSkills = checkbox.Checked;
+                    ConfigurationProfile.Skills.HideLowerLevelSkills = checkbox.Checked;
                     break;
                 case "checkShowAttacks":
-                    PlayerConfig.Profile.Skills.ShowAttacks = checkbox.Checked;
+                    ConfigurationProfile.Skills.ShowAttacks = checkbox.Checked;
                     break;
                 case "checkShowBuffs":
-                    PlayerConfig.Profile.Skills.ShowBuffs = checkbox.Checked;
+                    ConfigurationProfile.Skills.ShowBuffs = checkbox.Checked;
                     break;
             }
         }
@@ -243,10 +264,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkUseSkillsInOrder":
-                    PlayerConfig.Profile.Skills.UseSkillsInOrder = checkbox.Checked;
+                    ConfigurationProfile.Skills.UseSkillsInOrder = checkbox.Checked;
                     break;
                 case "checkBoxNoAttack":
-                    PlayerConfig.Profile.Skills.DoNotAttack = checkbox.Checked;
+                    ConfigurationProfile.Skills.DoNotAttack = checkbox.Checked;
                     break;
             }
         }
@@ -256,10 +277,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkAcceptResurrection":
-                    PlayerConfig.Profile.Skills.AcceptResurrection = checkbox.Checked;
+                    ConfigurationProfile.Skills.AcceptResurrection = checkbox.Checked;
                     break;
                 case "checkResurrectParty":
-                    PlayerConfig.Profile.Skills.ResurrectPartyMembers = checkbox.Checked;
+                    ConfigurationProfile.Skills.ResurrectPartyMembers = checkbox.Checked;
                     break;
             }
         }
@@ -269,13 +290,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkCastBuffsBetweenAttacks":
-                    PlayerConfig.Profile.Skills.CastBuffsBetweenAttacks = checkbox.Checked;
+                    ConfigurationProfile.Skills.CastBuffsBetweenAttacks = checkbox.Checked;
                     break;
                 case "checkCastBuffsDuringWalkBack":
-                    PlayerConfig.Profile.Skills.CastBuffsDuringWalkBack = checkbox.Checked;
+                    ConfigurationProfile.Skills.CastBuffsDuringWalkBack = checkbox.Checked;
                     break;
                 case "checkCastBuffsInTowns":
-                    PlayerConfig.Profile.Skills.CastBuffsInTowns = checkbox.Checked;
+                    ConfigurationProfile.Skills.CastBuffsInTowns = checkbox.Checked;
                     break;
             }
         }
@@ -285,10 +306,10 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkLearnMastery":
-                    PlayerConfig.Profile.Skills.AutoLearnMastery = checkbox.Checked;
+                    ConfigurationProfile.Skills.AutoLearnMastery = checkbox.Checked;
                     break;
                 case "checkLearnMasteryBotStopped":
-                    PlayerConfig.Profile.Skills.LearnMasteryWhenBotStopped = checkbox.Checked;
+                    ConfigurationProfile.Skills.LearnMasteryWhenBotStopped = checkbox.Checked;
                     break;
             }
         }
@@ -298,7 +319,7 @@ public partial class Main : DoubleBufferedControl
             switch (num.Name)
             {
                 case "numMasteryGap":
-                    PlayerConfig.Profile.Skills.MasteryGap = (int)num.Value;
+                    ConfigurationProfile.Skills.MasteryGap = (int)num.Value;
                     break;
             }
         }
@@ -308,10 +329,10 @@ public partial class Main : DoubleBufferedControl
             switch (num.Name)
             {
                 case "numResRadius":
-                    PlayerConfig.Profile.Skills.ResRadius = (ushort)num.Value;
+                    ConfigurationProfile.Skills.ResRadius = (ushort)num.Value;
                     break;
                 case "numResDelay":
-                    PlayerConfig.Profile.Skills.ResDelaySeconds = (ushort)num.Value;
+                    ConfigurationProfile.Skills.ResDelaySeconds = (ushort)num.Value;
                     break;
             }
         }
@@ -321,13 +342,13 @@ public partial class Main : DoubleBufferedControl
             switch (checkbox.Name)
             {
                 case "checkUseTeleportSkill":
-                    PlayerConfig.Profile.Skills.UseTeleportSkill = checkbox.Checked;
+                    ConfigurationProfile.Skills.UseTeleportSkill = checkbox.Checked;
                     break;
                 case "checkWarlockMode":
-                    PlayerConfig.Profile.Skills.WarlockMode = checkbox.Checked;
+                    ConfigurationProfile.Skills.WarlockMode = checkbox.Checked;
                     break;
                 case "checkUseDefaultAttack":
-                    PlayerConfig.Profile.Skills.UseDefaultAttack = checkbox.Checked;
+                    ConfigurationProfile.Skills.UseDefaultAttack = checkbox.Checked;
                     break;
             }
         }
@@ -355,17 +376,70 @@ public partial class Main : DoubleBufferedControl
             ApplySettings();
     }
 
+    private List<SkillInfo> GetConfigurationSkills()
+    {
+        if (_configurationContext?.LiveData?.HasLiveSession != true)
+            return new List<SkillInfo>();
+
+        return (_configurationContext.LiveData.KnownSkills ?? new List<IpcSkillInfo>())
+            .Where(skill => skill != null)
+            .Select(skill => new SkillInfo(skill.Id, true))
+            .Where(skill => skill.Record != null)
+            .ToList();
+    }
+
+    private SkillInfo ResolveSkill(uint id)
+    {
+        if (_configurationContext == null)
+            return Game.Player?.Skills?.GetSkillInfoById(id);
+
+        return new SkillInfo(id, true);
+    }
+
+    private string GetSkillLabel(SkillInfo skill)
+    {
+        var live = _configurationContext?.LiveData?.KnownSkills?.FirstOrDefault(item => item.Id == skill.Id);
+        var name = live?.Name;
+        if (string.IsNullOrWhiteSpace(name))
+            name = skill.Record?.GetRealName();
+
+        return string.IsNullOrWhiteSpace(name) ? $"Skill #{skill.Id}" : name;
+    }
+
+    private ListViewItem CreateSkillListItem(SkillInfo skill)
+    {
+        var item = new ListViewItem(GetSkillLabel(skill)) { Tag = skill };
+        var live = _configurationContext?.LiveData?.KnownSkills?.FirstOrDefault(info => info.Id == skill.Id);
+        var level = live?.Level ?? skill.Record?.Basic_Level ?? 0;
+        item.SubItems.Add($"lv. {level}");
+        if (skill.Record != null)
+            item.LoadSkillImageAsync();
+        return item;
+    }
+
     /// <summary>
     ///     Loads the masteries.
     /// </summary>
     private void LoadMasteries()
     {
-        var selectedMastery = PlayerConfig.Profile.Skills.SelectedMastery;
+        var selectedMastery = ConfigurationProfile.Skills.SelectedMastery;
         comboLearnMastery.BeginUpdate();
         comboLearnMastery.Items.Clear();
 
-        foreach (var mastery in Game.Player.Skills.Masteries)
-            comboLearnMastery.Items.Add(new MasteryComboBoxItem { Level = mastery.Level, Record = mastery.Record });
+        if (_configurationContext != null)
+        {
+            foreach (var mastery in _configurationContext.LiveData?.KnownMasteries ?? new List<IpcMasteryInfo>())
+            {
+                var record = Game.ReferenceManager.GetRefSkillMastery(mastery.Id);
+                if (record != null)
+                    comboLearnMastery.Items.Add(new MasteryComboBoxItem { Level = mastery.Level, Record = record });
+            }
+        }
+        else
+        {
+            foreach (var mastery in Game.Player.Skills.Masteries)
+                comboLearnMastery.Items.Add(new MasteryComboBoxItem { Level = mastery.Level, Record = mastery.Record });
+        }
 
         foreach (MasteryComboBoxItem item in comboLearnMastery.Items)
             if (item.Record.NameCode == selectedMastery)
@@ -384,25 +458,30 @@ public partial class Main : DoubleBufferedControl
         comboTeleportSkill.BeginUpdate();
         comboTeleportSkill.Items.Clear();
 
-        var selectedTeleportSkill = PlayerConfig.Profile.Skills.TeleportSkillId;
-        foreach (
-            var skill in Game.Player.Skills.KnownSkills.Where(s =>
-                s.CanBeCasted && s.Record.Action_ActionDuration == 0 && s.Record.Params[2] == 500
-            )
-        )
+        var selectedTeleportSkill = ConfigurationProfile.Skills.TeleportSkillId;
+        var skills = _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
+        foreach (var skill in skills ?? Enumerable.Empty<SkillInfo>())
         {
+            var record = skill.Record;
+            if (record == null || record.Action_ActionDuration != 0 || record.Params.Count <= 2 || record.Params[2] != 500)
+                continue;
+
+            if (_configurationContext == null && !skill.CanBeCasted)
+                continue;
+
             var index = comboTeleportSkill.Items.Add(
-                new TeleportSkillComboBoxItem { Level = skill.Record.Basic_Level, Record = skill.Record }
+                new TeleportSkillComboBoxItem { Level = record.Basic_Level, Record = record }
             );
 
-            if (selectedTeleportSkill == skill.Record.ID)
+            if (selectedTeleportSkill == record.ID)
             {
                 comboTeleportSkill.SelectedIndex = index;
-                SkillManager.TeleportSkill = skill;
+                if (_configurationContext == null)
+                    SkillManager.TeleportSkill = skill;
             }
         }
 
-        comboLearnMastery.EndUpdate();
+        comboTeleportSkill.EndUpdate();
     }
 
     /// <summary>
@@ -416,17 +495,17 @@ public partial class Main : DoubleBufferedControl
             listAttackingSkills.BeginUpdate();
             listAttackingSkills.Items.Clear();
 
-            var skillArray = PlayerConfig.Profile.Skills.AttackSkillsByRarity[index];
+            if (!ConfigurationProfile.Skills.AttackSkillsByRarity.TryGetValue(index, out var skillArray))
+                skillArray = new List<uint>();
+
             foreach (var skillId in skillArray)
             {
-                var skillInfo = Game.Player.Skills.GetSkillInfoById(skillId);
+                var skillInfo = ResolveSkill(skillId);
                 if (skillInfo == null)
                     continue;
 
-                var item = new ListViewItem(skillInfo.Record.GetRealName()) { Tag = skillInfo };
-                item.SubItems.Add("lv. " + skillInfo.Record.Basic_Level);
+                var item = CreateSkillListItem(skillInfo);
                 listAttackingSkills.Items.Add(item);
-                item.LoadSkillImageAsync();
             }
 
             listAttackingSkills.EndUpdate();
@@ -443,24 +522,20 @@ public partial class Main : DoubleBufferedControl
             listBuffs.BeginUpdate();
             listBuffs.Items.Clear();
 
-            Game.Player.TryGetAbilitySkills(out var abilitySkills);
+            var abilitySkills = new List<SkillInfo>();
+            if (_configurationContext == null)
+                Game.Player.TryGetAbilitySkills(out abilitySkills);
 
-            var buffs = PlayerConfig.Profile.Skills.BuffSkills;
+            var buffs = ConfigurationProfile.Skills.BuffSkills;
             foreach (var buffId in buffs)
             {
-                var buffInfo = Game.Player.Skills.GetSkillInfoById(buffId);
-                if (buffInfo == null)
-                {
+                var buffInfo = ResolveSkill(buffId);
+                if (_configurationContext == null && buffInfo == null)
                     buffInfo = abilitySkills.FirstOrDefault(p => p.Id == buffId);
-                    if (buffInfo == null)
-                        continue;
-                }
+                if (buffInfo == null)
+                    continue;
 
-                var item = new ListViewItem(buffInfo.Record.GetRealName()) { Tag = buffInfo };
-
-                item.SubItems.Add("lv. " + buffInfo.Record.Basic_Level);
-                listBuffs.Items.Add(item);
-                item.LoadSkillImageAsync();
+                listBuffs.Items.Add(CreateSkillListItem(buffInfo));
             }
 
             listBuffs.EndUpdate();
@@ -476,11 +551,12 @@ public partial class Main : DoubleBufferedControl
         {
             comboImbue.Items.Clear();
 
-            var selectedImbue = PlayerConfig.Profile.Skills.ImbueSkillId;
+            var selectedImbue = ConfigurationProfile.Skills.ImbueSkillId;
 
             comboImbue.SelectedIndex = comboImbue.Items.Add("None");
 
-            foreach (var skill in Game.Player.Skills.KnownSkills.Where(s => s.IsImbue && s.Enabled))
+            var knownSkills = _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
+            foreach (var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s => s.IsImbue && (_configurationContext != null || s.Enabled)))
             {
                 /*
                 if (skill.IsLowLevel())
@@ -507,18 +583,22 @@ public partial class Main : DoubleBufferedControl
             comboResurrectionSkill.Items.Clear();
             comboResurrectionSkill.Items.Add("None");
 
+            var knownSkills = _configurationContext == null ? Game.Player?.Skills?.KnownSkills : GetConfigurationSkills();
             foreach (
-                var skill in Game.Player.Skills.KnownSkills.Where(s =>
+                var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s =>
                     s.Record != null
                     && ((s.Record.TargetEtc_SelectDeadBody && !s.Record.TargetGroup_Enemy_M) || s.Record.GroupID == 659)
                 )
             ) //group res
             {
-                if (skill.IsLowLevel())
+                if (_configurationContext == null && skill.IsLowLevel())
+                    continue;
+                if (_configurationContext != null && _configurationContext.LiveData?.KnownSkills
+                    ?.FirstOrDefault(info => info.Id == skill.Id)?.IsLowLevel == true)
                     continue;
 
                 var index = comboResurrectionSkill.Items.Add(skill);
-                var resurrectionSkillId = PlayerConfig.Profile.Skills.ResurrectionSkillId;
+                var resurrectionSkillId = ConfigurationProfile.Skills.ResurrectionSkillId;
                 if (skill.Id == resurrectionSkillId)
                     comboResurrectionSkill.SelectedIndex = index;
             }
@@ -528,6 +608,91 @@ public partial class Main : DoubleBufferedControl
         }
     }
 
+    public void UpdateCharacterConfigurationLiveData(IpcLiveGameDataPayload liveData)
+    {
+        if (_configurationContext == null)
+            return;
+
+        _configurationContext.UpdateLiveData(liveData);
+        LoadSkills();
+    }
+
+    private void LoadConfigurationSkills()
+    {
+        LoadResurrectionSkills();
+        LoadTeleportSkills();
+        LoadImbues();
+        LoadBuffs();
+        LoadMasteries();
+        LoadAttacks(comboMonsterType.SelectedIndex);
+
+        listSkills.BeginUpdate();
+        listSkills.Items.Clear();
+        listSkills.Groups.Clear();
+        listActiveBuffs.Items.Clear();
+
+        var data = _configurationContext?.LiveData;
+        if (data?.HasLiveSession == true)
+        {
+            var masteryGroups = new Dictionary<uint, ListViewGroup>();
+            foreach (var mastery in data.KnownMasteries ?? new List<IpcMasteryInfo>())
+            {
+                var name = string.IsNullOrWhiteSpace(mastery.Name) ? mastery.NameCode : mastery.Name;
+                var group = new ListViewGroup($"{name} (lv. {mastery.Level})") { Tag = mastery.Id };
+                masteryGroups[mastery.Id] = group;
+                listSkills.Groups.Add(group);
+            }
+
+            var abilities = (data.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill => skill?.IsAbility == true);
+            var abilityGroup = new ListViewGroup("Ability") { Tag = 0 };
+            foreach (var info in abilities)
+            {
+                var skill = new SkillInfo(info.Id, true);
+                if (skill.Record == null || info.IsPassive)
+                    continue;
+
+                var item = CreateSkillListItem(skill);
+                item.Text = info.Name;
+                item.SubItems[1].Text = $"lv. {info.Level}";
+                item.Group = abilityGroup;
+                listSkills.Items.Add(item);
+            }
+            if (listSkills.Items.Cast<ListViewItem>().Any(item => item.Group == abilityGroup))
+                listSkills.Groups.Add(abilityGroup);
+
+            foreach (var info in (data.KnownSkills ?? new List<IpcSkillInfo>()).Where(skill => skill != null && !skill.IsAbility))
+            {
+                var skill = new SkillInfo(info.Id, true);
+                if (skill.Record == null || info.IsPassive || skill.IsImbue)
+                    continue;
+                if (checkHideLowerLevelSkills.Checked && info.IsLowLevel)
+                    continue;
+
+                var item = CreateSkillListItem(skill);
+                item.Text = info.Name;
+                item.SubItems[1].Text = $"lv. {info.Level}";
+                if (masteryGroups.TryGetValue(info.MasteryId, out var group))
+                    item.Group = group;
+
+                if (info.IsAttack && checkShowAttacks.Checked)
+                    listSkills.Items.Add(item);
+                else if (!info.IsAttack && checkShowBuffs.Checked)
+                    listSkills.Items.Add(item);
+            }
+
+            foreach (var info in data.ActiveBuffs ?? new List<IpcSkillInfo>())
+            {
+                var skill = new SkillInfo(info.Id, true);
+                var item = CreateSkillListItem(skill);
+                item.Text = info.Name;
+                item.SubItems[1].Text = $"lv. {info.Level}";
+                listActiveBuffs.Items.Add(item);
+            }
+        }
+
+        listSkills.EndUpdate();
+    }
+
     /// <summary>
     ///     Loads the skills.
     /// </summary>
@@ -535,6 +700,12 @@ public partial class Main : DoubleBufferedControl
     {
         lock (_lock)
         {
+            if (_configurationContext != null)
+            {
+                LoadConfigurationSkills();
+                return;
+            }
+
             var player = Game.Player;
             if (player == null)
                 return;
@@ -625,6 +796,12 @@ public partial class Main : DoubleBufferedControl
     {
         var savedSkills = listAttackingSkills.Items.Cast<ListViewItem>().Select(p => ((SkillInfo)p.Tag).Id).ToArray();
 
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.AttackSkillsByRarity[comboMonsterType.SelectedIndex] = savedSkills.ToList();
+            return;
+        }
+
         SkillsManager.SaveSkills("RSBot.Skills.Attacks_" + comboMonsterType.SelectedIndex, savedSkills);
         SkillsManager.ApplyAttackSkills();
     }
@@ -635,6 +812,12 @@ public partial class Main : DoubleBufferedControl
     private void SaveBuffs()
     {
         var savedBuffs = listBuffs.Items.Cast<ListViewItem>().Select(p => ((SkillInfo)p.Tag).Id).ToArray();
+
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.BuffSkills = savedBuffs.ToList();
+            return;
+        }
 
         SkillsManager.SaveSkills("RSBot.Skills.Buffs", savedBuffs);
         SkillsManager.ApplyBuffSkills();
@@ -833,6 +1016,12 @@ public partial class Main : DoubleBufferedControl
         if (comboImbue.SelectedIndex > 0)
             imbue = comboImbue.SelectedItem as SkillInfo;
 
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.ImbueSkillId = imbue?.Id ?? 0;
+            return;
+        }
+
         SkillsManager.SetImbueSkill(imbue);
     }
 
@@ -860,6 +1049,12 @@ public partial class Main : DoubleBufferedControl
 
         if (comboResurrectionSkill.SelectedIndex > 0)
             skill = comboResurrectionSkill.SelectedItem as SkillInfo;
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.ResurrectionSkillId = skill?.Id ?? 0;
+            return;
+        }
+
         SkillsManager.SetResurrectionSkill(skill);
     }
 
@@ -939,6 +1134,11 @@ public partial class Main : DoubleBufferedControl
 
         var selectedItem = (MasteryComboBoxItem)comboLearnMastery.SelectedItem;
         _selectedMastery = selectedItem;
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.SelectedMastery = selectedItem.Record.NameCode;
+            return;
+        }
 
         SkillsManager.SetMasteryToLearn(selectedItem.Record.NameCode);
     }
@@ -974,6 +1174,16 @@ public partial class Main : DoubleBufferedControl
 
     private void skillContextMenu_Opening(object sender, CancelEventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            e.Cancel = false;
+            useToolStripMenuItem.Visible = false;
+            useToPartyMemberToolStripMenuItem.Visible = false;
+            return;
+        }
+
+        useToolStripMenuItem.Visible = true;
+        useToPartyMemberToolStripMenuItem.Visible = true;
         useToPartyMemberToolStripMenuItem.DropDownItems.Clear();
 
         if (!Game.Party.IsInParty)
@@ -1036,6 +1246,12 @@ public partial class Main : DoubleBufferedControl
         if (comboTeleportSkill.SelectedItem is not TeleportSkillComboBoxItem comboItem)
             return;
 
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Skills.TeleportSkillId = comboItem.Record.ID;
+            return;
+        }
+
         SkillsManager.SetTeleportSkill(comboItem.Record.ID);
     }
 
@@ -1049,6 +1265,8 @@ public partial class Main : DoubleBufferedControl
         _settingsLoaded = false;
         LoadSettings();
         _settingsLoaded = true;
+        if (_configurationContext != null)
+            LoadSkills();
     }
 
     private class MasteryComboBoxItem
