@@ -388,7 +388,10 @@ public partial class Main : DoubleBufferedControl
                 var values = GetShoppingGroup(group.Name);
                 foreach (ListViewItem item in group.Items)
                 {
-                    if (item.Tag is not RefShopGood packageItem || ShoppingManager.ShoppingList.ContainsKey(packageItem))
+                    if (
+                        item.Tag is not RefShopGood packageItem
+                        || ShoppingManager.ShoppingList.ContainsKey(packageItem)
+                    )
                         continue;
 
                     if (!int.TryParse(item.SubItems[1].Text.Substring(1), out var amount))
@@ -461,12 +464,12 @@ public partial class Main : DoubleBufferedControl
 
                     var packageCodeName = parts[0];
                     var good = Game.ReferenceManager?.GetRefShopGood(packageCodeName);
-                    var refPackageItem = good == null
-                        ? null
-                        : Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
-                    var referenceItem = refPackageItem == null
-                        ? null
-                        : Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
+                    var refPackageItem =
+                        good == null ? null : Game.ReferenceManager.GetRefPackageItem(good.RefPackageItemCodeName);
+                    var referenceItem =
+                        refPackageItem == null
+                            ? null
+                            : Game.ReferenceManager.GetRefItem(refPackageItem.RefItemCodeName);
                     var displayName = referenceItem?.GetRealName() ?? packageCodeName;
                     var itemCodeName = referenceItem?.CodeName ?? packageCodeName;
                     var listItem = new ListViewItem(displayName)
