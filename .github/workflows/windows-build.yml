@@ -142,7 +142,7 @@ jobs:
             Write-Host "::error title=dotnet tool restore failed::$esc"
             exit $toolExit
           }
-          $fmtOut = (dotnet tool run csharpier format . 2>&1 | Out-String)
+          $fmtOut = (dotnet tool run csharpier check . 2>&1 | Out-String)
           $fmtExit = $LASTEXITCODE
           Write-Host $fmtOut
           if ($fmtExit -ne 0) {
@@ -154,17 +154,17 @@ jobs:
             }
             $paths = @($unformatted | ForEach-Object { if ($_ -match '^Error\s+(.+?)\s+-\s+Was not formatted') { $Matches[1] } })
             $diffText = ""
-            if ($paths.Count -gt 0 -and $paths.Count -le 5) {
+            if ($paths.Count -gt 0 -and $paths.Count -le 15) {
               $null = dotnet tool run csharpier format $paths 2>&1
               $diffText = (git diff -- $paths | Out-String)
               $null = git checkout -- $paths 2>&1
-              if ($diffText.Length -gt 2000) { $diffText = $diffText.Substring(0, 2000) }
+              if ($diffText.Length -gt 50000) { $diffText = $diffText.Substring(0, 50000) }
             }
             if (-not [string]::IsNullOrWhiteSpace($diffText)) {
               $summary = "$summary`n$diffText"
             }
             $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
-            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
+            if ($esc.Length -gt 50000) { $esc = $esc.Substring(0, 50000) }
             Write-Host "::error title=CSharpier check failed::$esc"
             exit $fmtExit
           }
