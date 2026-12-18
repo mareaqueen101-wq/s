@@ -12,6 +12,7 @@ using RSBot.Core.Event;
 using RSBot.Core.Extensions;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.UI;

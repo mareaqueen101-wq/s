@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -30,8 +30,8 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     private List<RefShopGroup> _weaponTrader;
     private bool _loadingSettings;
     private readonly CharacterConfigurationContext _configurationContext;
-    private Action _onLoadGameData;
-    private Action _onEnterGame;
+    private System.Action _onLoadGameData;
+    private System.Action _onEnterGame;
     private List<string> _scopedSellFilter;
     private List<string> _scopedStoreFilter;
     private List<(string CodeName, bool PickOnlyChar)> _scopedPickupFilter;

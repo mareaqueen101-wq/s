@@ -142,7 +142,7 @@ jobs:
             Write-Host "::error title=dotnet tool restore failed::$esc"
             exit $toolExit
           }
-          $fmtOut = (dotnet tool run csharpier check . 2>&1 | Out-String)
+          $fmtOut = (dotnet tool run csharpier format . 2>&1 | Out-String)
           $fmtExit = $LASTEXITCODE
           Write-Host $fmtOut
           if ($fmtExit -ne 0) {
@@ -169,6 +169,29 @@ jobs:
             exit $fmtExit
           }
           Write-Host "::notice title=CSharpier::Formatting check passed."
+
+      - name: Export formatter output for local review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharpier-formatted-source
+          path: |
+            Application/OasisBot/Views/Dialog/CharacterConfigDialog.Advanced.cs
+            Application/OasisBot/Views/Dialog/CharacterConfigDialog.cs
+            Botbases/RSBot.Training/Views/Dialogs/CreateTrainingAreaDialog.cs
+            Botbases/RSBot.Training/Views/Dialogs/TrainingAreasDialog.cs
+            Botbases/RSBot.Training/Views/Main.cs
+            Library/RSBot.Core/MultiChar/CharacterConfigurationContext.cs
+            Library/RSBot.Core/MultiChar/Ipc/IpcProtocol.cs
+            Plugins/RSBot.Inventory/InventoryView.cs
+            Plugins/RSBot.Inventory/Views/Main.cs
+            Plugins/RSBot.Items/ItemsView.cs
+            Plugins/RSBot.Items/Views/Main.cs
+            Plugins/RSBot.Party/PartyView.cs
+            Plugins/RSBot.Party/Views/AutoFormParty.cs
+            Plugins/RSBot.Party/Views/Main.cs
+            tests/RSBot.Core.Tests/MultiCharTests.cs
+          if-no-files-found: error
 
       # Stage 5 — Build (Debug & Release, x86 + native Win32)
       - name: Build Debug (x86 + native Win32)

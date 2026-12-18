@@ -13,6 +13,7 @@ using RSBot.Core.Objects;
 using RSBot.Core.Objects.Inventory;
 using RSBot.Core.MultiChar;
 using RSBot.Core.MultiChar.Ipc;
+using RSBot.Core.Plugins;
 using RSBot.Core.UI;
 using SDUI;
 using SDUI.Controls;
