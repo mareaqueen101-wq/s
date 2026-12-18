@@ -103,7 +103,7 @@ Isolation design remains clone-edit-save-on-explicit-Save: the dialog mutates on
 
 ## Phase 6B implementation status — original view reuse (work in progress)
 
-**Status as of this working tree:** implementation is uncommitted and has not been compiled or run. No Phase 6B Windows CI, screenshots, visual comparison, or manual interaction/isolation checks have been performed. Do not treat this section as parity acceptance.
+**Status as of commit `08c2b19`:** the Skills/Protection reuse changes are committed and pushed. Windows CI run `50297267191` passed Debug and Release x86/native Win32 builds, 183/183 tests, and the vulnerability audit (24 projects, zero findings), but the run failed the CSharpier formatting gate. Run `50298682444` is validating the latest formatting corrections. No screenshots, visual comparison, or manual interaction/isolation checks have been performed. Do not treat this section as parity acceptance.
 
 - Added an opt-in `ICharacterConfigurationViewProvider` and `CharacterConfigurationContext`. The context points to the dialog's deep-cloned settings profile; the dialog remains the only owner of Save/Cancel persistence.
 - The original Skills `Main` control is now offered inside Configure. In context mode it binds profile preferences and ordered attack/buff lists to the clone, takes live skills/masteries from the selected character's IPC snapshot, and avoids the original event subscriptions and `SkillsManager` persistence/apply calls. Runtime-use menu actions are suppressed. Legacy singleton mode retains the original profile, events and runtime calls.

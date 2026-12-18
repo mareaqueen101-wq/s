@@ -598,17 +598,18 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
             foreach (
                 var skill in (knownSkills ?? Enumerable.Empty<SkillInfo>()).Where(s =>
                     s.Record != null
-                    && (
-                        (s.Record.TargetEtc_SelectDeadBody && !s.Record.TargetGroup_Enemy_M)
-                        || s.Record.GroupID == 659
-                    )
+                    && ((s.Record.TargetEtc_SelectDeadBody && !s.Record.TargetGroup_Enemy_M) || s.Record.GroupID == 659)
                 )
             ) //group res
             {
                 if (_configurationContext == null && skill.IsLowLevel())
                     continue;
-                if (_configurationContext != null && _configurationContext.LiveData?.KnownSkills
-                    ?.FirstOrDefault(info => info.Id == skill.Id)?.IsLowLevel == true)
+                if (
+                    _configurationContext != null
+                    && _configurationContext
+                        .LiveData?.KnownSkills?.FirstOrDefault(info => info.Id == skill.Id)
+                        ?.IsLowLevel == true
+                )
                     continue;
 
                 var index = comboResurrectionSkill.Items.Add(skill);
