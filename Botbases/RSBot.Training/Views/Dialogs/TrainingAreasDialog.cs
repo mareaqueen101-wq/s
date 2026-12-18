@@ -2,8 +2,8 @@ using System;
 using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
-using RSBot.Core.Objects;
 using RSBot.Core.MultiChar;
+using RSBot.Core.Objects;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
 using SDUI.Controls;
@@ -44,16 +44,17 @@ public partial class TrainingAreasDialog : UIWindowBase
     private bool HasUsableLiveData() =>
         _configurationContext?.LiveData is { HasLiveSession: true } data && !data.IsStale();
 
-    private static TrainingAreaConfig CloneArea(TrainingAreaConfig area) => new()
-    {
-        Name = area.Name,
-        Radius = area.Radius,
-        Region = area.Region,
-        X = area.X,
-        Y = area.Y,
-        Z = area.Z,
-        IsActive = area.IsActive,
-    };
+    private static TrainingAreaConfig CloneArea(TrainingAreaConfig area) =>
+        new()
+        {
+            Name = area.Name,
+            Radius = area.Radius,
+            Region = area.Region,
+            X = area.X,
+            Y = area.Y,
+            Z = area.Z,
+            IsActive = area.IsActive,
+        };
 
     private void SaveScopedAreas(int selectedIndex)
     {
@@ -131,11 +132,8 @@ public partial class TrainingAreasDialog : UIWindowBase
 
     private void UpdateList()
     {
-        var selectedIndex = _configurationContext == null ? PlayerConfig.Profile.Training.Index : _scopedIndex;
         var trainingConfig = GetTrainingConfig();
-        trainingConfig.Index = selectedIndex;
-
-        selectedIndex = trainingConfig.Index;
+        var selectedIndex = trainingConfig.Index;
 
         listView.BeginUpdate();
         listView.Items.Clear();
