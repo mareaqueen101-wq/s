@@ -199,54 +199,63 @@ public sealed partial class CharacterConfigDialog
         return page;
     }
 
-    private TabPage BuildRoutesLureTab()
+    private TabPage BuildTrainingAreasTab()
     {
-        var page = CreateTabPage("Routes & Lure");
-        var left = CreateColumnPanel(page, 14, 14, 420, 460);
-        var right = CreateColumnPanel(page, 450, 14, 440, 460);
+        var page = CreateTabPage("Areas");
+        var panel = CreateColumnPanel(page, 14, 14, 420, 460);
 
-        AddSectionLabel(left, "Multi-Area Training Spots", 0);
+        AddSectionLabel(panel, "Multi-Area Training Spots", 0);
         _listTrainingAreas.Bounds = new Rectangle(0, 26, 308, 132);
         _listTrainingAreas.SelectedIndexChanged += (_, _) => OnTrainingAreaSelected();
-        left.Controls.Add(_listTrainingAreas);
+        panel.Controls.Add(_listTrainingAreas);
 
-        AddSmallButton(left, "Set Active", 316, 26, 98, (_, _) => SetSelectedAreaActive());
-        AddSmallButton(left, "Remove", 316, 58, 98, (_, _) => RemoveSelectedArea());
-        AddSmallButton(left, "Record Live Pos", 316, 90, 98, (_, _) => RecordLivePositionToTrainingArea());
+        AddSmallButton(panel, "Set Active", 316, 26, 98, (_, _) => SetSelectedAreaActive());
+        AddSmallButton(panel, "Remove", 316, 58, 98, (_, _) => RemoveSelectedArea());
+        AddSmallButton(panel, "Record Live Pos", 316, 90, 98, (_, _) => RecordLivePositionToTrainingArea());
 
         _txtNewAreaName.Bounds = new Rectangle(0, 166, 246, 24);
-        left.Controls.Add(_txtNewAreaName);
-        AddSmallButton(left, "Add Area", 254, 164, 160, (_, _) => AddTrainingArea());
+        panel.Controls.Add(_txtNewAreaName);
+        AddSmallButton(panel, "Add Area", 254, 164, 160, (_, _) => AddTrainingArea());
+        return page;
+    }
 
-        AddSectionLabel(left, "Lure Area Coordinates", 206);
-        AddField(left, "Lure Region ID", _numLureRegion, 232);
-        AddField(left, "Lure Pos X", _numLureX, 262);
-        AddField(left, "Lure Pos Y", _numLureY, 292);
-        AddField(left, "Lure Pos Z", _numLureZ, 322);
-        AddField(left, "Lure Radius", _numLureRadius, 352);
-        AddSmallButton(left, "Record Live Pos to Lure Area", 0, 384, 210, (_, _) => RecordLivePositionToLureArea());
+    private TabPage BuildLureAreaTab()
+    {
+        var page = CreateTabPage("Area");
+        var panel = CreateColumnPanel(page, 14, 14, 420, 460);
 
-        AddSectionLabel(right, "Trade Route Scripts Editor (RouteScripts Dictionary)", 0);
+        AddSectionLabel(panel, "Lure Area Coordinates", 0);
+        AddField(panel, "Lure Region ID", _numLureRegion, 28);
+        AddField(panel, "Lure Pos X", _numLureX, 58);
+        AddField(panel, "Lure Pos Y", _numLureY, 88);
+        AddField(panel, "Lure Pos Z", _numLureZ, 118);
+        AddField(panel, "Lure Radius", _numLureRadius, 148);
+        AddSmallButton(panel, "Record Live Pos to Lure Area", 0, 180, 210, (_, _) => RecordLivePositionToLureArea());
+        return page;
+    }
+
+    private TabPage BuildTradeRoutesTab()
+    {
+        var page = CreateTabPage("Routes");
+        var panel = CreateColumnPanel(page, 14, 14, 440, 460);
+
+        AddSectionLabel(panel, "Trade Route Scripts", 0);
         _comboRouteListName.DropDownStyle = ComboBoxStyle.DropDownList;
         _comboRouteListName.Bounds = new Rectangle(0, 26, 314, 24);
         _comboRouteListName.SelectedIndexChanged += (_, _) => OnRouteListSelectionChanged();
-        right.Controls.Add(_comboRouteListName);
-        AddSmallButton(right, "Remove List", 322, 24, 104, (_, _) => RemoveActiveRouteList());
+        panel.Controls.Add(_comboRouteListName);
+        AddSmallButton(panel, "Remove List", 322, 24, 104, (_, _) => RemoveActiveRouteList());
 
         _txtNewRouteList.Bounds = new Rectangle(0, 58, 314, 24);
-        right.Controls.Add(_txtNewRouteList);
-        AddSmallButton(right, "Add Route List", 322, 56, 104, (_, _) => AddRouteList());
-
-        AddMultilineField(right, "Script Paths", _txtRouteScripts, 94, 260);
+        panel.Controls.Add(_txtNewRouteList);
+        AddSmallButton(panel, "Add Route List", 322, 56, 104, (_, _) => AddRouteList());
+        AddMultilineField(panel, "Script Paths", _txtRouteScripts, 94, 260);
         var routeHint = new System.Windows.Forms.Label
         {
-            Text =
-                "Enter one route script file path per line.\r\n"
-                + "Changes sync with TradeConfig.RouteScripts and RouteScriptList on Save.",
+            Text = "Enter one route script file path per line. Changes sync with TradeConfig on Save.",
             Bounds = new Rectangle(0, 366, 420, 44),
         };
-        right.Controls.Add(routeHint);
-
+        panel.Controls.Add(routeHint);
         return page;
     }
 

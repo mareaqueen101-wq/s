@@ -318,20 +318,19 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
         _tabs.SizeMode = TabSizeMode.Fixed;
-        _tabs.ItemSize = new Size(80, 28);
+        _tabs.ItemSize = new Size(88, 28);
         _tabs.DrawItem += OnDrawTabItem;
 
-        _tabs.TabPages.Add(BuildTrainingTab());
-        _tabs.TabPages.Add(BuildSkillsTab());
-        _tabs.TabPages.Add(BuildSkillMatrixTab());
+        _tabs.TabPages.Add(BuildSelectedBotbaseTab());
+        _tabs.TabPages.Add(CreateGroupedTab("Skills", BuildSkillsTab(), BuildSkillMatrixTab()));
         _tabs.TabPages.Add(BuildProtectionTab());
-        _tabs.TabPages.Add(BuildPickupTab());
-        _tabs.TabPages.Add(BuildTownPartyTab());
-        _tabs.TabPages.Add(BuildTownBuffsTab());
-        _tabs.TabPages.Add(BuildLureTradeTab());
-        _tabs.TabPages.Add(BuildRoutesLureTab());
+        _tabs.TabPages.Add(CreateGroupedTab("Party", BuildTownPartyTab(), BuildTownBuffsTab()));
         _tabs.TabPages.Add(BuildInventoryMiscTab());
+        _tabs.TabPages.Add(BuildPickupTab());
+        _tabs.TabPages.Add(BuildMapTab());
         _tabs.TabPages.Add(BuildAlarmsStatsTab());
+        _tabs.TabPages.Add(BuildChatTab());
+        _tabs.TabPages.Add(BuildLogTab());
         _contentPanel.Controls.Add(_tabs);
 
         _btnSave.Text = "Save Character Config";
@@ -353,6 +352,90 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _contentPanel.Controls.Add(_btnSave);
         _contentPanel.Controls.Add(_btnCancel);
         CancelButton = _btnCancel;
+    }
+
+    private TabPage BuildSelectedBotbaseTab()
+    {
+        var botbaseName = (_profile.BotbaseName ?? string.Empty).Trim();
+        if (IsBotbase(botbaseName, "RSBot.Training", "Training"))
+            return CreateGroupedTab("Training", BuildTrainingTab(), BuildTrainingAreasTab());
+
+        if (IsBotbase(botbaseName, "RSBot.Lure", "Lure"))
+            return CreateGroupedTab("Lure", BuildLureSettingsTab(), BuildLureAreaTab());
+
+        if (IsBotbase(botbaseName, "RSBot.Trade", "Trade"))
+            return CreateGroupedTab("Trade", BuildTradeSettingsTab(), BuildTradeRoutesTab());
+
+        if (IsBotbase(botbaseName, "RSBot.Alchemy", "Alchemy"))
+            return BuildAlchemyTab();
+
+        return BuildInfoTab(
+            string.IsNullOrWhiteSpace(botbaseName) ? "Botbase" : botbaseName,
+            $"No character configuration editor is available for botbase '{botbaseName}'."
+        );
+    }
+
+    private static bool IsBotbase(string value, string fullName, string shortName) =>
+        value.Equals(fullName, StringComparison.OrdinalIgnoreCase)
+        || value.Equals(shortName, StringComparison.OrdinalIgnoreCase);
+
+    private static TabPage CreateGroupedTab(string title, params TabPage[] sections)
+    {
+        var page = CreateTabPage(title);
+        var nestedTabs = new System.Windows.Forms.TabControl { Dock = DockStyle.Fill, Padding = new Point(8, 4) };
+        foreach (var section in sections)
+            nestedTabs.TabPages.Add(section);
+
+        page.Controls.Add(nestedTabs);
+        return page;
+    }
+
+    private TabPage BuildMapTab()
+    {
+        var page = CreateTabPage("Map");
+        var panel = CreateColumnPanel(page, 14, 14, 470, 110);
+        AddSectionLabel(panel, "Map Settings", 0);
+        AddCheck(panel, _chkAutoSelectUnique, "Auto-select unique monsters on map", 28);
+        return page;
+    }
+
+    private TabPage BuildChatTab()
+    {
+        var page = CreateTabPage("Chat");
+        var panel = CreateColumnPanel(page, 14, 14, 470, 250);
+        AddSectionLabel(panel, "Chat Commands", 0);
+        AddField(panel, "Yes", _txtCmdYes, 28);
+        AddField(panel, "No", _txtCmdNo, 58);
+        AddField(panel, "Rush", _txtCmdRush, 88);
+        AddField(panel, "Greeting", _txtCmdGreeting, 118);
+        AddField(panel, "Smile", _txtCmdSmile, 148);
+        AddCheck(panel, _chkEnableCmdCenter, "Enable command center", 184);
+        AddField(panel, "Last Whisper", _txtLastWhisper, 214);
+        return page;
+    }
+
+    private TabPage BuildLogTab() =>
+        BuildInfoTab("Log", "Logs are shown in Bot Manager and are already isolated per character.");
+
+    private TabPage BuildAlchemyTab() =>
+        BuildInfoTab(
+            "Alchemy",
+            "Alchemy uses live inventory selections and does not store these settings per character yet."
+        );
+
+    private static TabPage BuildInfoTab(string title, string message)
+    {
+        var page = CreateTabPage(title);
+        page.Controls.Add(
+            new System.Windows.Forms.Label
+            {
+                Text = message,
+                AutoSize = false,
+                Bounds = new Rectangle(18, 18, 720, 56),
+                TextAlign = ContentAlignment.MiddleLeft,
+            }
+        );
+        return page;
     }
 
     private TabPage BuildTrainingTab()
@@ -492,7 +575,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     private TabPage BuildPickupTab()
     {
-        var page = CreateTabPage("Pickup");
+        var page = CreateTabPage("Items");
         var left = CreateColumnPanel(page, 14, 14, 340, 360);
         var right = CreateColumnPanel(page, 370, 14, 340, 360);
 
@@ -565,11 +648,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         return page;
     }
 
-    private TabPage BuildLureTradeTab()
+    private TabPage BuildLureSettingsTab()
     {
-        var page = CreateTabPage("Lure & Trade");
+        var page = CreateTabPage("Lure");
         var left = CreateColumnPanel(page, 14, 14, 370, 480);
-        var right = CreateColumnPanel(page, 404, 14, 370, 480);
 
         AddSectionLabel(left, "Lure Botbase", 0);
         AddField(left, "Script Path", _txtLureScriptPath, 26, 196);
@@ -597,6 +679,13 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(left, "Monster Rarity", _comboLureMonsterType, 404, 150);
         AddCheck(left, _chkLureStopSpot, "Stop if members on spot", 434);
         AddField(left, "Spot Count", _numLureSpotCount, 456, 80);
+        return page;
+    }
+
+    private TabPage BuildTradeSettingsTab()
+    {
+        var page = CreateTabPage("Trade");
+        var right = CreateColumnPanel(page, 14, 14, 370, 480);
 
         AddSectionLabel(right, "Trade Botbase", 0);
         AddField(right, "Trace Player", _txtTradeTracePlayer, 26, 190);
@@ -614,13 +703,12 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddCheckAt(right, _chkTradeSellGoods, "Sell goods", 180, 176, 170);
         AddField(right, "Buy Quantity", _numTradeBuyQty, 206, 100);
         AddField(right, "Max Transport Dist", _numTradeMaxDist, 236, 100);
-        AddMultilineField(right, "Route Script List", _txtTradeRoutes, 272, 120);
         return page;
     }
 
     private TabPage BuildInventoryMiscTab()
     {
-        var page = CreateTabPage("Inventory & Misc");
+        var page = CreateTabPage("Inventory");
         var left = CreateColumnPanel(page, 14, 14, 370, 440);
         var right = CreateColumnPanel(page, 404, 14, 370, 440);
 
@@ -634,24 +722,14 @@ public sealed partial class CharacterConfigDialog : UIWindow
         AddField(left, "Prefer Rarities", _txtPreferMonsters, 314, 196);
         AddField(left, "Berserk Rarities", _txtBerserkMonsters, 346, 196);
 
-        AddSectionLabel(right, "Emoticon Commands", 0);
-        AddField(right, "Yes", _txtCmdYes, 26, 196);
-        AddField(right, "No", _txtCmdNo, 56, 196);
-        AddField(right, "Rush", _txtCmdRush, 86, 196);
-        AddField(right, "Greeting", _txtCmdGreeting, 116, 196);
-        AddField(right, "Smile", _txtCmdSmile, 146, 196);
-
-        AddSectionLabel(right, "Quests & Misc", 188);
-        AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 214, 72);
-        AddCheck(right, _chkAutoSelectUnique, "Auto-select unique on map", 296);
-        AddCheck(right, _chkEnableCmdCenter, "Enable command center", 322);
-        AddField(right, "Last Whisper", _txtLastWhisper, 352, 196);
+        AddSectionLabel(right, "Quests", 0);
+        AddMultilineField(right, "Tracked Quest IDs", _txtTrackedQuests, 26, 110);
         return page;
     }
 
     private TabPage BuildAlarmsStatsTab()
     {
-        var page = CreateTabPage("Alarms & Stats");
+        var page = CreateTabPage("Statistics");
         var left = CreateColumnPanel(page, 14, 14, 410, 440);
         var right = CreateColumnPanel(page, 442, 14, 330, 440);
 
