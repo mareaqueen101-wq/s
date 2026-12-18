@@ -37,6 +37,9 @@ public sealed partial class CharacterConfigDialog
     private readonly Func<Task<IpcLiveGameDataPayload>> _liveDataProvider;
     private readonly CharacterConfigurationContext _configurationContext;
     private Control _originalTrainingView;
+    private Control _originalPartyView;
+    private Control _originalInventoryView;
+    private Control _originalItemsView;
     private Control _originalSkillsView;
     private Control _originalProtectionView;
     private readonly System.Windows.Forms.Button _btnQueryLive = new();
@@ -649,6 +652,10 @@ public sealed partial class CharacterConfigDialog
             _configurationContext.UpdateLiveData(data);
             if (_originalTrainingView is ICharacterConfigurationLiveDataConsumer trainingConsumer)
                 trainingConsumer.UpdateCharacterConfigurationLiveData(data);
+            if (_originalPartyView is ICharacterConfigurationLiveDataConsumer partyConsumer)
+                partyConsumer.UpdateCharacterConfigurationLiveData(data);
+            if (_originalInventoryView is ICharacterConfigurationLiveDataConsumer inventoryConsumer)
+                inventoryConsumer.UpdateCharacterConfigurationLiveData(data);
             if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
                 skillsConsumer.UpdateCharacterConfigurationLiveData(data);
             if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)
@@ -664,6 +671,10 @@ public sealed partial class CharacterConfigDialog
             _configurationContext.UpdateLiveData(null);
             if (_originalTrainingView is ICharacterConfigurationLiveDataConsumer trainingConsumer)
                 trainingConsumer.UpdateCharacterConfigurationLiveData(null);
+            if (_originalPartyView is ICharacterConfigurationLiveDataConsumer partyConsumer)
+                partyConsumer.UpdateCharacterConfigurationLiveData(null);
+            if (_originalInventoryView is ICharacterConfigurationLiveDataConsumer inventoryConsumer)
+                inventoryConsumer.UpdateCharacterConfigurationLiveData(null);
             if (_originalSkillsView is ICharacterConfigurationLiveDataConsumer skillsConsumer)
                 skillsConsumer.UpdateCharacterConfigurationLiveData(null);
             if (_originalProtectionView is ICharacterConfigurationLiveDataConsumer protectionConsumer)

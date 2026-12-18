@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -10,6 +10,8 @@ using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.UI;
@@ -22,7 +24,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Party.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDataConsumer
 {
     /// <summary>
     ///     <inheritdoc />
@@ -33,6 +35,23 @@ public partial class Main : DoubleBufferedControl
     private byte _partyListPageCount;
     private (byte Page, bool RetryRejectedPage)? _pendingPartyListRequest;
     private bool _partyListRequestInProgress;
+    private readonly CharacterConfigurationContext _configurationContext;
+    private Action<uint, bool> _onDeletePartyEntry;
+    private Action<PartyMember> _onPartyMemberJoin;
+    private Action<PartyMember> _onPartyMemberLeave;
+    private Action<PartyMember> _onPartyMemberBanned;
+    private Action<PartyMember> _onPartyMemberUpdate;
+
+    private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
+        _configurationContext?.Profile ?? PlayerConfig.Profile;
+
+    private bool HasUsableLiveData => _configurationContext?.HasFreshLiveData == true;
+
+    private void SaveConfigurationProfile()
+    {
+        if (_configurationContext == null)
+            PlayerConfig.Save();
+    }
 
     /// <summary>
     ///     The buffing party member list
@@ -48,7 +67,11 @@ public partial class Main : DoubleBufferedControl
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
     public Main()
+        : this(null) { }
+
+    public Main(CharacterConfigurationContext configurationContext)
     {
+        _configurationContext = configurationContext;
         InitializeComponent();
 
         selectedMemberBuffs.SmallImageList = ListViewExtensions.StaticImageList;
@@ -58,7 +81,10 @@ public partial class Main : DoubleBufferedControl
         _buffings = new List<BuffingPartyMember>();
         cbPartySearchPurpose.SelectedIndex = 0;
 
-        SubscribeEvents();
+        if (_configurationContext == null)
+            SubscribeEvents();
+
+        Disposed += (_, _) => UnsubscribeEvents();
     }
 
     /// <summary>
@@ -76,15 +102,44 @@ public partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
         EventManager.SubscribeEvent("OnCreatePartyEntry", OnCreatePartyEntry);
         EventManager.SubscribeEvent("OnChangePartyEntry", OnChangePartyEntry);
-        EventManager.SubscribeEvent("OnDeletePartyEntry", new Action<uint, bool>(OnDeletePartyEntry));
+        _onDeletePartyEntry = OnDeletePartyEntry;
+        _onPartyMemberJoin = OnPartyMemberJoin;
+        _onPartyMemberLeave = OnPartyMemberLeave;
+        _onPartyMemberBanned = OnPartyMemberBanned;
+        _onPartyMemberUpdate = OnPartyMemberUpdate;
+        EventManager.SubscribeEvent("OnDeletePartyEntry", _onDeletePartyEntry);
         EventManager.SubscribeEvent("OnPartyData", OnPartyData);
-        EventManager.SubscribeEvent("OnPartyMemberJoin", new Action<PartyMember>(OnPartyMemberJoin));
-        EventManager.SubscribeEvent("OnPartyMemberLeave", new Action<PartyMember>(OnPartyMemberLeave));
-        EventManager.SubscribeEvent("OnPartyMemberBanned", new Action<PartyMember>(OnPartyMemberBanned));
-        EventManager.SubscribeEvent("OnPartyMemberUpdate", new Action<PartyMember>(OnPartyMemberUpdate));
+        EventManager.SubscribeEvent("OnPartyMemberJoin", _onPartyMemberJoin);
+        EventManager.SubscribeEvent("OnPartyMemberLeave", _onPartyMemberLeave);
+        EventManager.SubscribeEvent("OnPartyMemberBanned", _onPartyMemberBanned);
+        EventManager.SubscribeEvent("OnPartyMemberUpdate", _onPartyMemberUpdate);
         EventManager.SubscribeEvent("OnPartyDismiss", OnPartyDismiss);
         EventManager.SubscribeEvent("OnPartyLeaderChange", OnPartyData);
         EventManager.SubscribeEvent("OnAgentServerDisconnected", OnAgentDisconnected);
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (_configurationContext != null)
+            return;
+
+        EventManager.UnsubscribeEvent("OnLoadCharacter", OnLoadCharacter);
+        EventManager.UnsubscribeEvent("OnCreatePartyEntry", OnCreatePartyEntry);
+        EventManager.UnsubscribeEvent("OnChangePartyEntry", OnChangePartyEntry);
+        if (_onDeletePartyEntry != null)
+            EventManager.UnsubscribeEvent("OnDeletePartyEntry", _onDeletePartyEntry);
+        EventManager.UnsubscribeEvent("OnPartyData", OnPartyData);
+        if (_onPartyMemberJoin != null)
+            EventManager.UnsubscribeEvent("OnPartyMemberJoin", _onPartyMemberJoin);
+        if (_onPartyMemberLeave != null)
+            EventManager.UnsubscribeEvent("OnPartyMemberLeave", _onPartyMemberLeave);
+        if (_onPartyMemberBanned != null)
+            EventManager.UnsubscribeEvent("OnPartyMemberBanned", _onPartyMemberBanned);
+        if (_onPartyMemberUpdate != null)
+            EventManager.UnsubscribeEvent("OnPartyMemberUpdate", _onPartyMemberUpdate);
+        EventManager.UnsubscribeEvent("OnPartyDismiss", OnPartyDismiss);
+        EventManager.UnsubscribeEvent("OnPartyLeaderChange", OnPartyData);
+        EventManager.UnsubscribeEvent("OnAgentServerDisconnected", OnAgentDisconnected);
     }
 
     private void RunOnUiThread(Action action)
@@ -124,7 +179,9 @@ public partial class Main : DoubleBufferedControl
     /// <returns>The groups</returns>
     private string[] LoadBuffingGroups()
     {
-        return PartyManager.GetBuffingGroups();
+        return _configurationContext == null
+            ? PartyManager.GetBuffingGroups()
+            : ConfigurationProfile.Party.Buffing.Groups.ToArray();
     }
 
     /// <summary>
@@ -132,7 +189,14 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveBuffingGroups()
     {
-        PartyManager.SaveBuffingGroups(listViewGroups.Items.Cast<ListViewItem>().Select(p => p.Text));
+        var groups = listViewGroups.Items.Cast<ListViewItem>().Select(p => p.Text).ToList();
+        if (_configurationContext == null)
+            PartyManager.SaveBuffingGroups(groups);
+        else
+        {
+            ConfigurationProfile.Party.Buffing.Groups = groups;
+            SaveConfigurationProfile();
+        }
     }
 
     /// <summary>
@@ -143,7 +207,9 @@ public partial class Main : DoubleBufferedControl
     {
         var buffingMembers = new List<BuffingPartyMember>();
 
-        var settings = PartyManager.GetBuffingMembers();
+        var settings = _configurationContext == null
+            ? PartyManager.GetBuffingMembers()
+            : ConfigurationProfile.Party.Buffing.Members;
         var collection = settings.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 
         foreach (var item in collection)
@@ -162,7 +228,14 @@ public partial class Main : DoubleBufferedControl
         foreach (var item in _buffings)
             stringBuilder.Append(item.Serialize());
 
-        PartyManager.SaveBuffingPartyMembers(stringBuilder.ToString());
+        var members = stringBuilder.ToString();
+        if (_configurationContext == null)
+            PartyManager.SaveBuffingPartyMembers(members);
+        else
+        {
+            ConfigurationProfile.Party.Buffing.Members = members;
+            SaveConfigurationProfile();
+        }
     }
 
     /// <summary>
@@ -170,7 +243,14 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveAutoPartyPlayerList()
     {
-        PartyManager.SaveAutoPartyPlayerList(listAutoParty.Items.OfType<ListViewItem>().Select(p => p.Text));
+        var players = listAutoParty.Items.OfType<ListViewItem>().Select(p => p.Text).ToList();
+        if (_configurationContext == null)
+            PartyManager.SaveAutoPartyPlayerList(players);
+        else
+        {
+            ConfigurationProfile.Party.AutoPartyList = players;
+            SaveConfigurationProfile();
+        }
     }
 
     /// <summary>
@@ -178,9 +258,14 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveCommandPlayersList()
     {
-        PartyManager.SaveCommandPlayersList(
-            listCommandPlayers.Items.OfType<ListViewItem>().Select(p => p.Text).ToArray()
-        );
+        var players = listCommandPlayers.Items.OfType<ListViewItem>().Select(p => p.Text).ToList();
+        if (_configurationContext == null)
+            PartyManager.SaveCommandPlayersList(players);
+        else
+        {
+            ConfigurationProfile.Party.CommandAllowedPlayers = players;
+            SaveConfigurationProfile();
+        }
     }
 
     /// <summary>
@@ -213,6 +298,9 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void RequestPartyList(byte page = 0, bool forceRefresh = false, bool retryRejectedPage = false)
     {
+        if (_configurationContext != null)
+            return;
+
         RunOnUiThread(() =>
         {
             var pending = _pendingPartyListRequest;
@@ -337,33 +425,44 @@ public partial class Main : DoubleBufferedControl
     private void LoadSettings()
     {
         _applySettings = false;
+        var party = ConfigurationProfile.Party;
+        if (_configurationContext == null)
+            Bundle.Container.Refresh();
 
-        Bundle.Container.Refresh();
-
-        checkAutoExpAutoShare.Checked = PlayerConfig.Profile.Party.ExpAutoShare;
-        checkAutoItemAutoShare.Checked = PlayerConfig.Profile.Party.ItemAutoShare;
-        checkAutoAllowInvitations.Checked = PlayerConfig.Profile.Party.AllowInvitations;
-        checkAcceptAtTrainingPlace.Checked = Bundle.Container.AutoParty.Config.OnlyAtTrainingPlace;
-        checkInviteAll.Checked = Bundle.Container.AutoParty.Config.InviteAll;
-        checkInviteFromList.Checked = Bundle.Container.AutoParty.Config.InviteFromList;
-        checkAcceptAll.Checked = Bundle.Container.AutoParty.Config.AcceptAll;
-        checkAcceptFromList.Checked = Bundle.Container.AutoParty.Config.AcceptFromList;
-
-        checkBoxLeaveIfMasterNot.Checked = Bundle.Container.AutoParty.Config.LeaveIfMasterNot;
-        textBoxLeaveIfMasterNotName.Text = Bundle.Container.AutoParty.Config.LeaveIfMasterNotName;
+        checkAutoExpAutoShare.Checked = party.ExpAutoShare;
+        checkAutoItemAutoShare.Checked = party.ItemAutoShare;
+        checkAutoAllowInvitations.Checked = party.AllowInvitations;
+        checkAcceptAtTrainingPlace.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.OnlyAtTrainingPlace
+            : party.AcceptOnlyAtTrainingPlace;
+        checkInviteAll.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.InviteAll
+            : party.InviteAll;
+        checkInviteFromList.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.InviteFromList
+            : party.InviteFromListOnly;
+        checkAcceptAll.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.AcceptAll
+            : party.AcceptAll;
+        checkAcceptFromList.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.AcceptFromList
+            : party.AcceptFromListOnly;
+        checkBoxLeaveIfMasterNot.Checked = party.LeaveIfMasterNotPresent;
+        textBoxLeaveIfMasterNotName.Text = party.MasterCharacterName;
         textBoxLeaveIfMasterNotName.Enabled = !checkBoxLeaveIfMasterNot.Checked;
-        checkBoxFollowMaster.Checked = PlayerConfig.Profile.Party.AlwaysFollowPartyMaster;
+        checkBoxFollowMaster.Checked = party.AlwaysFollowPartyMaster;
+        checkAcceptIfBotStopped.Checked = _configurationContext == null
+            ? Bundle.Container.AutoParty.Config.AcceptIfBotIsStopped
+            : party.AcceptIfBotStopped;
+        checkBoxListenMasterCommands.Checked = party.ListenCommandsFromMaster;
+        checkBoxListenCommandsOnlyList.Checked = party.ListenCommandsOnlyFromList;
 
-        checkAcceptIfBotStopped.Checked = Bundle.Container.AutoParty.Config.AcceptIfBotIsStopped;
-        checkBoxListenMasterCommands.Checked = Bundle.Container.Commands.Config.ListenOnlyMaster;
-        checkBoxListenCommandsOnlyList.Checked = Bundle.Container.Commands.Config.ListenFromList;
-
-        var autoPartyList = PlayerConfig.Profile.Party.AutoPartyList;
-        foreach (var item in autoPartyList)
+        listAutoParty.Items.Clear();
+        foreach (var item in party.AutoPartyList ?? new List<string>())
             listAutoParty.Items.Add(item);
 
-        var playerList = PlayerConfig.Profile.Party.CommandAllowedPlayers;
-        foreach (var item in playerList)
+        listCommandPlayers.Items.Clear();
+        foreach (var item in party.CommandAllowedPlayers ?? new List<string>())
             listCommandPlayers.Items.Add(item);
 
         _applySettings = true;
@@ -378,7 +477,9 @@ public partial class Main : DoubleBufferedControl
         {
             listViewGroups.Items.Clear();
 
-            var selectedGroup = PartyManager.GetSelectedGroup();
+            var selectedGroup = _configurationContext == null
+                ? PartyManager.GetSelectedGroup()
+                : ConfigurationProfile.Party.Buffing.SelectedGroup;
 
             LoadBuffingMembers();
             var groups = LoadBuffingGroups();
@@ -419,6 +520,55 @@ public partial class Main : DoubleBufferedControl
     private void LoadPartyBuffSkills()
     {
         Log.Notify("Refreshing party buff skills");
+
+        if (_configurationContext != null)
+        {
+            listPartyBuffSkills.BeginUpdate();
+            listPartyBuffSkills.Items.Clear();
+            listPartyBuffSkills.Groups.Clear();
+            var liveData = HasUsableLiveData ? _configurationContext.LiveData : null;
+            try
+            {
+                if (liveData != null)
+                {
+                    foreach (var mastery in liveData.KnownMasteries ?? new List<IpcMasteryInfo>())
+                    {
+                        var group = new ListViewGroup($"{mastery.Name} (lv. {mastery.Level})") { Tag = mastery.Id };
+                        listPartyBuffSkills.Groups.Add(group);
+                    }
+
+                    foreach (
+                        var skill in (liveData.KnownSkills ?? new List<IpcSkillInfo>())
+                            .Where(skill => skill.TargetsParty && !skill.IsPassive)
+                            .Where(skill => !checkHideLowerLevelSkills.Checked || !skill.IsLowLevel)
+                    )
+                    {
+                        var count = _buffings.Count(member =>
+                            member.Group == _selectedBuffingGroup.Text && member.Buffs.Contains(skill.Id)
+                        );
+                        var item = new ListViewItem($"{skill.Name} (lv. {skill.Level})") { Tag = skill };
+                        item.SubItems.Add("No limit");
+                        var group = listPartyBuffSkills.Groups
+                            .Cast<ListViewGroup>()
+                            .FirstOrDefault(candidate => Convert.ToUInt32(candidate.Tag) == skill.MasteryId);
+                        if (group != null)
+                            item.Group = group;
+                        if (count > 0)
+                            item.ForeColor = UiThemeManager.Current.Success;
+                        listPartyBuffSkills.Items.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                listPartyBuffSkills.EndUpdate();
+            }
+
+            listPartyBuffSkills.Enabled = liveData != null;
+            btnAddBuffToMember.Enabled = liveData != null;
+            btnRemoveBuffFromMember.Enabled = true;
+            return;
+        }
 
         if (Game.Player == null)
             return;
@@ -505,6 +655,29 @@ public partial class Main : DoubleBufferedControl
 
     private void RefreshParty()
     {
+        if (_configurationContext != null)
+        {
+            listParty.Items.Clear();
+            var liveMembers = HasUsableLiveData
+                ? _configurationContext.LiveData.LivePartyMembers
+                : new List<IpcPartyMemberInfo>();
+            foreach (var member in liveMembers)
+            {
+                var item = listParty.Items.Add(member.Name, member.Name, 0);
+                item.SubItems.Add(member.Level.ToString());
+                item.SubItems.Add(member.Guild ?? string.Empty);
+                item.SubItems.Add(string.Join(", ", new[] { member.MasteryId1, member.MasteryId2 }.Where(id => id > 0)));
+                item.SubItems.Add(member.Position ?? string.Empty);
+                item.Tag = member;
+            }
+
+            lblLeader.Text = "Live party snapshot";
+            btnLeaveParty.Enabled = false;
+            menuLeave.Enabled = false;
+            menuBanish.Enabled = false;
+            return;
+        }
+
         using var scope = UiDiagnostics.MeasureScope("Party.Refresh");
         var party = Game.Party;
         var members = party?.Members;
@@ -549,6 +722,20 @@ public partial class Main : DoubleBufferedControl
 
     private void RefreshMatchingControls()
     {
+        if (_configurationContext != null)
+        {
+            btnPartyMatchForm.Enabled = true;
+            btnPartyMatchChangeEntry.Enabled = true;
+            btnPartyMatchDeleteEntry.Enabled = false;
+            btnJoinFormedParty.Enabled = false;
+            btnAutoMatchParty.Enabled = false;
+            btnWhisperPartyMaster.Enabled = false;
+            btnPartyRefresh.Enabled = false;
+            btnPrev.Enabled = false;
+            btnNext.Enabled = false;
+            return;
+        }
+
         var hasEntry = Bundle.Container.PartyMatching?.HasMatchingEntry == true;
         var party = Game.Party;
         var hasParty = party?.IsInParty == true;
@@ -700,6 +887,9 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnLeaveParty_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+            return;
+
         PartyManager.LeaveParty();
     }
 
@@ -713,6 +903,14 @@ public partial class Main : DoubleBufferedControl
         if (!_applySettings)
             return;
 
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Party.ExpAutoShare = checkAutoExpAutoShare.Checked;
+            ConfigurationProfile.Party.ItemAutoShare = checkAutoItemAutoShare.Checked;
+            ConfigurationProfile.Party.AllowInvitations = checkAutoAllowInvitations.Checked;
+            return;
+        }
+
         PartyManager.SetPartyExpAutoShare(checkAutoExpAutoShare.Checked);
         PartyManager.SetPartyItemAutoShare(checkAutoItemAutoShare.Checked);
         PartyManager.SetPartyAllowInvites(checkAutoAllowInvitations.Checked);
@@ -725,6 +923,9 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void menuBanish_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+            return;
+
         if (listParty.SelectedItems.Count == 1)
             PartyManager.BanishMemberFromParty(listParty.SelectedItems[0].Text);
     }
@@ -774,6 +975,23 @@ public partial class Main : DoubleBufferedControl
         if (!_applySettings)
             return;
 
+        if (_configurationContext != null)
+        {
+            var party = ConfigurationProfile.Party;
+            party.AcceptAll = checkAcceptAll.Checked;
+            party.AcceptFromListOnly = checkAcceptFromList.Checked;
+            party.InviteAll = checkInviteAll.Checked;
+            party.InviteFromListOnly = checkInviteFromList.Checked;
+            party.AcceptOnlyAtTrainingPlace = checkAcceptAtTrainingPlace.Checked;
+            party.AcceptIfBotStopped = checkAcceptIfBotStopped.Checked;
+            party.LeaveIfMasterNotPresent = checkBoxLeaveIfMasterNot.Checked;
+            party.MasterCharacterName = textBoxLeaveIfMasterNotName.Text;
+            party.ListenCommandsFromMaster = checkBoxListenMasterCommands.Checked;
+            party.ListenCommandsOnlyFromList = checkBoxListenCommandsOnlyList.Checked;
+            textBoxLeaveIfMasterNotName.Enabled = !checkBoxLeaveIfMasterNot.Checked;
+            return;
+        }
+
         PartyManager.SetPartyAutoAcceptInvitesAll(checkAcceptAll.Checked);
         PartyManager.SetPartyAutoAcceptInvitesFromList(checkAcceptFromList.Checked);
         PartyManager.SetPartyAutoInviteAll(checkInviteAll.Checked);
@@ -796,7 +1014,7 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnJoinFormedParty_Click(object sender, EventArgs e)
     {
-        if (lvPartyMatching.SelectedItems.Count != 1)
+        if (_configurationContext != null || lvPartyMatching.SelectedItems.Count != 1)
             return;
 
         var partyNumber = Convert.ToUInt32(lvPartyMatching.SelectedItems[0].Text);
@@ -835,6 +1053,13 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnPartyMatchForm_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            using var configDialog = new AutoFormParty(_configurationContext);
+            configDialog.ShowDialog(this);
+            return;
+        }
+
         var senderName = (sender as Button).Name;
 
         View.PartyWindow.Text =
@@ -853,12 +1078,18 @@ public partial class Main : DoubleBufferedControl
 
     private void PageNatigateBtn_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+            return;
+
         var offset = sender == btnPrev ? -1 : 1;
         RequestPartyList((byte)(_partyListPage + offset));
     }
 
     private void btnPartyMatchDeleteEntry_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+            return;
+
         PartyManager.DeletePartyMatchingEntry();
     }
 
@@ -901,8 +1132,8 @@ public partial class Main : DoubleBufferedControl
     private void checkHideLowerLevelSkills_CheckedChanged(object sender, EventArgs e)
     {
         LoadPartyBuffSkills();
-        PlayerConfig.Profile.Party.Buffing.HideLowerSkills = checkHideLowerLevelSkills.Checked;
-        PlayerConfig.Save();
+        ConfigurationProfile.Party.Buffing.HideLowerSkills = checkHideLowerLevelSkills.Checked;
+        SaveConfigurationProfile();
     }
 
     private void listViewGroups_SelectedIndexChanged(object sender, EventArgs e)
@@ -915,8 +1146,8 @@ public partial class Main : DoubleBufferedControl
 
         _selectedBuffingGroup = listViewGroups.SelectedItems[0];
 
-        PlayerConfig.Profile.Party.Buffing.SelectedGroup = _selectedBuffingGroup.Text;
-        PlayerConfig.Save();
+        ConfigurationProfile.Party.Buffing.SelectedGroup = _selectedBuffingGroup.Text;
+        SaveConfigurationProfile();
         RefreshGroupMembers();
     }
 
@@ -931,6 +1162,19 @@ public partial class Main : DoubleBufferedControl
         var member = _buffings.Find(p => p.Name == name);
         if (member == null)
             return;
+
+        if (_configurationContext != null)
+        {
+            foreach (var skillId in member.Buffs)
+            {
+                var source = listPartyBuffSkills.Items.Cast<ListViewItem>().FirstOrDefault(item =>
+                    item.Tag is IpcSkillInfo skill && skill.Id == skillId
+                );
+                if (source != null)
+                    selectedMemberBuffs.Items.Add((ListViewItem)source.Clone());
+            }
+            return;
+        }
 
         foreach (var skillId in member.Buffs)
         {
@@ -959,6 +1203,21 @@ public partial class Main : DoubleBufferedControl
         var buffingMember = _buffings.Find(p => p.Name == memberName);
         if (buffingMember == null)
             return;
+
+        if (_configurationContext != null)
+        {
+            foreach (ListViewItem viewItem in listPartyBuffSkills.SelectedItems)
+            {
+                if (viewItem.Tag is not IpcSkillInfo skill || buffingMember.Buffs.Contains(skill.Id))
+                    continue;
+
+                buffingMember.Buffs.Add(skill.Id);
+                selectedMemberBuffs.Items.Add((ListViewItem)viewItem.Clone());
+            }
+
+            SaveBuffingPartyMembers();
+            return;
+        }
 
         foreach (ListViewItem viewItem in listPartyBuffSkills.SelectedItems)
         {
@@ -1011,6 +1270,19 @@ public partial class Main : DoubleBufferedControl
         if (buffingMember == null)
             return;
 
+        if (_configurationContext != null)
+        {
+            foreach (ListViewItem viewItem in selectedMemberBuffs.SelectedItems.Cast<ListViewItem>().ToArray())
+            {
+                if (viewItem.Tag is IpcSkillInfo skill)
+                    buffingMember.Buffs.Remove(skill.Id);
+                viewItem.Remove();
+            }
+
+            SaveBuffingPartyMembers();
+            return;
+        }
+
         foreach (ListViewItem viewItem in selectedMemberBuffs.SelectedItems)
         {
             var skill = viewItem.Tag as SkillInfo;
@@ -1038,13 +1310,15 @@ public partial class Main : DoubleBufferedControl
             return;
 
         var partyMember = listParty.SelectedItems[0].Tag as PartyMember;
-        if (partyMember == null)
+        var liveMember = listParty.SelectedItems[0].Tag as IpcPartyMemberInfo;
+        var partyMemberName = partyMember?.Name ?? liveMember?.Name;
+        if (string.IsNullOrWhiteSpace(partyMemberName))
             return;
 
-        if (partyMember.Name == Game.Player.Name)
+        if (_configurationContext == null && partyMemberName == Game.Player?.Name)
             return;
 
-        var dialogTitle = LanguageManager.GetLang("SelectGroup", partyMember.Name);
+        var dialogTitle = LanguageManager.GetLang("SelectGroup", partyMemberName);
         var dialogDesc = LanguageManager.GetLang("SelectGroupDesc");
         var dialog = new InputDialog(dialogTitle, dialogTitle, dialogDesc, InputDialog.InputType.Combobox);
 
@@ -1058,13 +1332,13 @@ public partial class Main : DoubleBufferedControl
         {
             var dialogValue = dialog.Value.ToString();
 
-            if (_buffings.Any(p => p.Group == dialogValue && p.Name == partyMember.Name))
+            if (_buffings.Any(p => p.Group == dialogValue && p.Name == partyMemberName))
             {
-                MessageBox.Show(LanguageManager.GetLang("MsgBoxGroupAlreadyIn", partyMember.Name));
+                MessageBox.Show(LanguageManager.GetLang("MsgBoxGroupAlreadyIn", partyMemberName));
                 return;
             }
 
-            _buffings.Add(new BuffingPartyMember { Name = partyMember.Name, Group = dialogValue });
+            _buffings.Add(new BuffingPartyMember { Name = partyMemberName, Group = dialogValue });
 
             if (dialogValue == _selectedBuffingGroup.Text)
                 RefreshGroupMembers();
@@ -1209,10 +1483,10 @@ public partial class Main : DoubleBufferedControl
 
     private void buttonAutoJoinConfig_Click(object sender, EventArgs e)
     {
-        checkBoxJoinByName.Checked = PlayerConfig.Profile.Party.AutoJoinByName;
-        checkBoxJoinByTitle.Checked = PlayerConfig.Profile.Party.AutoJoinByTitle;
-        textBoxJoinByName.Text = PlayerConfig.Profile.Party.AutoJoinTargetName;
-        textBoxJoinByTitle.Text = PlayerConfig.Profile.Party.AutoJoinTargetTitle;
+        checkBoxJoinByName.Checked = ConfigurationProfile.Party.AutoJoinByName;
+        checkBoxJoinByTitle.Checked = ConfigurationProfile.Party.AutoJoinByTitle;
+        textBoxJoinByName.Text = ConfigurationProfile.Party.AutoJoinTargetName;
+        textBoxJoinByTitle.Text = ConfigurationProfile.Party.AutoJoinTargetTitle;
         topPartyPanel.Height = 120;
 
         buttonAutoJoinConfig.Color = ColorScheme.BackColor;
@@ -1220,6 +1494,18 @@ public partial class Main : DoubleBufferedControl
 
     private void buttonConfirmJoinConfig_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            var party = ConfigurationProfile.Party;
+            party.AutoJoinByName = checkBoxJoinByName.Checked;
+            party.AutoJoinByTitle = checkBoxJoinByTitle.Checked;
+            party.AutoJoinTargetName = textBoxJoinByName.Text;
+            party.AutoJoinTargetTitle = textBoxJoinByTitle.Text;
+            buttonAutoJoinConfig.Color = Color.Transparent;
+            topPartyPanel.Height = 47;
+            return;
+        }
+
         PartyManager.SetPartyAutoJoinByName(checkBoxJoinByName.Checked);
         PartyManager.SetPartyAutoJoinByTitle(checkBoxJoinByTitle.Checked);
 
@@ -1235,6 +1521,12 @@ public partial class Main : DoubleBufferedControl
 
     private void checkBoxFollowMaster_CheckedChanged(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            ConfigurationProfile.Party.AlwaysFollowPartyMaster = checkBoxFollowMaster.Checked;
+            return;
+        }
+
         PartyManager.SetFollowMaster(checkBoxFollowMaster.Checked);
     }
 
@@ -1243,9 +1535,62 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
+    public void UpdateCharacterConfigurationLiveData(IpcLiveGameDataPayload liveData)
+    {
+        if (_configurationContext == null)
+            return;
+
+        _configurationContext.UpdateLiveData(liveData);
+        RefreshParty();
+        LoadPartyBuffSkills();
+    }
+
+    private void LoadScopedBuffingSettings()
+    {
+        listViewGroups.Items.Clear();
+        var groups = ConfigurationProfile.Party.Buffing.Groups ?? new List<string>();
+        if (groups.Count == 0)
+            groups.Add("Default");
+        if (ConfigurationProfile.Party.Buffing.Groups == null)
+            ConfigurationProfile.Party.Buffing.Groups = groups;
+
+        var selectedGroup = ConfigurationProfile.Party.Buffing.SelectedGroup;
+        foreach (var group in groups)
+        {
+            var item = listViewGroups.Items.Add(group, group, 0);
+            item.SubItems.Add(_buffings.Count(member => member.Group == group).ToString());
+            if (group == selectedGroup)
+            {
+                item.Selected = true;
+                _selectedBuffingGroup = item;
+            }
+        }
+
+        if (_selectedBuffingGroup == null || _selectedBuffingGroup.ListView != listViewGroups)
+        {
+            _selectedBuffingGroup = listViewGroups.Items.Count > 0 ? listViewGroups.Items[0] : new ListViewItem("Default");
+            if (listViewGroups.Items.Count > 0)
+                listViewGroups.Items[0].Selected = true;
+            ConfigurationProfile.Party.Buffing.SelectedGroup = _selectedBuffingGroup.Text;
+        }
+
+        RefreshGroupMembers();
+    }
+
     private void Main_Load(object sender, EventArgs e)
     {
         LoadSettings();
+        if (_configurationContext != null)
+        {
+            _applySettings = false;
+            LoadBuffingMembers();
+            LoadScopedBuffingSettings();
+            _applySettings = true;
+            RefreshParty();
+            RefreshMatchingControls();
+            return;
+        }
+
         RefreshParty();
     }
 }

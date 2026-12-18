@@ -345,17 +345,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
             _tabs.TabPages.Add(BuildSelectedBotbaseTab());
         _tabs.TabPages.Add(BuildOriginalSkillsTab());
         _tabs.TabPages.Add(BuildOriginalProtectionTab());
-        _tabs.TabPages.Add(
-            CreateGroupedTab(
-                "Party",
-                BuildTownPartyTab(),
-                BuildPartyMatchingTab(),
-                BuildTownBuffsTab(),
-                BuildPartyLiveTab()
-            )
-        );
-        _tabs.TabPages.Add(CreateGroupedTab("Inventory", BuildInventoryMiscTab(), BuildLiveInventoryTab()));
-        _tabs.TabPages.Add(CreateGroupedTab("Items", BuildShoppingTab(), BuildPickupTab()));
+        _tabs.TabPages.Add(BuildOriginalPartyTab());
+        _tabs.TabPages.Add(BuildOriginalInventoryTab());
+        _tabs.TabPages.Add(BuildOriginalItemsTab());
         _tabs.TabPages.Add(CreateGroupedTab("Map", BuildMapTab(), BuildNavMeshTab()));
         _tabs.TabPages.Add(CreateGroupedTab("Statistics", BuildAlarmsTab(), BuildStatisticsTab()));
         _tabs.TabPages.Add(BuildChatTab());
@@ -453,6 +445,96 @@ public sealed partial class CharacterConfigDialog : UIWindow
         }
 
         return CreateGroupedTab("Training", BuildTrainingTab(), BuildTrainingAreasTab(), BuildAvoidanceTab());
+    }
+
+    private TabPage BuildOriginalInventoryTab()
+    {
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.InternalName, "RSBot.Inventory", StringComparison.OrdinalIgnoreCase)
+        );
+        if (pluginView is ICharacterConfigurationViewProvider provider)
+        {
+            try
+            {
+                var page = CreateTabPage("Inventory");
+                _originalInventoryView = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (_originalInventoryView != null)
+                {
+                    _originalInventoryView.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(_originalInventoryView, Kernel.Language);
+                    page.Controls.Add(_originalInventoryView);
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Inventory view: {ex.Message}");
+            }
+        }
+
+        return CreateGroupedTab("Inventory", BuildInventoryMiscTab(), BuildLiveInventoryTab());
+    }
+
+    private TabPage BuildOriginalItemsTab()
+    {
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.InternalName, "RSBot.Items", StringComparison.OrdinalIgnoreCase)
+        );
+        if (pluginView is ICharacterConfigurationViewProvider provider)
+        {
+            try
+            {
+                var page = CreateTabPage("Items");
+                _originalItemsView = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (_originalItemsView != null)
+                {
+                    _originalItemsView.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(_originalItemsView, Kernel.Language);
+                    page.Controls.Add(_originalItemsView);
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Items view: {ex.Message}");
+            }
+        }
+
+        return CreateGroupedTab("Items", BuildShoppingTab(), BuildPickupTab());
+    }
+
+    private TabPage BuildOriginalPartyTab()
+    {
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            string.Equals(view.InternalName, "RSBot.Party", StringComparison.OrdinalIgnoreCase)
+        );
+        if (pluginView is ICharacterConfigurationViewProvider provider)
+        {
+            try
+            {
+                var page = CreateTabPage("Party");
+                _originalPartyView = provider.CreateCharacterConfigurationView(_configurationContext);
+                if (_originalPartyView != null)
+                {
+                    _originalPartyView.Dock = DockStyle.Fill;
+                    LanguageManager.Translate(_originalPartyView, Kernel.Language);
+                    page.Controls.Add(_originalPartyView);
+                    return page;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[CharacterConfigDialog] Could not host original Party view: {ex.Message}");
+            }
+        }
+
+        return CreateGroupedTab(
+            "Party",
+            BuildTownPartyTab(),
+            BuildPartyMatchingTab(),
+            BuildTownBuffsTab(),
+            BuildPartyLiveTab()
+        );
     }
 
     private TabPage BuildOriginalProtectionTab()

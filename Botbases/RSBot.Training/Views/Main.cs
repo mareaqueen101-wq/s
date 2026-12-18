@@ -27,8 +27,7 @@ public partial class Main : DoubleBufferedControl, ICharacterConfigurationLiveDa
     private PlayerConfig.PlayerConfigProfile ConfigurationProfile =>
         _configurationContext?.Profile ?? PlayerConfig.Profile;
 
-    private bool HasUsableLiveData =>
-        _configurationContext?.LiveData is { HasLiveSession: true } data && !data.IsStale();
+    private bool HasUsableLiveData => _configurationContext?.HasFreshLiveData == true;
 
     private void SaveConfigurationProfile()
     {

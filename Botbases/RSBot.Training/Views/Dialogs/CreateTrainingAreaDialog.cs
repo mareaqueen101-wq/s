@@ -41,7 +41,7 @@ public partial class CreateTrainingAreaDialog : UIWindowBase
         if (_configurationContext != null)
         {
             var liveData = _configurationContext.LiveData;
-            if (liveData?.HasLiveSession != true || liveData.IsStale())
+            if (_configurationContext.HasFreshLiveData != true || liveData == null)
                 return;
 
             TrainingPosition = new Position(liveData.PosX, liveData.PosY, new Region(liveData.RegionId))

@@ -41,8 +41,7 @@ public partial class TrainingAreasDialog : UIWindowBase
             createToolStripMenuItem.Enabled = HasUsableLiveData();
     }
 
-    private bool HasUsableLiveData() =>
-        _configurationContext?.LiveData is { HasLiveSession: true } data && !data.IsStale();
+    private bool HasUsableLiveData() => _configurationContext?.HasFreshLiveData == true;
 
     private static TrainingAreaConfig CloneArea(TrainingAreaConfig area) =>
         new()

@@ -3,6 +3,7 @@ using System.Linq;
 using RSBot.Core;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
+using RSBot.Core.MultiChar;
 using RSBot.Core.UI;
 using SDUI.Controls;
 
@@ -10,8 +11,14 @@ namespace RSBot.Party.Views;
 
 public partial class AutoFormParty : UIWindowBase
 {
+    private readonly CharacterConfigurationContext _configurationContext;
+
     public AutoFormParty()
+        : this(null) { }
+
+    public AutoFormParty(CharacterConfigurationContext configurationContext)
     {
+        _configurationContext = configurationContext;
         InitializeComponent();
         UiThemeManager.ApplyToControlTree(this);
         UiThemeManager.ThemeChanged += OnThemeChanged;
@@ -25,6 +32,23 @@ public partial class AutoFormParty : UIWindowBase
 
     private void AutoFormParty_Load(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            var matching = _configurationContext.Profile.Party.Matching;
+            cb_AutoReform.Checked = matching.AutoReform;
+            cb_AutoAccept.Checked = matching.AutoAccept;
+            var selectedPurpose = gbObjective.Controls.OfType<Radio>()
+                .FirstOrDefault(p => p.Name == "rbtn_" + matching.Purpose);
+            if (selectedPurpose != null)
+                selectedPurpose.Checked = true;
+            label_partytype.Text = "Experience share: " + _configurationContext.Profile.Party.ExpAutoShare;
+            label_partytype2.Text = "Item share: " + _configurationContext.Profile.Party.ItemAutoShare;
+            min_level.Value = matching.LevelFrom;
+            max_level.Value = matching.LevelTo;
+            tb_Title.Text = matching.Title;
+            return;
+        }
+
         cb_AutoReform.Checked = Bundle.Container.PartyMatching.Config.AutoReform;
         cb_AutoAccept.Checked = Bundle.Container.PartyMatching.Config.AutoAccept;
         gbObjective
@@ -64,6 +88,16 @@ public partial class AutoFormParty : UIWindowBase
 
     private void btnAccept_Click(object sender, EventArgs e)
     {
+        if (_configurationContext != null)
+        {
+            var matching = _configurationContext.Profile.Party.Matching;
+            matching.Title = tb_Title.Text;
+            matching.LevelFrom = (byte)min_level.Value;
+            matching.LevelTo = (byte)max_level.Value;
+            DialogResult = System.Windows.Forms.DialogResult.OK;
+            return;
+        }
+
         Bundle.Container.PartyMatching.Config.Title = tb_Title.Text;
         Bundle.Container.PartyMatching.Config.LevelFrom = (byte)min_level.Value;
         Bundle.Container.PartyMatching.Config.LevelTo = (byte)max_level.Value;
@@ -71,17 +105,37 @@ public partial class AutoFormParty : UIWindowBase
 
     private void cb_AutoAccept_CheckedChanged(object sender, EventArgs e)
     {
-        Bundle.Container.PartyMatching.Config.AutoAccept = cb_AutoAccept.Checked;
+        if (_configurationContext != null)
+            _configurationContext.Profile.Party.Matching.AutoAccept = cb_AutoAccept.Checked;
+        else
+            Bundle.Container.PartyMatching.Config.AutoAccept = cb_AutoAccept.Checked;
     }
 
     private void cb_AutoReform_CheckedChanged(object sender, EventArgs e)
     {
-        Bundle.Container.PartyMatching.Config.AutoReform = cb_AutoReform.Checked;
+        if (_configurationContext != null)
+            _configurationContext.Profile.Party.Matching.AutoReform = cb_AutoReform.Checked;
+        else
+            Bundle.Container.PartyMatching.Config.AutoReform = cb_AutoReform.Checked;
     }
 
     private void radioCheckedChanged(object sender, EventArgs e)
     {
         var rbtn = sender as Radio;
+        if (_configurationContext != null)
+        {
+            if (rbtn?.Checked != true)
+                return;
+
+            var purpose = (PartyPurpose)(Convert.ToByte(rbtn.Tag) - 1);
+            var matching = _configurationContext.Profile.Party.Matching;
+            matching.Purpose = purpose;
+            var defaultTitle = Game.ReferenceManager?.GetTranslation("UIIT_MSG_PARTYMATCH_RECORD_DEFAULT" + rbtn.Tag);
+            if (!string.IsNullOrWhiteSpace(defaultTitle))
+                tb_Title.Text = matching.Title = defaultTitle;
+            return;
+        }
+
         var partyPurpose = (PartyPurpose)(Convert.ToByte(rbtn?.Tag) - 1);
 
         if (partyPurpose == Bundle.Container.PartyMatching.Config.Purpose)

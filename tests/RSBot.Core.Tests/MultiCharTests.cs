@@ -8,7 +8,9 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using RSBot.Core;
 using RSBot.Core.MultiChar;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
+using RSBot.Core.Objects.Party;
 using RSBot.Core.PlayerConfigProfile;
 using Xunit;
 
@@ -318,6 +320,141 @@ public sealed class MultiCharTests : IDisposable
         var switchedContext = new CharacterConfigurationContext(configB.Settings);
         Assert.Empty(switchedContext.Profile.Training.Areas);
         Assert.Empty(switchedContext.Profile.Avoidance.AvoidMonsters);
+    }
+
+    [Fact]
+    public void PartyScopedContext_ModelSimulation_IsOfflineEditableAndIsolatedAcrossCharacters()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        var characterA = manager.AddCharacter(MakeProfile("PartyScopeA"));
+        var characterB = manager.AddCharacter(MakeProfile("PartyScopeB"));
+
+        var configA = manager.GetConfiguration(characterA.Id);
+        var contextA = new CharacterConfigurationContext(configA.Settings);
+        Assert.False(contextA.HasFreshLiveData);
+
+        var party = contextA.Profile.Party;
+        party.AllowInvitations = false;
+        party.ExpAutoShare = false;
+        party.AcceptAll = true;
+        party.InviteFromListOnly = true;
+        party.AutoPartyList.Add("TrustedA");
+        party.CommandAllowedPlayers.Add("CommandA");
+        party.Buffing.Groups.Add("Raid");
+        party.Buffing.SelectedGroup = "Raid";
+        party.Buffing.Members = "MemberA|Raid|5001;";
+        party.Matching.Title = "Scoped party title";
+        party.Matching.Purpose = PartyPurpose.Quest;
+        manager.SaveConfiguration(characterA.Id, configA);
+
+        var configB = manager.GetConfiguration(characterB.Id);
+        Assert.True(configB.Settings.Party.AllowInvitations);
+        Assert.Empty(configB.Settings.Party.AutoPartyList);
+        Assert.Empty(configB.Settings.Party.CommandAllowedPlayers);
+        Assert.Equal(new[] { "Default" }, configB.Settings.Party.Buffing.Groups);
+        Assert.NotEqual("Scoped party title", configB.Settings.Party.Matching.Title);
+
+        // Model-only Cancel simulation: an edited clone is discarded without calling SaveConfiguration.
+        var cancelled = new CharacterConfigurationContext(manager.GetConfiguration(characterA.Id).Settings);
+        cancelled.Profile.Party.Buffing.Members = "cancelled";
+        cancelled.Profile.Party.Matching.Title = "cancelled";
+        var reopened = manager.GetConfiguration(characterA.Id);
+        Assert.Equal("MemberA|Raid|5001;", reopened.Settings.Party.Buffing.Members);
+        Assert.Equal("Scoped party title", reopened.Settings.Party.Matching.Title);
+
+        var switched = new CharacterConfigurationContext(configB.Settings);
+        Assert.Empty(switched.Profile.Party.AutoPartyList);
+        Assert.False(switched.HasFreshLiveData);
+    }
+
+    [Fact]
+    public void InventoryScopedContext_ModelSimulation_IsOfflineEditableAndIsolatedAcrossCharacters()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        var characterA = manager.AddCharacter(MakeProfile("InventoryScopeA"));
+        var characterB = manager.AddCharacter(MakeProfile("InventoryScopeB"));
+
+        var configA = manager.GetConfiguration(characterA.Id);
+        var contextA = new CharacterConfigurationContext(configA.Settings);
+        Assert.False(contextA.HasFreshLiveData);
+        contextA.Profile.Inventory.AutoSort = false;
+        contextA.Profile.Inventory.ItemsAtTrainplace.Add("ITEM_TRAIN_A");
+        contextA.Profile.Inventory.AutoUseAccordingToPurpose.Add("ITEM_PURPOSE_A");
+        manager.SaveConfiguration(characterA.Id, configA);
+
+        var configB = manager.GetConfiguration(characterB.Id);
+        Assert.True(configB.Settings.Inventory.AutoSort);
+        Assert.Empty(configB.Settings.Inventory.ItemsAtTrainplace);
+        Assert.Empty(configB.Settings.Inventory.AutoUseAccordingToPurpose);
+
+        var cancelled = new CharacterConfigurationContext(manager.GetConfiguration(characterA.Id).Settings);
+        cancelled.Profile.Inventory.ItemsAtTrainplace.Clear();
+        var reopened = manager.GetConfiguration(characterA.Id);
+        Assert.Equal(new[] { "ITEM_TRAIN_A" }, reopened.Settings.Inventory.ItemsAtTrainplace);
+        Assert.Equal(new[] { "ITEM_PURPOSE_A" }, reopened.Settings.Inventory.AutoUseAccordingToPurpose);
+
+        var switched = new CharacterConfigurationContext(configB.Settings);
+        Assert.True(switched.Profile.Inventory.AutoSort);
+        Assert.False(switched.HasFreshLiveData);
+    }
+
+    [Fact]
+    public void ItemsScopedContext_ModelSimulation_IsOfflineEditableAndIsolatedAcrossCharacters()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        var characterA = manager.AddCharacter(MakeProfile("ItemsScopeA"));
+        var characterB = manager.AddCharacter(MakeProfile("ItemsScopeB"));
+
+        var configA = manager.GetConfiguration(characterA.Id);
+        var contextA = new CharacterConfigurationContext(configA.Settings);
+        Assert.False(contextA.HasFreshLiveData);
+        contextA.Profile.Shopping.Enabled = false;
+        contextA.Profile.Shopping.PotionGroup.Add("POTION_GROUP_A");
+        contextA.Profile.Shopping.SellList.Add("ITEM_SELL_A");
+        contextA.Profile.Shopping.StoreList.Add("ITEM_STORE_A");
+        contextA.Profile.Shopping.PickupList.Add("ITEM_PICKUP_A|true");
+        contextA.Profile.Pickup.PickupEverything = true;
+        manager.SaveConfiguration(characterA.Id, configA);
+
+        var configB = manager.GetConfiguration(characterB.Id);
+        Assert.True(configB.Settings.Shopping.Enabled);
+        Assert.Empty(configB.Settings.Shopping.PotionGroup);
+        Assert.Empty(configB.Settings.Shopping.SellList);
+        Assert.Empty(configB.Settings.Shopping.StoreList);
+        Assert.Empty(configB.Settings.Shopping.PickupList);
+        Assert.False(configB.Settings.Pickup.PickupEverything);
+
+        var cancelled = new CharacterConfigurationContext(manager.GetConfiguration(characterA.Id).Settings);
+        cancelled.Profile.Shopping.PotionGroup.Clear();
+        cancelled.Profile.Shopping.SellList.Clear();
+        var reopened = manager.GetConfiguration(characterA.Id);
+        Assert.Equal(new[] { "POTION_GROUP_A" }, reopened.Settings.Shopping.PotionGroup);
+        Assert.Equal(new[] { "ITEM_SELL_A" }, reopened.Settings.Shopping.SellList);
+        Assert.Equal(new[] { "ITEM_STORE_A" }, reopened.Settings.Shopping.StoreList);
+        Assert.Equal(new[] { "ITEM_PICKUP_A|true" }, reopened.Settings.Shopping.PickupList);
+        Assert.True(reopened.Settings.Pickup.PickupEverything);
+    }
+
+    [Fact]
+    public void CharacterConfigurationContext_RejectsMissingOfflineAndStaleLiveSnapshots()
+    {
+        var profile = new PlayerConfig.PlayerConfigProfile();
+        var context = new CharacterConfigurationContext(profile);
+        Assert.False(context.HasFreshLiveData);
+
+        context.UpdateLiveData(new IpcLiveGameDataPayload { HasLiveSession = false, CapturedAtUtc = DateTime.UtcNow });
+        Assert.False(context.HasFreshLiveData);
+
+        context.UpdateLiveData(
+            new IpcLiveGameDataPayload { HasLiveSession = true, CapturedAtUtc = DateTime.UtcNow.AddMinutes(-5) }
+        );
+        Assert.False(context.HasFreshLiveData);
+
+        context.UpdateLiveData(new IpcLiveGameDataPayload { HasLiveSession = true, CapturedAtUtc = DateTime.UtcNow });
+        Assert.True(context.HasFreshLiveData);
     }
 
     [Fact]

@@ -11,6 +11,7 @@ public sealed class CharacterConfigurationContext
 {
     public PlayerConfig.PlayerConfigProfile Profile { get; }
     public IpcLiveGameDataPayload LiveData { get; private set; }
+    public bool HasFreshLiveData => LiveData?.IsUsableForCharacterConfiguration() == true;
 
     public CharacterConfigurationContext(
         PlayerConfig.PlayerConfigProfile profile,

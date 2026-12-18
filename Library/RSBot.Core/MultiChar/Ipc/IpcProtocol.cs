@@ -318,6 +318,8 @@ public sealed class IpcLiveGameDataPayload
         var ageSeconds = (DateTime.UtcNow - CapturedAtUtc).TotalSeconds;
         return ageSeconds > Math.Max(1, maxAgeSeconds);
     }
+
+    public bool IsUsableForCharacterConfiguration() => HasLiveSession && !IsStale();
 }
 
 public sealed class IpcLiveDataResponse
