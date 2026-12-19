@@ -978,6 +978,7 @@ public sealed partial class CharacterConfigDialog
 
         _txtNewRouteList.Text = string.Empty;
         RefreshRouteListCombo(_routeScripts.Keys.ToList().IndexOf(name));
+        MarkDirty();
     }
 
     private void RemoveActiveRouteList()
@@ -988,6 +989,7 @@ public sealed partial class CharacterConfigDialog
         _routeScripts.Remove(_activeRouteKey);
         _activeRouteKey = string.Empty;
         RefreshRouteListCombo(0);
+        MarkDirty();
     }
 
     private void ApplyAdvancedTheme(UiPalette palette)
