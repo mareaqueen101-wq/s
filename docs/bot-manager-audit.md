@@ -84,10 +84,21 @@
   real server name, pushes `reload_config` to the running child, and logs the correction into the
   character log. UI list then shows the real server.
 
-## Verification
+## Verification (completed)
 
-- Local sandbox has no .NET SDK and no NuGet access (Linux; allowed hosts exclude Microsoft/dotnet
-  feeds), so build/tests/format run through the repository's `Windows Build & Validation` workflow
-  (`arena/**` push): csharpier check → Debug+Release x86 build → `RSBot.Core.Tests` suite.
-- Remaining limitations are listed in the final report (live Silkroad client validation per
-  `docs/phase4-live-validation.md` cannot run here).
+- The local sandbox has no .NET SDK and no NuGet access (Linux; allowed hosts exclude Microsoft
+  / dotnet feeds), so build/tests/format run through the repository's `Windows Build & Validation`
+  workflow (`arena/**` push): csharpier check → Debug+Release x86 build → `RSBot.Core.Tests` suite.
+- **Final CI run [50552765562](https://github.com/mareaqueen101-wq/s/actions/runs/50552765562)
+  on `arena/2976d879-s` — all gates green**:
+  - CSharpier format check: passed
+  - Build Debug (x86 + native Win32): passed
+  - Build Release (x86 + native Win32): passed
+  - Core unit and regression tests (x86): **181 total, 181 succeeded, 0 failed, 0 skipped**
+  - Plugin/bot load validation: Passed (bots=7, plugins=21)
+- Two earlier runs caught and fixed real issues: a CSharpier diff on a wrapped object initializer,
+  and `CS0104` ambiguity for `Action` (`RSBot.Core.Objects.Action` vs `System.Action`) — both
+  resolved in follow-up commits.
+- Not verifiable in this environment: live UI behavior against a real Silkroad server (Windows
+  desktop + game client required). Manual checks are listed in `docs/ui-validation-checklist.md`
+  and `docs/phase4-live-validation.md`.
