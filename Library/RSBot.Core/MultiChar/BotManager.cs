@@ -511,11 +511,7 @@ public sealed class BotManager : IDisposable
             instance.AppendLog(LogLevel.Notify, "Configuration saved.");
         }
 
-        return new PersistedConfiguration
-        {
-            Instance = instance,
-            AppliedToLiveSession = appliedToLiveSession,
-        };
+        return new PersistedConfiguration { Instance = instance, AppliedToLiveSession = appliedToLiveSession };
     }
 
     /// <summary>
