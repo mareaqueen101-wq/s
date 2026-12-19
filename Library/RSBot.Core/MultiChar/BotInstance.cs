@@ -60,6 +60,12 @@ public sealed class BotInstance : IDisposable
     public event Action<BotRuntimeSnapshot> SnapshotChanged;
     public event Action<CharacterLogEntry> LogAdded;
 
+    /// <summary>
+    /// Raised when telemetry proves part of the profile metadata wrong (currently the real
+    /// server name), carrying an updated profile copy for the manager to persist.
+    /// </summary>
+    public event Action<CharacterProfile> ProfileMetadataChanged;
+
     public BotInstance(CharacterProfile profile, IBotInstanceRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -493,6 +499,8 @@ public sealed class BotInstance : IDisposable
         var backoffSeconds = 5;
         var attemptNumber = 0;
         var maxRestartsForLog = 0;
+        var serverCorrected = false;
+        var correctedServer = string.Empty;
 
         try
         {
@@ -543,6 +551,24 @@ public sealed class BotInstance : IDisposable
                 _maxMana = poll.MaxMana;
                 _lastUpdatedUtc = DateTime.UtcNow;
 
+                // Telemetry carries the server the character actually joined. When it differs from
+                // the stored metadata (manual entry or "Unknown" legacy imports), self-heal the
+                // profile so legacy config sync and duplicate guards use the real identity. Only
+                // applied when the telemetry character matches this profile.
+                var actualServer = poll.ServerName?.Trim();
+                var actualCharacter = poll.CharacterName?.Trim();
+                if (
+                    !string.IsNullOrWhiteSpace(actualServer)
+                    && !string.IsNullOrWhiteSpace(actualCharacter)
+                    && string.Equals(actualCharacter, _profile.CharacterName, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(actualServer, _profile.ServerName, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    _profile.ServerName = actualServer;
+                    serverCorrected = true;
+                    correctedServer = actualServer;
+                }
+
                 if (!string.IsNullOrWhiteSpace(poll.ErrorMessage))
                     _lastError = poll.ErrorMessage;
                 else if (safeOnlyActiveFields && poll.Status == BotInstanceStatus.Running)
@@ -592,6 +618,15 @@ public sealed class BotInstance : IDisposable
             }
 
             RaiseSnapshotChanged();
+
+            if (serverCorrected)
+            {
+                AppendLog(
+                    LogLevel.Warning,
+                    $"Server metadata corrected to '{correctedServer}' based on the live session."
+                );
+                ProfileMetadataChanged?.Invoke(GetProfileCopy());
+            }
 
             if (shouldLogRestartExhausted)
             {

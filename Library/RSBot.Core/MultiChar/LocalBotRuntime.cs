@@ -193,6 +193,8 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
             MaxHealth = player?.MaximumHealth ?? 0,
             Mana = player?.Mana ?? 0,
             MaxMana = player?.MaximumMana ?? 0,
+            ServerName = Game.JoinedServer ?? string.Empty,
+            CharacterName = player?.Name ?? string.Empty,
         };
     }
 

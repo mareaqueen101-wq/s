@@ -673,15 +673,18 @@ public sealed class BotManagerForm : UIWindow
         }
     }
 
-    private void ConfigureSelectedCharacter()
+    private async void ConfigureSelectedCharacter()
     {
-        if (_manager == null || string.IsNullOrEmpty(_selectedId))
+        // Guard the DoubleClick path too: RunBusyAsync silently no-ops while busy, which would
+        // otherwise let a save appear to succeed without being persisted.
+        if (_manager == null || string.IsNullOrEmpty(_selectedId) || _isBusy)
             return;
 
         var profile = _manager.GetProfile(_selectedId);
         if (profile == null)
             return;
 
+        CharacterConfiguration editedConfig;
         try
         {
             var config = _manager.GetConfiguration(_selectedId);
@@ -691,14 +694,47 @@ public sealed class BotManagerForm : UIWindow
             if (dialog.ShowDialog(this) != DialogResult.OK)
                 return;
 
-            _manager.SaveConfiguration(profile.Id, dialog.ResultConfiguration);
-            SetFeedback($"Saved isolated configuration for '{profile.CharacterName}'.");
-            SafeRefresh();
+            editedConfig = dialog.ResultConfiguration;
         }
         catch (Exception ex)
         {
-            ShowError("Save Configuration Failed", ex.Message);
+            ShowError("Open Configuration Failed", ex.Message);
+            return;
         }
+
+        await RunBusyAsync(async () =>
+        {
+            CharacterConfigSaveOutcome outcome;
+            try
+            {
+                outcome = await _manager.SaveConfigurationAsync(profile.Id, editedConfig);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Save Configuration Failed", ex.Message);
+                return;
+            }
+
+            if (!outcome.Success)
+            {
+                ShowError(
+                    "Apply Configuration Failed",
+                    $"Saved, but pushing the configuration to the running instance failed:\n{outcome.ErrorMessage}"
+                );
+                return;
+            }
+
+            if (outcome.ReloadAttempted && outcome.ReloadSucceeded)
+                SetFeedback(
+                    $"Saved configuration for '{profile.CharacterName}' and applied it to the running instance."
+                );
+            else if (outcome.AppliedToLiveSession)
+                SetFeedback($"Saved and applied configuration for '{profile.CharacterName}' to the live session.");
+            else
+                SetFeedback(
+                    $"Saved configuration for '{profile.CharacterName}'. It applies the next time the instance starts."
+                );
+        });
     }
 
     private void ImportCurrentCharacter()

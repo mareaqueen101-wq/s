@@ -415,30 +415,29 @@ public sealed partial class CharacterConfigDialog
             sb.Append(member.Serialize());
         buffing.Members = sb.ToString();
 
+        // Single writer for the areas list: the editor state always wins, including when the user
+        // removed every area (which must clear the stored list instead of resurrecting it).
         var training = s.Training ??= new TrainingConfig();
-        if (_trainingAreas.Count > 0)
+        var nextAreas = new List<TrainingAreaConfig>(_trainingAreas.Count);
+        for (var idx = 0; idx < _trainingAreas.Count; idx++)
         {
-            var nextAreas = new List<TrainingAreaConfig>(_trainingAreas.Count);
-            for (var idx = 0; idx < _trainingAreas.Count; idx++)
-            {
-                var a = _trainingAreas[idx];
-                nextAreas.Add(
-                    new TrainingAreaConfig
-                    {
-                        Name = a.Name,
-                        Region = a.Region,
-                        X = a.X,
-                        Y = a.Y,
-                        Z = a.Z,
-                        Radius = a.Radius,
-                        IsActive = idx == _activeAreaIndex,
-                    }
-                );
-            }
-
-            training.Areas = nextAreas;
-            training.Index = Math.Clamp(_activeAreaIndex, 0, training.Areas.Count - 1);
+            var a = _trainingAreas[idx];
+            nextAreas.Add(
+                new TrainingAreaConfig
+                {
+                    Name = a.Name,
+                    Region = a.Region,
+                    X = a.X,
+                    Y = a.Y,
+                    Z = a.Z,
+                    Radius = a.Radius,
+                    IsActive = idx == _activeAreaIndex,
+                }
+            );
         }
+
+        training.Areas = nextAreas;
+        training.Index = nextAreas.Count > 0 ? Math.Clamp(_activeAreaIndex, 0, nextAreas.Count - 1) : 0;
 
         var lure = s.Lure ??= new LureConfig();
         lure.Area ??= new TrainingAreaConfig();
@@ -581,6 +580,7 @@ public sealed partial class CharacterConfigDialog
             list.Add(skillId);
 
         RefreshMatrixList();
+        MarkDirty();
     }
 
     private void MoveMatrixSkill(int delta)
@@ -596,6 +596,7 @@ public sealed partial class CharacterConfigDialog
         (list[idx], list[target]) = (list[target], list[idx]);
         RefreshMatrixList();
         _listMatrixSkills.SelectedIndex = target;
+        MarkDirty();
     }
 
     private void RemoveSelectedMatrixSkill()
@@ -606,6 +607,7 @@ public sealed partial class CharacterConfigDialog
 
         list.RemoveAt(idx);
         RefreshMatrixList();
+        MarkDirty();
     }
 
     private void AddLiveSkillToMatrix()
@@ -695,9 +697,14 @@ public sealed partial class CharacterConfigDialog
             return;
 
         var member = _buffMembers[idx];
-        _txtBuffMemberName.Text = member.Name;
-        _txtBuffMemberGroup.Text = member.Group;
-        _txtBuffMemberIds.Text = string.Join(", ", member.Buffs);
+
+        // Browsing members fills the editor fields; that must not count as an edit.
+        SetSuppressed(() =>
+        {
+            _txtBuffMemberName.Text = member.Name;
+            _txtBuffMemberGroup.Text = member.Group;
+            _txtBuffMemberIds.Text = string.Join(", ", member.Buffs);
+        });
     }
 
     private void PickLivePartyMember()
@@ -750,6 +757,7 @@ public sealed partial class CharacterConfigDialog
 
         _buffMembers.RemoveAt(idx);
         RefreshBuffMembersList();
+        MarkDirty();
     }
 
     private void CommitCurrentTrainingAreaEdits()
@@ -802,14 +810,22 @@ public sealed partial class CharacterConfigDialog
 
         CommitCurrentTrainingAreaEdits();
         _activeAreaIndex = idx;
-        var a = _trainingAreas[idx];
-        _txtAreaName.Text = a.Name;
-        _numRegion.Value = Clamp(_numRegion, a.Region);
-        _numAreaX.Value = Clamp(_numAreaX, (decimal)a.X);
-        _numAreaY.Value = Clamp(_numAreaY, (decimal)a.Y);
-        _numAreaZ.Value = Clamp(_numAreaZ, (decimal)a.Z);
-        _numRadius.Value = Clamp(_numRadius, a.Radius);
+        LoadAreaIntoEditor(_trainingAreas[idx]);
         RefreshTrainingAreasList();
+        _listTrainingAreas.SelectedIndex = _activeAreaIndex;
+
+        // Selecting a different area changes Training.Index/IsActive on save.
+        MarkDirty();
+    }
+
+    private void LoadAreaIntoEditor(TrainingAreaConfig area)
+    {
+        _txtAreaName.Text = area.Name;
+        _numRegion.Value = Clamp(_numRegion, area.Region);
+        _numAreaX.Value = Clamp(_numAreaX, (decimal)area.X);
+        _numAreaY.Value = Clamp(_numAreaY, (decimal)area.Y);
+        _numAreaZ.Value = Clamp(_numAreaZ, (decimal)area.Z);
+        _numRadius.Value = Clamp(_numRadius, area.Radius);
     }
 
     private void SetSelectedAreaActive()
@@ -842,6 +858,8 @@ public sealed partial class CharacterConfigDialog
         _txtAreaName.Text = next.Name;
         _txtNewAreaName.Text = string.Empty;
         RefreshTrainingAreasList();
+        _listTrainingAreas.SelectedIndex = _activeAreaIndex;
+        MarkDirty();
     }
 
     private void RemoveSelectedArea()
@@ -852,7 +870,30 @@ public sealed partial class CharacterConfigDialog
 
         _trainingAreas.RemoveAt(idx);
         _activeAreaIndex = _trainingAreas.Count > 0 ? Math.Clamp(_activeAreaIndex, 0, _trainingAreas.Count - 1) : 0;
+
+        // Keep the primary-tab controls in sync with the surviving active area; otherwise the
+        // removed area's values would be committed into another area on Save, and a removed last
+        // area would resurrect itself from the stale name field.
+        if (_trainingAreas.Count > 0)
+            LoadAreaIntoEditor(_trainingAreas[_activeAreaIndex]);
+        else
+            ClearPrimaryAreaEditor();
+
         RefreshTrainingAreasList();
+        if (_trainingAreas.Count > 0)
+            _listTrainingAreas.SelectedIndex = _activeAreaIndex;
+
+        MarkDirty();
+    }
+
+    private void ClearPrimaryAreaEditor()
+    {
+        _txtAreaName.Text = string.Empty;
+        _numRegion.Value = Clamp(_numRegion, 0);
+        _numAreaX.Value = Clamp(_numAreaX, 0);
+        _numAreaY.Value = Clamp(_numAreaY, 0);
+        _numAreaZ.Value = Clamp(_numAreaZ, 0);
+        _numRadius.Value = Clamp(_numRadius, _numRadius.Minimum);
     }
 
     private void RecordLivePositionToTrainingArea()
@@ -920,6 +961,9 @@ public sealed partial class CharacterConfigDialog
             _txtRouteScripts.Text = JoinLines(paths);
         else
             _txtRouteScripts.Text = string.Empty;
+
+        // Switching the active route list persists SelectedRouteListIndex on save.
+        MarkDirty();
     }
 
     private void AddRouteList()

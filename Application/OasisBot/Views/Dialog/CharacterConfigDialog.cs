@@ -270,6 +270,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
     public CharacterConfiguration ResultConfiguration => _config.DeepClone();
 
+    private bool _isDirty;
+    private bool _suppressDirty;
+    private bool _trackingReady;
+    private string _headerBaseText = string.Empty;
+
     public CharacterConfigDialog(
         CharacterProfile profile,
         CharacterConfiguration configuration,
@@ -298,6 +303,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         BuildLayout();
         LoadFromConfig();
+        HookDirtyTracking();
 
         UiThemeManager.ThemeChanged += OnThemeChanged;
         Disposed += (_, _) => UiThemeManager.ThemeChanged -= OnThemeChanged;
@@ -309,6 +315,93 @@ public sealed partial class CharacterConfigDialog : UIWindow
         ApplyTheme();
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // Anything other than an explicit Save (Cancel, Escape, Alt+F4) discards edits — ask first
+        // so saved and unsaved states are never confused.
+        if (!e.Cancel && DialogResult != DialogResult.OK && e.CloseReason == CloseReason.UserClosing && _isDirty)
+        {
+            var answer = MessageBox.Show(
+                this,
+                "Discard unsaved configuration changes?",
+                "Unsaved Changes",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2
+            );
+            if (answer != DialogResult.Yes)
+            {
+                e.Cancel = true;
+                DialogResult = DialogResult.None;
+            }
+        }
+
+        base.OnFormClosing(e);
+    }
+
+    /// <summary>
+    /// Subscribes change notifications on every input control so Cancel can distinguish a truly
+    /// untouched form from one with edits. Hooked after LoadFromConfig so initial population is
+    /// never reported as dirty.
+    /// </summary>
+    private void HookDirtyTracking()
+    {
+        HookDirtyTracking(_contentPanel);
+
+        // View-selector combos (rarity, route list, live pickers) are intentionally not hooked;
+        // only the two combos that store their selection in the configuration are.
+        _comboMatchPurpose.SelectedIndexChanged += (_, _) => MarkDirty();
+        _comboLureMonsterType.SelectedIndexChanged += (_, _) => MarkDirty();
+
+        // Enables dirty reporting only after the initial population, so load-time selection
+        // events (route list combo) never mark the form as edited.
+        _trackingReady = true;
+    }
+
+    private void HookDirtyTracking(Control parent)
+    {
+        foreach (Control control in parent.Controls)
+        {
+            switch (control)
+            {
+                case System.Windows.Forms.TextBox textBox:
+                    textBox.TextChanged += (_, _) => MarkDirty();
+                    break;
+                case SDUI.Controls.CheckBox checkBox:
+                    checkBox.CheckedChanged += (_, _) => MarkDirty();
+                    break;
+                case NumUpDown numeric:
+                    numeric.ValueChanged += (_, _) => MarkDirty();
+                    break;
+            }
+
+            if (control.HasChildren)
+                HookDirtyTracking(control);
+        }
+    }
+
+    private void MarkDirty()
+    {
+        if (!_trackingReady || _suppressDirty || _isDirty)
+            return;
+
+        _isDirty = true;
+        _lblHeader.Text = _headerBaseText + "  |  Unsaved changes";
+    }
+
+    private void SetSuppressed(Action action)
+    {
+        _suppressDirty = true;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            _suppressDirty = false;
+        }
+    }
+
     private void BuildLayout()
     {
         const int bodyWidth = 960;
@@ -317,9 +410,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _contentPanel.Dock = DockStyle.Fill;
         Controls.Add(_contentPanel);
 
-        _lblHeader.Text =
+        _headerBaseText =
             $"Isolated Profile: {_profile.CharacterName}  |  Server: {_profile.ServerName}  |  "
             + $"OasisBot Profile: {_profile.ProfileName}  |  ID: {_profile.Id}";
+        _lblHeader.Text = _headerBaseText;
         _lblHeader.Font = UiDesignTokens.GetFont(UiFontRole.Secondary);
         _lblHeader.Bounds = new Rectangle(16, 10, bodyWidth - 32, 20);
         _lblHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -1102,24 +1196,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         var s = _config.Settings;
         var training = s.Training ??= new TrainingConfig();
-        training.Areas ??= new List<TrainingAreaConfig>();
-        if (!string.IsNullOrWhiteSpace(_txtAreaName.Text) || training.Areas.Count > 0)
-        {
-            if (training.Areas.Count == 0)
-                training.Areas.Add(new TrainingAreaConfig { IsActive = true });
 
-            var idx = Math.Clamp(training.Index, 0, training.Areas.Count - 1);
-            training.Index = idx;
-            var area = training.Areas[idx];
-            area.Name = _txtAreaName.Text.Trim();
-            area.Region = (ushort)_numRegion.Value;
-            area.X = (float)_numAreaX.Value;
-            area.Y = (float)_numAreaY.Value;
-            area.Z = (float)_numAreaZ.Value;
-            area.Radius = (int)_numRadius.Value;
-            area.IsActive = true;
-        }
-
+        // Training areas are persisted exclusively by SaveAdvancedConfig from the Areas editor
+        // state (kept in sync with these primary-tab controls) to avoid two conflicting writers.
         training.WalkbackFile = _txtWalkbackFile.Text.Trim();
         training.AttackWeakerFirst = _chkAttackWeakerFirst.Checked;
         training.DontFollowMobs = _chkDontFollowMobs.Checked;

@@ -94,6 +94,19 @@ public sealed class BotRuntimePollResult
     public int MaxHealth { get; init; }
     public int Mana { get; init; }
     public int MaxMana { get; init; }
+
+    /// <summary>
+    /// Server reported by the live session/telemetry, when known. Used to self-heal profile
+    /// server metadata so legacy configuration sync targets the file the bot actually loads.
+    /// </summary>
+    public string ServerName { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Character reported by the live session/telemetry, when known. Server corrections are only
+    /// applied when this matches the profile's character name.
+    /// </summary>
+    public string CharacterName { get; init; } = string.Empty;
+
     public string ErrorMessage { get; init; } = string.Empty;
 }
 

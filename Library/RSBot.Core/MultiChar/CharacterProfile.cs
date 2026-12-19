@@ -120,6 +120,25 @@ public sealed class CharacterConfiguration
         return JsonConvert.DeserializeObject<PlayerConfig.PlayerConfigProfile>(json, CloneJsonSettings)
             ?? new PlayerConfig.PlayerConfigProfile();
     }
+
+    /// <summary>
+    /// Compares two settings graphs by their serialized shape so callers can skip
+    /// redundant writes when a live session already matches the stored configuration.
+    /// </summary>
+    public static bool SettingsEqual(PlayerConfig.PlayerConfigProfile left, PlayerConfig.PlayerConfigProfile right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+
+        if (left == null || right == null)
+            return false;
+
+        return string.Equals(
+            JsonConvert.SerializeObject(left, CloneJsonSettings),
+            JsonConvert.SerializeObject(right, CloneJsonSettings),
+            StringComparison.Ordinal
+        );
+    }
 }
 
 /// <summary>

@@ -596,6 +596,8 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
             MaxHealth = telemetry.MaxHealth,
             Mana = telemetry.Mana,
             MaxMana = telemetry.MaxMana,
+            ServerName = telemetry.ServerName ?? string.Empty,
+            CharacterName = telemetry.CharacterName ?? string.Empty,
             ErrorMessage = effectiveError,
         };
     }

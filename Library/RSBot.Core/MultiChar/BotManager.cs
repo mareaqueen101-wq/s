@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RSBot.Core.Components;
 
 namespace RSBot.Core.MultiChar;
 
@@ -213,6 +214,11 @@ public sealed class BotManager : IDisposable
                 updated.BotbaseName = botbaseName;
 
             var saved = UpdateCharacterDetails(updated);
+
+            // The live session is authoritative for this character: refresh the isolated
+            // configuration so the Bot Manager window and Start/Restart read current values.
+            TrySyncLiveSettings(saved.Id, currentSettings);
+
             if (_instances.TryGetValue(saved.Id, out var inst))
                 inst.PollStatus();
 
@@ -330,6 +336,10 @@ public sealed class BotManager : IDisposable
     {
         ThrowIfDisposed();
 
+        // Keep the three configuration states aligned: for the character bound to this live
+        // session, the values the running bot is using win over a possibly stale store copy.
+        SyncConfigurationFromLiveSession(characterId);
+
         var config = _store.LoadConfiguration(characterId, out var warning);
         if (!string.IsNullOrEmpty(warning))
             Log.Warn($"[BotManager] {warning}");
@@ -337,7 +347,130 @@ public sealed class BotManager : IDisposable
         return config.DeepClone();
     }
 
+    /// <summary>
+    /// Mirrors the running session's <see cref="PlayerConfig" /> into the isolated configuration of
+    /// the matching AttachCurrent character so the configuration window and Start/Restart always
+    /// read what the live bot is actually using. Returns true when the stored configuration was
+    /// refreshed. No-op when no character is logged into this OasisBot window.
+    /// </summary>
+    public bool SyncConfigurationFromLiveSession(string characterId)
+    {
+        ThrowIfDisposed();
+
+        if (Game.Player == null || string.IsNullOrWhiteSpace(Game.Player.Name))
+            return false;
+
+        if (!CharacterProfileValidator.IsValidCharacterId(characterId))
+            return false;
+
+        CharacterProfile profile;
+        lock (_manifestLock)
+        {
+            profile = _manifest
+                .Characters.FirstOrDefault(c => string.Equals(c.Id, characterId, StringComparison.OrdinalIgnoreCase))
+                ?.Clone();
+        }
+
+        if (profile == null || profile.LaunchMode != BotLaunchMode.AttachCurrent)
+            return false;
+
+        if (
+            !string.Equals(profile.CharacterName, Game.Player.Name, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(profile.ServerName, Game.JoinedServer, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(profile.ProfileName, ProfileManager.SelectedProfile, StringComparison.OrdinalIgnoreCase)
+        )
+            return false;
+
+        return TrySyncLiveSettings(profile.Id, PlayerConfig.Profile);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="liveSettings" /> into the character's isolated configuration when it
+    /// actually differs, refreshing the instance cache. Used by the live-session sync paths.
+    /// </summary>
+    private bool TrySyncLiveSettings(string characterId, PlayerConfig.PlayerConfigProfile liveSettings)
+    {
+        if (liveSettings == null || !CharacterProfileValidator.IsValidCharacterId(characterId))
+            return false;
+
+        var settings = CharacterConfiguration.CloneSettings(liveSettings);
+        var config = _store.LoadConfiguration(characterId, out var warning);
+        if (!string.IsNullOrEmpty(warning))
+            Log.Warn($"[BotManager] {warning}");
+
+        if (CharacterConfiguration.SettingsEqual(config.Settings, settings))
+            return false;
+
+        config.Settings = settings;
+        config.CharacterId = characterId;
+        _store.SaveConfiguration(characterId, config);
+
+        if (_instances.TryGetValue(characterId, out var instance))
+            instance.SetCachedConfiguration(config);
+
+        Log.Debug($"[BotManager] Refreshed isolated configuration for '{characterId}' from the live session.");
+        return true;
+    }
+
     public void SaveConfiguration(string characterId, CharacterConfiguration configuration, bool syncLegacyFile = true)
+    {
+        var persisted = PersistConfiguration(characterId, configuration, syncLegacyFile);
+        ScheduleConfigReload(persisted.Instance);
+    }
+
+    /// <summary>
+    /// Persists the configuration and, unlike <see cref="SaveConfiguration" />, awaits the push to a
+    /// running remote instance so callers can report whether the settings actually reached the bot.
+    /// </summary>
+    public async Task<CharacterConfigSaveOutcome> SaveConfigurationAsync(
+        string characterId,
+        CharacterConfiguration configuration,
+        bool syncLegacyFile = true,
+        CancellationToken token = default
+    )
+    {
+        var persisted = PersistConfiguration(characterId, configuration, syncLegacyFile);
+
+        var instance = persisted.Instance;
+        var reloadAttempted = false;
+        var reloadSucceeded = false;
+        var errorMessage = string.Empty;
+        var status = instance?.CurrentStatus ?? BotInstanceStatus.Stopped;
+
+        if (instance != null && instance.IsActive && !instance.IsCurrentProcess)
+        {
+            reloadAttempted = true;
+            var reload = await instance.ReloadConfigAsync(token).ConfigureAwait(false);
+            reloadSucceeded = reload.Success;
+            errorMessage = reload.ErrorMessage ?? string.Empty;
+            status = reload.Status;
+        }
+
+        return new CharacterConfigSaveOutcome
+        {
+            Success = string.IsNullOrEmpty(errorMessage),
+            ErrorMessage = errorMessage,
+            AppliedToLiveSession = persisted.AppliedToLiveSession,
+            ReloadAttempted = reloadAttempted,
+            ReloadSucceeded = reloadSucceeded,
+            Status = status,
+        };
+    }
+
+    private sealed class PersistedConfiguration
+    {
+        public BotInstance Instance { get; init; }
+        public bool AppliedToLiveSession { get; init; }
+    }
+
+    /// <summary>
+    /// Shared persistence core: isolated JSON, legacy mirror, live-session apply and instance cache.
+    /// </summary>
+    private PersistedConfiguration PersistConfiguration(
+        string characterId,
+        CharacterConfiguration configuration,
+        bool syncLegacyFile
+    )
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(configuration);
@@ -358,11 +491,12 @@ public sealed class BotManager : IDisposable
         if (syncLegacyFile)
             _store.SyncToLegacyPlayerConfig(profile, configuration);
 
-        if (
+        var appliedToLiveSession =
             profile.LaunchMode == BotLaunchMode.AttachCurrent
             && Game.Player != null
-            && string.Equals(Game.Player.Name, profile.CharacterName, StringComparison.OrdinalIgnoreCase)
-        )
+            && string.Equals(Game.Player.Name, profile.CharacterName, StringComparison.OrdinalIgnoreCase);
+
+        if (appliedToLiveSession)
         {
             PlayerConfig.ApplyProfile(
                 CharacterConfiguration.CloneSettings(configuration.Settings),
@@ -370,33 +504,48 @@ public sealed class BotManager : IDisposable
             );
         }
 
-        if (_instances.TryGetValue(characterId, out var instance))
+        _instances.TryGetValue(characterId, out var instance);
+        if (instance != null)
         {
             instance.SetCachedConfiguration(configuration);
             instance.AppendLog(LogLevel.Notify, "Configuration saved.");
-            if (instance.IsActive && !instance.IsCurrentProcess)
-            {
-                _ = instance
-                    .ReloadConfigAsync(CancellationToken.None)
-                    .ContinueWith(
-                        t =>
-                        {
-                            if (t.IsFaulted && t.Exception != null)
-                            {
-                                instance.AppendLog(
-                                    LogLevel.Warning,
-                                    $"Config reload faulted: {t.Exception.GetBaseException().Message}"
-                                );
-                            }
-                            else if (t.IsCompletedSuccessfully && !t.Result.Success)
-                            {
-                                instance.AppendLog(LogLevel.Warning, $"Config reload failed: {t.Result.ErrorMessage}");
-                            }
-                        },
-                        TaskScheduler.Default
-                    );
-            }
         }
+
+        return new PersistedConfiguration
+        {
+            Instance = instance,
+            AppliedToLiveSession = appliedToLiveSession,
+        };
+    }
+
+    /// <summary>
+    /// Fire-and-forget push used by the synchronous save path (batch operations); failures are
+    /// logged into the character log.
+    /// </summary>
+    private void ScheduleConfigReload(BotInstance instance)
+    {
+        if (instance == null || !instance.IsActive || instance.IsCurrentProcess)
+            return;
+
+        _ = instance
+            .ReloadConfigAsync(CancellationToken.None)
+            .ContinueWith(
+                t =>
+                {
+                    if (t.IsFaulted && t.Exception != null)
+                    {
+                        instance.AppendLog(
+                            LogLevel.Warning,
+                            $"Config reload faulted: {t.Exception.GetBaseException().Message}"
+                        );
+                    }
+                    else if (t.IsCompletedSuccessfully && !t.Result.Success)
+                    {
+                        instance.AppendLog(LogLevel.Warning, $"Config reload failed: {t.Result.ErrorMessage}");
+                    }
+                },
+                TaskScheduler.Default
+            );
     }
 
     public Task<BotOperationResult> ReloadInstanceConfigAsync(string characterId, CancellationToken token = default)
@@ -905,6 +1054,7 @@ public sealed class BotManager : IDisposable
         var instance = new BotInstance(profile, runtime);
         instance.SnapshotChanged += OnInstanceSnapshotChanged;
         instance.LogAdded += OnInstanceLogAdded;
+        instance.ProfileMetadataChanged += OnInstanceProfileMetadataChanged;
 
         if (!_instances.TryAdd(profile.Id, instance))
             DisposeInstance(instance);
@@ -914,12 +1064,59 @@ public sealed class BotManager : IDisposable
     {
         instance.SnapshotChanged -= OnInstanceSnapshotChanged;
         instance.LogAdded -= OnInstanceLogAdded;
+        instance.ProfileMetadataChanged -= OnInstanceProfileMetadataChanged;
         instance.Dispose();
     }
 
     private void OnInstanceSnapshotChanged(BotRuntimeSnapshot snapshot) => InstanceChanged?.Invoke(snapshot);
 
     private void OnInstanceLogAdded(CharacterLogEntry entry) => LogAdded?.Invoke(entry);
+
+    /// <summary>
+    /// Handles telemetry-driven profile corrections (currently the real server name discovered
+    /// after login): persists the manifest, re-syncs the legacy configuration under the corrected
+    /// identity, and pushes a config reload to a running child instance so the Bot Manager
+    /// configuration keeps reaching the actual bot runtime.
+    /// </summary>
+    private void OnInstanceProfileMetadataChanged(CharacterProfile updated)
+    {
+        if (_disposed || updated == null)
+            return;
+
+        try
+        {
+            UpdateCharacterDetails(updated);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[BotManager] Failed to persist corrected profile metadata: {ex.Message}");
+            return;
+        }
+
+        try
+        {
+            var config = _store.LoadConfiguration(updated.Id, out var warning);
+            if (!string.IsNullOrEmpty(warning))
+                Log.Warn($"[BotManager] {warning}");
+
+            _store.SyncToLegacyPlayerConfig(updated, config);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[BotManager] Failed to re-sync legacy configuration after metadata correction: {ex.Message}");
+        }
+
+        if (_instances.TryGetValue(updated.Id, out var instance))
+        {
+            instance.AppendLog(
+                LogLevel.Notify,
+                $"Server metadata corrected to '{updated.ServerName}'; configuration re-synced."
+            );
+            ScheduleConfigReload(instance);
+        }
+
+        CollectionChanged?.Invoke();
+    }
 
     private void ThrowIfDisposed()
     {
