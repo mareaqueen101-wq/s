@@ -389,7 +389,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _lblHeader.Text = _headerBaseText + "  |  Unsaved changes";
     }
 
-    private void SetSuppressed(Action action)
+    private void SetSuppressed(System.Action action)
     {
         _suppressDirty = true;
         try
