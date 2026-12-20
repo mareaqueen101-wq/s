@@ -364,10 +364,28 @@ public sealed class BotInstance : IDisposable
 
         try
         {
-            var result = await _runtime.ReloadConfigAsync(callerToken).ConfigureAwait(false);
+            // Serialize with start/stop/restart so a save-time reload can never race a lifecycle
+            // transition (process spawn, shutdown) on the underlying runtime.
+            await _lifecycleLock.WaitAsync(callerToken).ConfigureAwait(false);
+            BotOperationResult result;
+            try
+            {
+                result = await _runtime.ReloadConfigAsync(callerToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _lifecycleLock.Release();
+            }
+
             ApplyPoll(safeOnlyActiveFields: true, allowAutoRestart: false);
             if (result.Success)
                 AppendLog(LogLevel.Notify, "Configuration reloaded on active runtime.");
+
+            // Never surface a failure without a reason: callers treat an empty error message as
+            // "no failure reported", which would turn a rejected reload into a fake success.
+            var errorMessage = result.ErrorMessage;
+            if (!result.Success && string.IsNullOrWhiteSpace(errorMessage))
+                errorMessage = "The instance did not confirm the configuration reload.";
 
             return new BotOperationResult
             {
@@ -375,7 +393,7 @@ public sealed class BotInstance : IDisposable
                 InstanceId = Id,
                 CharacterName = GetCharacterName(),
                 Status = CurrentStatus,
-                ErrorMessage = result.ErrorMessage,
+                ErrorMessage = errorMessage,
             };
         }
         catch (Exception ex)

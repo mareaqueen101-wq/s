@@ -17,6 +17,14 @@ public sealed class BotManager : IDisposable
 {
     private readonly object _manifestLock = new();
     private readonly object _launchLock = new();
+
+    /// <summary>
+    /// Serializes every isolated-JSON/legacy-file read-modify-write (user saves, live-session
+    /// sync, telemetry corrections) so a sync can never interleave with a save and write stale
+    /// data over newer user changes. Always a leaf lock: manifest/lifecycle locks are released
+    /// before it is taken.
+    /// </summary>
+    private readonly object _configWriteLock = new();
     private readonly HashSet<string> _reservedLaunchKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _reservedInstanceIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CharacterConfigStore _store;
@@ -394,22 +402,25 @@ public sealed class BotManager : IDisposable
             return false;
 
         var settings = CharacterConfiguration.CloneSettings(liveSettings);
-        var config = _store.LoadConfiguration(characterId, out var warning);
-        if (!string.IsNullOrEmpty(warning))
-            Log.Warn($"[BotManager] {warning}");
+        lock (_configWriteLock)
+        {
+            var config = _store.LoadConfiguration(characterId, out var warning);
+            if (!string.IsNullOrEmpty(warning))
+                Log.Warn($"[BotManager] {warning}");
 
-        if (CharacterConfiguration.SettingsEqual(config.Settings, settings))
-            return false;
+            if (CharacterConfiguration.SettingsEqual(config.Settings, settings))
+                return false;
 
-        config.Settings = settings;
-        config.CharacterId = characterId;
-        _store.SaveConfiguration(characterId, config);
+            config.Settings = settings;
+            config.CharacterId = characterId;
+            _store.SaveConfiguration(characterId, config);
 
-        if (_instances.TryGetValue(characterId, out var instance))
-            instance.SetCachedConfiguration(config);
+            if (_instances.TryGetValue(characterId, out var instance))
+                instance.SetCachedConfiguration(config);
 
-        Log.Debug($"[BotManager] Refreshed isolated configuration for '{characterId}' from the live session.");
-        return true;
+            Log.Debug($"[BotManager] Refreshed isolated configuration for '{characterId}' from the live session.");
+            return true;
+        }
     }
 
     public void SaveConfiguration(string characterId, CharacterConfiguration configuration, bool syncLegacyFile = true)
@@ -444,11 +455,17 @@ public sealed class BotManager : IDisposable
             reloadSucceeded = reload.Success;
             errorMessage = reload.ErrorMessage ?? string.Empty;
             status = reload.Status;
+
+            // A rejected reload must never read as success, even when the runtime omitted details.
+            if (!reloadSucceeded && string.IsNullOrWhiteSpace(errorMessage))
+                errorMessage = "The instance did not confirm the configuration reload.";
         }
 
         return new CharacterConfigSaveOutcome
         {
-            Success = string.IsNullOrEmpty(errorMessage),
+            // Failure is determined by the reload result itself; the normalization above
+            // guarantees every failure carries a non-empty message for the caller to show.
+            Success = !reloadAttempted || reloadSucceeded,
             ErrorMessage = errorMessage,
             AppliedToLiveSession = persisted.AppliedToLiveSession,
             ReloadAttempted = reloadAttempted,
@@ -486,32 +503,35 @@ public sealed class BotManager : IDisposable
         if (profile == null)
             throw new KeyNotFoundException($"Character '{characterId}' was not found.");
 
-        _store.SaveConfiguration(characterId, configuration);
-
-        if (syncLegacyFile)
-            _store.SyncToLegacyPlayerConfig(profile, configuration);
-
-        var appliedToLiveSession =
-            profile.LaunchMode == BotLaunchMode.AttachCurrent
-            && Game.Player != null
-            && string.Equals(Game.Player.Name, profile.CharacterName, StringComparison.OrdinalIgnoreCase);
-
-        if (appliedToLiveSession)
+        lock (_configWriteLock)
         {
-            PlayerConfig.ApplyProfile(
-                CharacterConfiguration.CloneSettings(configuration.Settings),
-                profile.CharacterName
-            );
-        }
+            _store.SaveConfiguration(characterId, configuration);
 
-        _instances.TryGetValue(characterId, out var instance);
-        if (instance != null)
-        {
-            instance.SetCachedConfiguration(configuration);
-            instance.AppendLog(LogLevel.Notify, "Configuration saved.");
-        }
+            if (syncLegacyFile)
+                _store.SyncToLegacyPlayerConfig(profile, configuration);
 
-        return new PersistedConfiguration { Instance = instance, AppliedToLiveSession = appliedToLiveSession };
+            var appliedToLiveSession =
+                profile.LaunchMode == BotLaunchMode.AttachCurrent
+                && Game.Player != null
+                && string.Equals(Game.Player.Name, profile.CharacterName, StringComparison.OrdinalIgnoreCase);
+
+            if (appliedToLiveSession)
+            {
+                PlayerConfig.ApplyProfile(
+                    CharacterConfiguration.CloneSettings(configuration.Settings),
+                    profile.CharacterName
+                );
+            }
+
+            _instances.TryGetValue(characterId, out var instance);
+            if (instance != null)
+            {
+                instance.SetCachedConfiguration(configuration);
+                instance.AppendLog(LogLevel.Notify, "Configuration saved.");
+            }
+
+            return new PersistedConfiguration { Instance = instance, AppliedToLiveSession = appliedToLiveSession };
+        }
     }
 
     /// <summary>
@@ -626,7 +646,10 @@ public sealed class BotManager : IDisposable
         try
         {
             var config = GetConfiguration(characterId);
-            return await instance.StartAsync(config, token).ConfigureAwait(false);
+            var startResult = await instance.StartAsync(config, token).ConfigureAwait(false);
+            if (startResult.Success)
+                await ReconcileStartedConfigurationAsync(instance, config).ConfigureAwait(false);
+            return startResult;
         }
         finally
         {
@@ -638,6 +661,36 @@ public sealed class BotManager : IDisposable
                     _reservedInstanceIds.Remove(instance.Id);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Closes the window where a configuration save lands while a start/restart is already in
+    /// flight: the start consumed a configuration read before the save, so compare the store
+    /// against what the instance actually started with and push a reload when they diverged.
+    /// </summary>
+    private async Task ReconcileStartedConfigurationAsync(BotInstance instance, CharacterConfiguration startedWith)
+    {
+        if (instance == null || instance.IsCurrentProcess || !instance.IsActive)
+            return;
+
+        try
+        {
+            var current = GetConfiguration(instance.Id);
+            if (CharacterConfiguration.SettingsEqual(current.Settings, startedWith?.Settings))
+                return;
+
+            var reload = await instance.ReloadConfigAsync(CancellationToken.None).ConfigureAwait(false);
+            instance.AppendLog(
+                reload.Success ? LogLevel.Notify : LogLevel.Warning,
+                reload.Success
+                    ? "Applied configuration saved while the instance was starting."
+                    : $"Post-start configuration reconcile failed: {reload.ErrorMessage}"
+            );
+        }
+        catch (Exception ex)
+        {
+            instance.AppendLog(LogLevel.Warning, $"Post-start configuration reconcile failed: {ex.Message}");
         }
     }
 
@@ -695,7 +748,10 @@ public sealed class BotManager : IDisposable
         }
 
         var config = GetConfiguration(characterId);
-        return await instance.RestartAsync(config, token).ConfigureAwait(false);
+        var restartResult = await instance.RestartAsync(config, token).ConfigureAwait(false);
+        if (restartResult.Success)
+            await ReconcileStartedConfigurationAsync(instance, config).ConfigureAwait(false);
+        return restartResult;
     }
 
     public async Task<IReadOnlyList<BotOperationResult>> StartAllAsync(CancellationToken token = default)
@@ -793,7 +849,7 @@ public sealed class BotManager : IDisposable
         return await StartManyAsync(eligibleIds, token).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<BotOperationResult>> ApplyConfigurationToManyAsync(
+    public async Task<IReadOnlyList<BotOperationResult>> ApplyConfigurationToManyAsync(
         IEnumerable<string> targetIds,
         CharacterConfiguration sourceConfiguration,
         bool includeTrainingAreas = false,
@@ -831,9 +887,26 @@ public sealed class BotManager : IDisposable
 
                 targetConfig.Settings = clonedSettings;
                 targetConfig.CharacterId = id;
-                SaveConfiguration(id, targetConfig, syncLegacyFile: true);
-                var status = GetSnapshot(id)?.Status ?? BotInstanceStatus.Stopped;
-                results.Add(BotOperationResult.Ok(id, profile.CharacterName, status));
+
+                // Await the push to running instances so a failed reload shows up in the batch
+                // results instead of succeeding silently with only a character-log warning.
+                var outcome = await SaveConfigurationAsync(id, targetConfig, syncLegacyFile: true, token: token);
+                if (!outcome.Success)
+                {
+                    results.Add(
+                        BotOperationResult.Fail(
+                            id,
+                            profile.CharacterName,
+                            outcome.Status,
+                            $"Saved, but the configuration reload failed: {outcome.ErrorMessage}"
+                        )
+                    );
+                }
+                else
+                {
+                    var status = GetSnapshot(id)?.Status ?? BotInstanceStatus.Stopped;
+                    results.Add(BotOperationResult.Ok(id, profile.CharacterName, status));
+                }
             }
             catch (Exception ex)
             {
@@ -842,7 +915,7 @@ public sealed class BotManager : IDisposable
             }
         }
 
-        return Task.FromResult<IReadOnlyList<BotOperationResult>>(results);
+        return results;
     }
 
     public Task<Ipc.IpcLiveGameDataPayload> GetLiveGameDataAsync(string characterId, CancellationToken token = default)
@@ -1091,11 +1164,14 @@ public sealed class BotManager : IDisposable
 
         try
         {
-            var config = _store.LoadConfiguration(updated.Id, out var warning);
-            if (!string.IsNullOrEmpty(warning))
-                Log.Warn($"[BotManager] {warning}");
+            lock (_configWriteLock)
+            {
+                var config = _store.LoadConfiguration(updated.Id, out var warning);
+                if (!string.IsNullOrEmpty(warning))
+                    Log.Warn($"[BotManager] {warning}");
 
-            _store.SyncToLegacyPlayerConfig(updated, config);
+                _store.SyncToLegacyPlayerConfig(updated, config);
+            }
         }
         catch (Exception ex)
         {
