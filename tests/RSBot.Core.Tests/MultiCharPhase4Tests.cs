@@ -671,7 +671,7 @@ public sealed class MultiCharPhase4Tests : IDisposable
         // envelope style as get_live_data; both directions must round-trip.
         var command = IpcMessage.CreateCommand(IpcCommandTypes.GetPartyMatching, new { page = 3 });
         Assert.Equal(IpcCommandTypes.GetPartyMatching, command.Type);
-        Assert.Equal(3, command.Payload["page"].Value<int>());
+        Assert.Equal(3, (int)command.Payload["page"]);
 
         var response = IpcMessage.CreateResponse(
             command.Id,

@@ -760,8 +760,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         if (Kernel.Debug)
         {
-            labelSectorInfo.Text =
-                $"{_renderPosition.Region} ({_renderPosition.Region.X}x{_renderPosition.Region.Y})";
+            labelSectorInfo.Text = $"{_renderPosition.Region} ({_renderPosition.Region.X}x{_renderPosition.Region.Y})";
 
             if (
                 Kernel.EnableCollisionDetection

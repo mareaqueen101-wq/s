@@ -254,7 +254,7 @@ public sealed class BotIpcClient : IDisposable
                     }
                     return;
                 case IpcCommandTypes.GetPartyMatching:
-                    var requestedPage = (byte)(request.Payload?["page"]?.Value<byte>() ?? 0);
+                    var requestedPage = (byte)(request.Payload?["page"]?.ToObject<byte>() ?? 0);
                     var partyData = _handler.GetPartyMatchingList(requestedPage);
                     var partyResponse = IpcMessage.CreateResponse(
                         request.Id,

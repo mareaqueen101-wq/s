@@ -333,12 +333,15 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
 
         try
         {
-            return provider(page)
-                ?? new IpcPartyMatchingPayload
-                {
-                    Success = false,
-                    Message = "Party matching provider returned no data.",
-                };
+            var captured = provider(page);
+            if (captured != null)
+                return captured;
+
+            return new IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = "Party matching provider returned no data.",
+            };
         }
         catch (Exception ex)
         {

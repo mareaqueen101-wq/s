@@ -51,10 +51,7 @@ namespace RSBot.Party
                         Message = "The server did not return a party list.",
                     };
 
-                var parties = (list.Parties ?? new List<PartyEntry>())
-                    .Where(p => p != null)
-                    .Select(ToEntry)
-                    .ToList();
+                var parties = (list.Parties ?? new List<PartyEntry>()).Where(p => p != null).Select(ToEntry).ToList();
 
                 return new IpcPartyMatchingPayload
                 {
