@@ -643,8 +643,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void SaveAttacks()
     {
-        var savedSkills = listAttackingSkills.Items
-            .Cast<ListViewItem>()
+        var savedSkills = listAttackingSkills
+            .Items.Cast<ListViewItem>()
             .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
             .ToArray();
 
@@ -657,8 +657,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void SaveBuffs()
     {
-        var savedBuffs = listBuffs.Items
-            .Cast<ListViewItem>()
+        var savedBuffs = listBuffs
+            .Items.Cast<ListViewItem>()
             .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
             .ToArray();
 

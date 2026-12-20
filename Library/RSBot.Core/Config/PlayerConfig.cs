@@ -22,7 +22,8 @@ public static class PlayerConfig
     ///     scope (network/bot threads) keep resolving the live configuration, so the running bot
     ///     is unaffected by an open editing session on the UI thread.
     /// </summary>
-    [ThreadStatic] private static PlayerConfigProfile _scope;
+    [ThreadStatic]
+    private static PlayerConfigProfile _scope;
 
     /// <summary>
     ///     Gets a value indicating whether a configuration editing scope is active on the
