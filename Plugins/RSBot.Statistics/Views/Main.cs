@@ -4,6 +4,7 @@ using System.Linq;
 using System.Timers;
 using System.Windows.Forms;
 using RSBot.Core;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Statistics.Stats;
 using RSBot.Statistics.Stats.Calculators;
 using SDUI.Controls;
@@ -222,12 +223,25 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void UpdateStatistics()
     {
+        // Scoped dialog: prefer the edited character's session values from the live-data
+        // snapshot; fall back to this process's local calculators (zeros when headless).
+        var live = PlayerConfig.IsScopeActive ? LiveDataHub.Current?.Statistics : null;
+
         foreach (ListViewItem item in lvStatistics.Items)
         {
-            var calculator = (IStatisticCalculator)item?.Tag;
+            var calculator = item?.Tag as IStatisticCalculator;
+            if (calculator == null)
+                continue;
 
-            if (calculator != null)
-                item.SubItems[1].Text = string.Format(calculator.ValueFormat, calculator.GetValue());
+            object value = calculator.GetValue();
+            if (live != null)
+            {
+                var match = live.Find(s => s.Name == calculator.Name);
+                if (match != null)
+                    value = match.Value;
+            }
+
+            item.SubItems[1].Text = string.Format(calculator.ValueFormat, value);
         }
     }
 
@@ -296,6 +310,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     public void ReloadFromConfiguration()
     {
         LoadSettings();
+        UpdateStatistics();
     }
 
     /// <summary>

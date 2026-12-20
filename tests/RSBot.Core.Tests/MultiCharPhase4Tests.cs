@@ -546,6 +546,200 @@ public sealed class MultiCharPhase4Tests : IDisposable
         Assert.Empty(backups);
     }
 
+    [Fact]
+    public void IpcLiveGameDataPayload_SkillItemAndStatisticFields_RoundTripThroughJson()
+    {
+        // The dialog's Skills/Inventory/Statistics views render these fields directly in a
+        // headless manager: they must survive the pipe as-is (names, icons, mastery info).
+        var payload = new IpcLiveGameDataPayload
+        {
+            HasLiveSession = true,
+            InventoryCapacity = 48,
+            Angle = 1024,
+            KnownSkills =
+            {
+                new IpcSkillInfo
+                {
+                    Id = 700,
+                    Name = "Sword Training",
+                    Level = 20,
+                    MasteryId = 10,
+                    IsAttack = true,
+                    IsImbue = false,
+                    IsLowLevel = false,
+                    MasteryName = "Sword Mastery",
+                    MasteryLevel = 30,
+                    IconFile = "skillicon.ddj",
+                },
+            },
+            InventoryItems =
+            {
+                new IpcItemInfo
+                {
+                    ItemId = 1234,
+                    CodeName = "ITEM_SWORD_001",
+                    Name = "Bronze Sword",
+                    Slot = 3,
+                    Amount = 1,
+                    IconFile = "sword.ddj",
+                    OptLevel = 4,
+                    IsEquip = true,
+                    RarityName = "Rare",
+                },
+            },
+            Statistics = { new IpcStatisticInfo { Name = "Kills", Value = 123.5 } },
+        };
+
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
+        var roundTripped = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(json);
+
+        Assert.NotNull(roundTripped);
+        Assert.Equal(48, roundTripped.InventoryCapacity);
+        Assert.Equal((short)1024, roundTripped.Angle);
+
+        var skill = Assert.Single(roundTripped.KnownSkills);
+        Assert.True(skill.IsAttack);
+        Assert.False(skill.IsImbue);
+        Assert.False(skill.IsLowLevel);
+        Assert.Equal("Sword Mastery", skill.MasteryName);
+        Assert.Equal((byte)30, skill.MasteryLevel);
+        Assert.Equal("skillicon.ddj", skill.IconFile);
+
+        var item = Assert.Single(roundTripped.InventoryItems);
+        Assert.True(item.IsEquip);
+        Assert.Equal((byte)4, item.OptLevel);
+        Assert.Equal("Rare", item.RarityName);
+        Assert.Equal("sword.ddj", item.IconFile);
+
+        var statistic = Assert.Single(roundTripped.Statistics);
+        Assert.Equal("Kills", statistic.Name);
+        Assert.Equal(123.5, statistic.Value);
+    }
+
+    [Fact]
+    public void IpcPartyMatchingPayload_PageAndEntries_RoundTripThroughJson()
+    {
+        // The scoped Party tab renders exactly these fields (leader, title, level range,
+        // member count, settings text) when the manager process has no session of its own.
+        var payload = new IpcPartyMatchingPayload
+        {
+            Success = true,
+            Page = 2,
+            PageCount = 5,
+            PartyCount = 1,
+            Parties =
+            {
+                new IpcPartyEntryInfo
+                {
+                    Id = 42,
+                    Leader = "Leader",
+                    Title = "Farm party",
+                    Race = "Human",
+                    Purpose = "Leveling",
+                    MemberCount = 3,
+                    MinLevel = 40,
+                    MaxLevel = 55,
+                    MaxMember = 8,
+                    SettingsText = "Exp Auto Share",
+                },
+            },
+        };
+
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
+        var roundTripped = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcPartyMatchingPayload>(json);
+
+        Assert.NotNull(roundTripped);
+        Assert.True(roundTripped.Success);
+        Assert.Equal((byte)2, roundTripped.Page);
+        Assert.Equal((byte)5, roundTripped.PageCount);
+        Assert.Equal(1, roundTripped.PartyCount);
+
+        var entry = Assert.Single(roundTripped.Parties);
+        Assert.Equal(42u, entry.Id);
+        Assert.Equal("Leader", entry.Leader);
+        Assert.Equal("Farm party", entry.Title);
+        Assert.Equal(40, entry.MinLevel);
+        Assert.Equal(55, entry.MaxLevel);
+        Assert.Equal(8, entry.MaxMember);
+        Assert.Equal("Exp Auto Share", entry.SettingsText);
+    }
+
+    [Fact]
+    public void IpcMessage_GetPartyMatching_CarriesPageAndResponseEnvelope()
+    {
+        // The manager asks for a specific page and the instance answers in the same
+        // envelope style as get_live_data; both directions must round-trip.
+        var command = IpcMessage.CreateCommand(IpcCommandTypes.GetPartyMatching, new { page = 3 });
+        Assert.Equal(IpcCommandTypes.GetPartyMatching, command.Type);
+        Assert.Equal(3, command.Payload["page"].Value<int>());
+
+        var response = IpcMessage.CreateResponse(
+            command.Id,
+            IpcCommandTypes.GetPartyMatching,
+            new IpcPartyMatchingResponse
+            {
+                Success = true,
+                Message = "ok",
+                Data = new IpcPartyMatchingPayload { Success = true, Page = 3 },
+            }
+        );
+
+        var envelope = response.ReadPayload<IpcPartyMatchingResponse>();
+        Assert.NotNull(envelope);
+        Assert.True(envelope.Success);
+        Assert.NotNull(envelope.Data);
+        Assert.True(envelope.Data.Success);
+        Assert.Equal((byte)3, envelope.Data.Page);
+    }
+
+    [Fact]
+    public void IpcCommandProviders_WithoutRegistration_ReturnHonestFailures()
+    {
+        // When no plugin registered a provider (as in this test host), captures must not
+        // fabricate data and must not throw.
+        var previousParty = IpcCommandProviders.PartyMatchingList;
+        var previousStatistics = IpcCommandProviders.Statistics;
+        IpcCommandProviders.PartyMatchingList = null;
+        IpcCommandProviders.Statistics = null;
+        try
+        {
+            var party = LocalBotIpcHost.CapturePartyMatchingList(0);
+            Assert.False(party.Success);
+            Assert.False(string.IsNullOrEmpty(party.Message));
+
+            var statistics = LocalBotIpcHost.CaptureStatistics();
+            Assert.NotNull(statistics);
+            Assert.Empty(statistics);
+        }
+        finally
+        {
+            IpcCommandProviders.PartyMatchingList = previousParty;
+            IpcCommandProviders.Statistics = previousStatistics;
+        }
+    }
+
+    [Fact]
+    public void IpcCommandProviders_WhenProviderThrows_CaptureReturnsHonestFailure()
+    {
+        var previousParty = IpcCommandProviders.PartyMatchingList;
+        var previousStatistics = IpcCommandProviders.Statistics;
+        IpcCommandProviders.PartyMatchingList = _ => throw new InvalidOperationException("provider failure");
+        IpcCommandProviders.Statistics = () => throw new InvalidOperationException("provider failure");
+        try
+        {
+            var party = LocalBotIpcHost.CapturePartyMatchingList(1);
+            Assert.False(party.Success);
+            Assert.Contains("provider failure", party.Message);
+
+            Assert.Empty(LocalBotIpcHost.CaptureStatistics());
+        }
+        finally
+        {
+            IpcCommandProviders.PartyMatchingList = previousParty;
+            IpcCommandProviders.Statistics = previousStatistics;
+        }
+    }
+
     private static CharacterProfile MakeProfile(string name, string server, string profileName) =>
         new()
         {

@@ -413,17 +413,17 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     ///     is unavailable, using the live-data snapshot published by the Configure Character
     ///     dialog. Returns nulls when no snapshot data is available for the id.
     /// </summary>
-    private static (string Name, string LevelText) GetLiveSkillDisplay(uint skillId)
+    private static (string Name, string LevelText, string IconFile) GetLiveSkillDisplay(uint skillId)
     {
         var live = LiveDataHub.Current;
         if (live is not { HasLiveSession: true })
-            return (null, null);
+            return (null, null, null);
 
         var match = live.KnownSkills.Find(s => s.Id == skillId);
         if (match == null || string.IsNullOrEmpty(match.Name))
-            return (null, null);
+            return (null, null, null);
 
-        return (match.Name, match.Level > 0 ? "lv. " + match.Level : string.Empty);
+        return (match.Name, match.Level > 0 ? "lv. " + match.Level : string.Empty, match.IconFile ?? string.Empty);
     }
 
     /// <summary>
@@ -460,6 +460,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                     var unresolved = new ListViewItem(live.Name ?? "Skill #" + skillId) { Tag = skillId };
                     unresolved.SubItems.Add(live.LevelText ?? string.Empty);
                     listAttackingSkills.Items.Add(unresolved);
+                    unresolved.LoadSkillIconFromMedia(live.IconFile);
                     continue;
                 }
 
@@ -509,6 +510,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                     var unresolvedBuff = new ListViewItem(live.Name ?? "Skill #" + buffId) { Tag = buffId };
                     unresolvedBuff.SubItems.Add(live.LevelText ?? string.Empty);
                     listBuffs.Items.Add(unresolvedBuff);
+                    unresolvedBuff.LoadSkillIconFromMedia(live.IconFile);
                     continue;
                 }
 
@@ -681,7 +683,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         var savedSkills = listAttackingSkills
             .Items.Cast<ListViewItem>()
-            .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
+            .Select(p => GetSkillIdFromTag(p.Tag))
+            .Where(id => id.HasValue)
+            .Select(id => id.Value)
             .ToArray();
 
         SkillsManager.SaveSkills("RSBot.Skills.Attacks_" + comboMonsterType.SelectedIndex, savedSkills);
@@ -695,7 +699,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         var savedBuffs = listBuffs
             .Items.Cast<ListViewItem>()
-            .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
+            .Select(p => GetSkillIdFromTag(p.Tag))
+            .Where(id => id.HasValue)
+            .Select(id => id.Value)
             .ToArray();
 
         SkillsManager.SaveSkills("RSBot.Skills.Buffs", savedBuffs);
@@ -877,53 +883,63 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         try
         {
-            if (Game.ReferenceManager.SkillData.Count == 0)
-                return;
-
-            foreach (var masteryId in live.KnownSkills.Select(s => s.MasteryId).Distinct())
+            // Group headers come straight from the payload (translated mastery name and the
+            // character's mastery level on the instance), so no local skill database is needed
+            // to render the configured character's skill book.
+            foreach (var masteryGroup in live.KnownSkills.GroupBy(s => s.MasteryId))
             {
-                var masteryRecord = Game.ReferenceManager.GetRefSkillMastery(masteryId);
-                if (masteryRecord == null)
-                    continue;
+                var first = masteryGroup.First();
+                string header;
+                if (first.MasteryId == 1000)
+                    header = "Ability";
+                else if (string.IsNullOrEmpty(first.MasteryName))
+                    header = "Mastery #" + first.MasteryId;
+                else if (first.MasteryLevel > 0)
+                    header = first.MasteryName + " (lv. " + first.MasteryLevel + ")";
+                else
+                    header = first.MasteryName;
 
-                var group = new ListViewGroup(Game.ReferenceManager.GetTranslation(masteryRecord.NameCode))
-                {
-                    Tag = masteryId,
-                };
-                listSkills.Groups.Add(group);
+                listSkills.Groups.Add(new ListViewGroup(header) { Tag = masteryGroup.Key });
             }
 
             foreach (var known in live.KnownSkills)
             {
-                if (Game.ReferenceManager.GetRefSkill(known.Id) == null)
+                if (known.IsPassive || known.IsImbue)
                     continue;
 
-                var skill = new SkillInfo(known.Id, true);
-                if (skill.IsPassive || skill.IsImbue)
+                if (checkHideLowerLevelSkills.Checked && known.IsLowLevel)
                     continue;
 
-                if (skill.Record.ReqCommon_Mastery1 == 1000)
+                if (string.IsNullOrEmpty(known.Name))
                     continue;
 
-                if (checkHideLowerLevelSkills.Checked && skill.IsLowLevel())
-                    continue;
-
-                var item = new ListViewItem(skill.Record.GetRealName()) { Tag = skill };
-                item.SubItems.Add("lv. " + skill.Record.Basic_Level);
+                var item = new ListViewItem(known.Name)
+                {
+                    Tag = new OfflineSkillReference
+                    {
+                        Id = known.Id,
+                        IsAttack = known.IsAttack,
+                        TargetsEnemy = known.TargetsEnemy,
+                    },
+                };
+                item.SubItems.Add(known.Level > 0 ? "lv. " + known.Level : string.Empty);
 
                 foreach (
                     var group in listSkills
                         .Groups.Cast<ListViewGroup>()
-                        .Where(g => Convert.ToInt32(g.Tag) == skill.Record.ReqCommon_Mastery1)
+                        .Where(g => (uint)g.Tag == known.MasteryId)
                 )
                     item.Group = group;
 
-                if (skill.IsAttack && checkShowAttacks.Checked)
+                var isAbilitySkill = known.MasteryId == 1000;
+                if (isAbilitySkill)
                     listSkills.Items.Add(item);
-                else if (!skill.IsAttack && !skill.IsImbue && checkShowBuffs.Checked)
+                else if (known.IsAttack && checkShowAttacks.Checked)
+                    listSkills.Items.Add(item);
+                else if (!known.IsAttack && checkShowBuffs.Checked)
                     listSkills.Items.Add(item);
 
-                item.LoadSkillImage();
+                item.LoadSkillIconFromMedia(known.IconFile);
             }
         }
         finally
@@ -931,6 +947,77 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             listSkills.EndUpdate();
         }
     }
+
+    /// <summary>
+    ///     Lightweight skill reference for skill-book items built from the live-data payload.
+    ///     Carries exactly what the add-to-attack/buff flows need, so payload items behave
+    ///     like <see cref="SkillInfo" /> items without requiring local reference data.
+    /// </summary>
+    private sealed class OfflineSkillReference
+    {
+        public uint Id { get; init; }
+        public bool IsAttack { get; init; }
+        public bool TargetsEnemy { get; init; }
+    }
+
+    /// <summary>
+    ///     Extracts the configured skill id from a skill-list item tag regardless of how the
+    ///     item was built (live skill, reference data, payload, raw id).
+    /// </summary>
+    private static uint? GetSkillIdFromTag(object tag) =>
+        tag switch
+        {
+            SkillInfo skill => skill.Id,
+            OfflineSkillReference reference => reference.Id,
+            uint id => id,
+            _ => null,
+        };
+
+    /// <summary>
+    ///     Extracts the reference-data overlap value from a tag (0 when not resolvable).
+    /// </summary>
+    private static int GetOverlapFromTag(object tag) => (tag as SkillInfo)?.Record?.Action_Overlap ?? 0;
+
+    /// <summary>
+    ///     Whether any item already configured in the target list carries the same non-zero
+    ///     overlap as the candidate (skill overlap semantics from the original dialog).
+    /// </summary>
+    private static bool HasConflictingOverlap(ListView targetList, int overlap)
+    {
+        if (overlap == 0)
+            return false;
+
+        foreach (ListViewItem existing in targetList.Items)
+        {
+            var existingOverlap = GetOverlapFromTag(existing.Tag);
+            if (existingOverlap != 0 && existingOverlap == overlap)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether a source-list item qualifies as an attack addition.
+    /// </summary>
+    private static bool IsAttackAddition(object tag) =>
+        tag switch
+        {
+            SkillInfo skill => skill.Record != null && (skill.Record.TargetGroup_Enemy_M || skill.IsAttack),
+            OfflineSkillReference reference => reference.TargetsEnemy || reference.IsAttack,
+            _ => false,
+        };
+
+    /// <summary>
+    ///     Whether a source-list item qualifies as a buff addition.
+    /// </summary>
+    private static bool IsBuffAddition(object tag) =>
+        tag switch
+        {
+            SkillInfo skill => skill.Record != null && !skill.IsAttack && !skill.Record.TargetGroup_Enemy_M,
+            OfflineSkillReference reference => !reference.IsAttack && !reference.TargetsEnemy,
+            _ => false,
+        };
 
     /// <summary>
     ///     Resets the skill selector combos to their neutral state and disables them. They are
@@ -1091,20 +1178,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         foreach (ListViewItem item in listSkills.SelectedItems)
         {
-            var selectedRefSkill = item.Tag as SkillInfo;
-
-            if (
-                listAttackingSkills
-                    .Items.Cast<ListViewItem>()
-                    .Any(p =>
-                        ((SkillInfo)p.Tag).Record.Action_Overlap != 0
-                        && ((SkillInfo)p.Tag).Record.Action_Overlap == selectedRefSkill.Record.Action_Overlap
-                    )
-            )
+            // Overlap check only applies when both sides resolve to reference data; items
+            // built from the live-data payload (no local records) skip it instead of throwing.
+            if (HasConflictingOverlap(listAttackingSkills, GetOverlapFromTag(item.Tag)))
                 continue;
 
-            //if (selectedRefSkill != null && selectedRefSkill.IsAttack)
-            if (selectedRefSkill != null && (selectedRefSkill.Record.TargetGroup_Enemy_M || selectedRefSkill.IsAttack))
+            if (IsAttackAddition(item.Tag))
                 listAttackingSkills.Items.Add((ListViewItem)item.Clone());
         }
 
@@ -1120,18 +1199,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         foreach (ListViewItem item in listSkills.SelectedItems)
         {
-            var selectedRefSkill = item.Tag as SkillInfo;
-            if (
-                listBuffs
-                    .Items.Cast<ListViewItem>()
-                    .Any(p =>
-                        ((SkillInfo)p.Tag).Record.Action_Overlap != 0
-                        && ((SkillInfo)p.Tag).Record.Action_Overlap == selectedRefSkill.Record.Action_Overlap
-                    )
-            )
+            // See menuAddAttack_Click: overlap check only for reference-resolvable items.
+            if (HasConflictingOverlap(listBuffs, GetOverlapFromTag(item.Tag)))
                 continue;
 
-            if (selectedRefSkill != null && !selectedRefSkill.IsAttack && !selectedRefSkill.Record.TargetGroup_Enemy_M)
+            if (IsBuffAddition(item.Tag))
                 listBuffs.Items.Add((ListViewItem)item.Clone());
         }
 
@@ -1166,6 +1238,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void useToolStripMenuItem_Click(object sender, EventArgs e)
     {
+        if (!Game.Ready)
+            return;
+
         if (listSkills.SelectedItems.Count <= 0)
             return;
 
@@ -1182,7 +1257,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         useToPartyMemberToolStripMenuItem.DropDownItems.Clear();
 
-        if (!Game.Party.IsInParty)
+        // Game.Party is null until a character logs in (headless manager, offline dialog).
+        if (Game.Party == null || !Game.Party.IsInParty)
             return;
 
         foreach (var member in Game.Party.Members)

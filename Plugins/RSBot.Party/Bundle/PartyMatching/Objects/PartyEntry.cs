@@ -1,4 +1,4 @@
-﻿using RSBot.Core;
+using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Extensions;
 using RSBot.Core.Network;
@@ -79,6 +79,31 @@ internal class PartyEntry
     ///     The title.
     /// </value>
     public string Title { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the max member count when it was provided explicitly (party matching
+    ///     IPC payload). 0 when only the packet-built settings are available.
+    /// </summary>
+    public int MaxMember { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the settings tooltip text when it was provided explicitly (party
+    ///     matching IPC payload). Null when only the packet-built settings are available.
+    /// </summary>
+    public string SettingsText { get; set; }
+
+    /// <summary>
+    ///     Max member count for display: the explicit value when present (the settings'
+    ///     computed value derives from packet-only state), otherwise the settings' value.
+    /// </summary>
+    public int DisplayMaxMember => MaxMember > 0 ? MaxMember : Settings?.MaxMember ?? 4;
+
+    /// <summary>
+    ///     Settings text for display: the explicit value when present, otherwise the
+    ///     settings' own rendering.
+    /// </summary>
+    public string DisplaySettingsText =>
+        !string.IsNullOrEmpty(SettingsText) ? SettingsText : Settings?.ToString() ?? string.Empty;
 
     public static PartyEntry FromPacket(Packet packet)
     {

@@ -936,6 +936,24 @@ public sealed class BotManager : IDisposable
         return instance.GetLiveGameDataAsync(token);
     }
 
+    public Task<Ipc.IpcPartyMatchingPayload> RequestPartyMatchingListAsync(
+        string characterId,
+        byte page,
+        CancellationToken token = default
+    )
+    {
+        ThrowIfDisposed();
+
+        if (!_instances.TryGetValue(characterId, out var instance))
+        {
+            return Task.FromResult(
+                new Ipc.IpcPartyMatchingPayload { Success = false, Message = "Character instance was not found." }
+            );
+        }
+
+        return instance.RequestPartyMatchingListAsync(page, token);
+    }
+
     private async Task<IReadOnlyList<BotOperationResult>> ExecuteBatchSequentialAsync(
         IEnumerable<string> characterIds,
         Func<string, CancellationToken, Task<BotOperationResult>> operation,

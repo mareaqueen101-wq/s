@@ -79,14 +79,16 @@ flow.
   sandbox.
 - A character with an empty party-group list gets the original's "Default" group created
   on first load, which correctly flags the dialog as dirty even without further edits.
-- Offline without local skill reference data, skill images cannot be resolved (icons come
-  from the skill records of a previous login in this process); names fall back to the
-  dialog's live-data snapshot and finally to a raw `Skill #id`, and entries are preserved
-  on save. Adding new skills requires the edited character's live skill book (original
-  behavior); the imbue/resurrection/teleport/mastery selectors are disabled without it.
-- Party matching controls (form/change/delete entry, join, paging, refresh, search) and
-  "leave party" require a live session and are disabled without one; auto-party settings
-  remain editable offline because they persist configuration.
+- Skill entries resolve their icon from local reference data when available, otherwise
+  from the dialog's live-data snapshot (`IconFile` read straight from the media PK2), and
+  finally stay text-only (`Skill #id`); entries are preserved on save. Adding new skills
+  requires the edited character's live skill book (original behavior); the
+  imbue/resurrection/teleport/mastery selectors are disabled without it.
+- Party matching form/change/delete entry, join and "leave party" require the manager
+  process's own live session and are disabled without one; list browsing, paging, refresh
+  and search are additionally served from the edited character's instance while a
+  Configure Character dialog is open (see below); auto-party settings remain editable
+  offline because they persist configuration.
 
 ## Post-delivery defect fixes (offline functionality)
 
@@ -116,3 +118,59 @@ non-functional selected-skill lists and party matching.
   position source (was an unguarded `Game.Player.Position`).
 - **Tests**: payload position-field JSON round-trip and the `LiveDataHub`
   publish/clear contract (`MultiCharPhase4Tests`).
+
+## Post-delivery defect fixes 2 (headless manager + live instance session)
+
+Reported: with a character open in headless mode and its live session connected, the
+Skills source list, attack/buff lists, Inventory, Map, Statistics and Party matching all
+stayed empty even though the status line said "connected".
+
+- **Root cause**: every game-dependent control resolved state from the *manager
+  process's* own runtime (`Game.Player`, `Kernel.Bot`, `Game.Ready`, blocking
+  `AwaitCallback` packet 0x706C), which has no session in headless mode — the dialog's
+  live-data snapshot only ever carried a handful of fields, so there was nothing to
+  render from.
+- **Protocol**: `IpcSkillInfo` gained `IsAttack`/`IsImbue`/`IsLowLevel`/`MasteryName`/
+  `MasteryLevel`/`IconFile` (computed on the instance, where the character's mastery list
+  and reference data live); `IpcItemInfo` gained `IconFile`/`OptLevel`/`IsEquip`/
+  `RarityName`; the payload gained `InventoryCapacity`, `Angle` and `Statistics`
+  (`IpcStatisticInfo`). New command `get_party_matching` (`IpcCommandTypes.GetPartyMatching`)
+  returns `IpcPartyMatchingPayload` (page/page count/party count + `IpcPartyEntryInfo`
+  rows) through the same request/response envelope as `get_live_data`.
+- **Providers**: plugins register instance-side capture functions in
+  `IpcCommandProviders` during `Initialize` — `RSBot.Party` (server request 0x706C via
+  `PartyMatchingBundle`, honest failure without a session) and `RSBot.Statistics`
+  (calculator values). The command chain mirrors `get_live_data` through
+  `LocalBotIpcHost` → `BotIpcClient` → `BotIpcServer` → `ProcessBotRuntime`/`LocalBotRuntime`
+  → `BotInstance` → `BotManager`; the dialog receives a `PartyMatchingRequester` delegate
+  from the Bot Manager and publishes it on `LiveDataHub` for the scoped session.
+- **Skills**: the source list rebuilds entirely from the payload (mastery group headers
+  from `MasteryName`/`MasteryLevel`, items with payload levels, icons loaded from the
+  media PK2 by `IconFile` — no local skill database required); configured attack/buff rows
+  resolve live book → reference data → payload (name/level/icon) → raw id, and the
+  add-to-attack/buff flows understand payload-built source rows (`OfflineSkillReference`
+  tags) including the overlap rule; `SaveAttacks`/`SaveBuffs` accept all three tag shapes.
+  The party-member cast menu no longer dereferences a null `Game.Party`.
+- **Inventory**: with no session in this process, the normal-inventory tab fills from the
+  payload (slot, name+opt level, amount, rarity, media-PK2 icon, bold for
+  "use at training place", honest free-slot count from `InventoryCapacity`); other
+  categories show an honest empty state; the configuration toggles work for payload rows;
+  "sort" is disabled without a session (it is a runtime operation).
+- **Map**: the render path now resolves its center position from the live player or,
+  scoped, from the payload (`Region` + offsets, region id decoded through the explicit
+  layout `Region(ushort)` — never re-seeding X/Y); sector tile loading, object centering,
+  the position/region labels and the player marker all run without `Game.Player`; entity
+  marker images load lazily from the media PK2; entity/party grids stay honestly empty
+  (no spawn data over IPC) and click-to-move remains session-gated.
+- **Statistics**: rows prefer the payload values (matched by calculator name) and fall
+  back to this process's local calculators (zeros when headless); `ReloadFromConfiguration`
+  refreshes them immediately instead of waiting for the 1 s timer.
+- **Party matching**: the list, paging, refresh and local search work while scoped — the
+  view requests pages through `LiveDataHub.PartyMatchingRequester` (instance IPC) and
+  renders with the existing `ShowPartyList` path (`PartyEntry` carries explicit
+  `MaxMember`/`SettingsText` because `PartySettings.MaxMember` derives from packet-only
+  state); form/change/delete/join stay session-gated (they are write operations against
+  the manager's own connection). Without a snapshot the list stays honestly empty.
+- **Tests**: payload skill/item/statistic JSON round-trip, `IpcPartyMatchingPayload`
+  round-trip, `get_party_matching` message envelope, and provider default/throwing
+  capture contracts (`MultiCharPhase4Tests`).

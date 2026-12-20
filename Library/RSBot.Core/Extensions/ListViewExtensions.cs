@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+using System;
+using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core.Client.ReferenceObjects;
@@ -87,6 +88,73 @@ public static class ListViewExtensions
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    ///     Loads a skill icon directly from the media PK2 by its reference icon file name,
+    ///     without requiring the item/skill to be resolvable through local reference data.
+    ///     Used for entries rendered from the live-data payload (Configure Character dialog).
+    /// </summary>
+    public static void LoadSkillIconFromMedia(this ListViewItem listViewItem, string iconFile)
+    {
+        if (string.IsNullOrWhiteSpace(iconFile))
+            return;
+
+        lock (_lock)
+        {
+            try
+            {
+                var imageKey = "media-skill:" + iconFile;
+                if (!StaticImageList.Images.ContainsKey(imageKey))
+                {
+                    if (Game.MediaPk2 == null)
+                        Game.InitializeArchiveFiles();
+
+                    if (Game.MediaPk2 != null && Game.MediaPk2.TryGetFile("icon\\" + iconFile, out var file))
+                        StaticImageList.Images.Add(imageKey, file.ToImage());
+                }
+
+                if (StaticImageList.Images.ContainsKey(imageKey))
+                    listViewItem.ImageKey = imageKey;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"Error while loading media skill icon '{iconFile}': {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Loads an item icon directly from the media PK2 by its reference icon file name,
+    ///     without requiring the item to be resolvable through local reference data. Used for
+    ///     inventory rows rendered from the live-data payload (Configure Character dialog).
+    /// </summary>
+    public static void LoadItemImageFromMedia(this ListViewItem listViewItem, string iconFile, string imageKey)
+    {
+        if (string.IsNullOrWhiteSpace(iconFile) || string.IsNullOrWhiteSpace(imageKey))
+            return;
+
+        lock (_lock)
+        {
+            try
+            {
+                if (!StaticItemsImageList.Images.ContainsKey(imageKey))
+                {
+                    if (Game.MediaPk2 == null)
+                        Game.InitializeArchiveFiles();
+
+                    if (Game.MediaPk2 != null && Game.MediaPk2.TryGetFile("icon\\" + iconFile, out var file))
+                        StaticItemsImageList.Images.Add(imageKey, file.ToImage());
+                }
+
+                if (StaticItemsImageList.Images.ContainsKey(imageKey))
+                    listViewItem.ImageKey = imageKey;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"Error while loading media item icon '{iconFile}': {ex.Message}");
+            }
+        }
     }
 
     /// <summary>

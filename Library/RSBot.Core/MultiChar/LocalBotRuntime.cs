@@ -126,6 +126,9 @@ public sealed class LocalBotRuntime : IBotInstanceRuntime
     public Task<IpcLiveGameDataPayload> GetLiveGameDataAsync(CancellationToken token) =>
         Task.FromResult(LocalBotIpcHost.CaptureLiveGameData());
 
+    public Task<IpcPartyMatchingPayload> RequestPartyMatchingListAsync(byte page, CancellationToken token) =>
+        Task.FromResult(LocalBotIpcHost.CapturePartyMatchingList(page));
+
     public BotRuntimePollResult PollStatus()
     {
         var bot = Kernel.Bot;

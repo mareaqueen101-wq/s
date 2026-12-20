@@ -11,6 +11,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Spawn;
 using RSBot.Core.UI;
@@ -44,6 +45,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     ///     The current sector graphic
     /// </summary>
     private Image _currentSectorGraphic;
+
+    // Position used by the render path: the live player's movement source when this process
+    // has a session, otherwise the edited character's position from the live-data payload
+    // (Configure Character dialog in a headless manager).
+    private Position _renderPosition;
+    private bool _hasRenderPosition;
 
     /// <summary>
     ///     The X Sector identifier
@@ -222,19 +229,68 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         this.SafeUi(() =>
         {
             ClearCachedImages();
-            if (_mapEntityImages == null)
-                _mapEntityImages = new[]
-                {
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_character.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_animal.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_npc.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_otherplayer.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_monster.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_party.ddj").ToImage(),
-                    Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
-                };
+            _mapEntityImages = null;
+            EnsureEntityImages();
         });
+    }
+
+    /// <summary>
+    ///     Loads the entity marker images from the media PK2 on first use, so the map can
+    ///     render in a headless manager where no login event ever fired.
+    /// </summary>
+    private void EnsureEntityImages()
+    {
+        if (_mapEntityImages != null)
+            return;
+
+        try
+        {
+            _mapEntityImages = new[]
+            {
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_character.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_animal.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_npc.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_otherplayer.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_monster.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_party.ddj").ToImage(),
+                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
+            };
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[Map] Unable to load entity marker images: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    ///     Resolves the position the map renders around: the live player's movement source
+    ///     when this process has a session, otherwise the edited character's position from
+    ///     the live-data snapshot published by the Configure Character dialog.
+    /// </summary>
+    private static bool TryGetCurrentPosition(out Position position)
+    {
+        if (Game.Player != null)
+        {
+            position = Game.Player.Movement.Source;
+            return true;
+        }
+
+        var live = LiveDataHub.Current;
+        if (PlayerConfig.IsScopeActive && live is { HasLiveSession: true })
+        {
+            position = new Position
+            {
+                Region = new Region(live.RegionId),
+                XOffset = live.PosXOffset,
+                YOffset = live.PosYOffset,
+                ZOffset = live.PosZ,
+            };
+            return true;
+        }
+
+        position = default;
+        return false;
     }
 
     #endregion Core Handlers
@@ -266,12 +322,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void DrawPointAt(Graphics gfx, Position position, int entityIndex)
     {
-        var distanceToPosition = position.DistanceToPlayer();
+        // Distance to the player requires a live player; offline the marker is always drawn.
+        var distanceToPosition = Game.Player != null ? position.DistanceToPlayer() : 0d;
         if (distanceToPosition > 150)
             return;
 
         try
         {
+            if (_mapEntityImages == null)
+                return;
+
             var x = GetMapX(position);
             var y = GetMapY(position);
 
@@ -279,7 +339,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             if (entityIndex == 0)
             {
-                using var rotated = RotateImage(img, Geometry.RadianToDegree(Game.Player.Movement.Angle));
+                // The facing angle only exists with a live movement state; without one the
+                // marker is drawn unrotated rather than with a fabricated orientation.
+                var angle = Game.Player != null ? Geometry.RadianToDegree(Game.Player.Movement.Angle) : 0f;
+                using var rotated = RotateImage(img, angle);
                 gfx.DrawImage(rotated, x - img.Width / 2, y - img.Height / 2);
             }
             else
@@ -360,7 +423,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         try
         {
-            if (Game.Player.Movement.HasDestination)
+            if (Game.Player != null && Game.Player.Movement.HasDestination)
             {
                 graphics.SmoothingMode = SmoothingMode.HighQuality;
                 using var pen = new Pen(Color.BlanchedAlmond, 1);
@@ -384,7 +447,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 }
             }
 
-            if (Kernel.Bot.Running)
+            if (Kernel.Bot?.Running == true)
             {
                 var position = Kernel.Bot.Botbase.Area.Position;
                 var radius = Kernel.Bot.Botbase.Area.Radius;
@@ -548,11 +611,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void RedrawMap()
     {
-        if (!EnsureBufferedGraphics() || Game.Player == null)
+        if (!EnsureBufferedGraphics() || !_hasRenderPosition)
             return;
 
         // Set layer path & sectors
-        var p = Game.Player.Movement.Source;
+        var p = _renderPosition;
 
         var tempX = p.Region.X;
         var tempY = p.Region.Y;
@@ -601,7 +664,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 dungeonName = RegionInfoManager.GetDungeonName(p.Region);
             }
             else
-                _regionName = Game.ReferenceManager.GetTranslation(Game.Player.Position.Region.ToString());
+                _regionName = Game.ReferenceManager.GetTranslation(p.Region.ToString());
 
             for (byte x = 0; x < GridSize; x++)
             {
@@ -666,7 +729,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void DrawObjects(Graphics graphics)
     {
-        if (_currentSectorGraphic != null)
+        if (_currentSectorGraphic != null && _hasRenderPosition)
         {
             graphics.InterpolationMode = InterpolationMode.Bicubic;
             graphics.SmoothingMode = SmoothingMode.HighSpeed;
@@ -675,36 +738,43 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             PointF point = new()
             {
-                X = mapCanvas.Width / 2f - SectorSize - Game.Player.Movement.Source.XSectorOffset / 10f * _scale,
-                Y = mapCanvas.Height / 2f - SectorSize * 2f + Game.Player.Movement.Source.YSectorOffset / 10f * _scale,
+                X = mapCanvas.Width / 2f - SectorSize - _renderPosition.XSectorOffset / 10f * _scale,
+                Y = mapCanvas.Height / 2f - SectorSize * 2f + _renderPosition.YSectorOffset / 10f * _scale,
             };
 
             graphics.DrawImage(_currentSectorGraphic, point);
 
             PopulateMapAndGrid(graphics);
-            DrawPointAt(graphics, Game.Player.Movement.Source, 0);
+            DrawPointAt(graphics, _renderPosition, 0);
         }
     }
 
     private void trmInterval_Tick(object sender, EventArgs e)
     {
-        if (Game.Player == null)
+        if (!Visible)
             return;
 
-        if (!Visible)
+        _hasRenderPosition = TryGetCurrentPosition(out _renderPosition);
+        if (!_hasRenderPosition)
             return;
 
         if (Kernel.Debug)
         {
             labelSectorInfo.Text =
-                $"{Game.Player.Movement.Source.Region} ({Game.Player.Movement.Source.Region.X}x{Game.Player.Movement.Source.Region.Y})";
+                $"{_renderPosition.Region} ({_renderPosition.Region.X}x{_renderPosition.Region.Y})";
 
-            if (Kernel.EnableCollisionDetection && Game.Player.Position.TryGetNavMeshTransform(out var playerTransform))
+            if (
+                Kernel.EnableCollisionDetection
+                && Game.Player != null
+                && Game.Player.Position.TryGetNavMeshTransform(out var playerTransform)
+            )
                 _navMeshRenderer?.Update(playerTransform);
         }
 
         if (!EnsureBufferedGraphics())
             return;
+
+        EnsureEntityImages();
 
         bufferedGraphics.Graphics.Clear(Color.Black);
         RedrawMap();
@@ -712,7 +782,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         var font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
 
-        var text = Game.Player.Position.ToString();
+        var text = _renderPosition.ToString();
         var measuredText = bufferedGraphics.Graphics.MeasureString(text, font);
 
         var x = mapCanvas.Width - measuredText.Width;
@@ -728,12 +798,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private float GetMapX(Position gamePosition)
     {
-        return mapCanvas.Width / 2f + (gamePosition.X - Game.Player.Movement.Source.X) * _scale;
+        return mapCanvas.Width / 2f + (gamePosition.X - _renderPosition.X) * _scale;
     }
 
     private float GetMapY(Position gamePosition)
     {
-        return mapCanvas.Height / 2f + (gamePosition.Y - Game.Player.Movement.Source.Y) * _scale * -1.0f;
+        return mapCanvas.Height / 2f + (gamePosition.Y - _renderPosition.Y) * _scale * -1.0f;
     }
 
     private void mapCanvas_MouseClick(object sender, MouseEventArgs e)
@@ -760,6 +830,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     public void ReloadFromConfiguration()
     {
         Main_Load(this, EventArgs.Empty);
+
+        // Re-render immediately with the edited character's position when visible (the
+        // 150 ms timer would otherwise show the previous frame until its next tick).
+        if (Visible)
+            trmInterval_Tick(this, EventArgs.Empty);
     }
 
     /// <summary>

@@ -495,6 +495,13 @@ public sealed class BotInstance : IDisposable
             )
             : _runtime.GetLiveGameDataAsync(token);
 
+    public Task<Ipc.IpcPartyMatchingPayload> RequestPartyMatchingListAsync(byte page, CancellationToken token) =>
+        _disposed
+            ? Task.FromResult(
+                new Ipc.IpcPartyMatchingPayload { Success = false, Message = "Instance is disposed." }
+            )
+            : _runtime.RequestPartyMatchingListAsync(page, token);
+
     public void AppendLog(LogLevel level, string message)
     {
         string id;

@@ -111,6 +111,12 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
     public IpcLiveGameDataPayload GetLiveGameData() => CaptureLiveGameData();
 
     /// <summary>
+    /// Requests one page of the party matching list from the live session via the
+    /// plugin-registered provider (see <see cref="IpcCommandProviders.PartyMatchingList" />).
+    /// </summary>
+    public IpcPartyMatchingPayload GetPartyMatchingList(byte page) => CapturePartyMatchingList(page);
+
+    /// <summary>
     /// Captures real learned skills, active position, party members, and inventory items from the
     /// live OasisBot session. Returns an honest offline payload when no game session is active.
     /// </summary>
@@ -148,6 +154,9 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         payload.PosYOffset = player.Position.YOffset;
         payload.RegionSectorX = player.Position.Region.X;
         payload.RegionSectorY = player.Position.Region.Y;
+        payload.Angle = player.Position.Angle;
+        payload.InventoryCapacity = player.Inventory?.NormalPartSize ?? 0;
+        payload.Statistics = CaptureStatistics();
         payload.IsDead = player.State?.LifeState == Objects.LifeState.Dead;
         payload.IsTeleporting = player.Teleportation?.IsTeleporting == true;
 
@@ -174,6 +183,12 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
                             TargetsEnemy = rec != null && (rec.TargetGroup_Enemy_M || rec.TargetGroup_Enemy_P),
                             TargetsSelf = rec != null && rec.TargetGroup_Self,
                             TargetsParty = rec != null && (rec.TargetGroup_Party || rec.TargetGroup_Ally),
+                            IsAttack = rec != null && skill.IsAttack,
+                            IsImbue = rec != null && skill.IsImbue,
+                            IsLowLevel = rec != null && skill.IsLowLevel(),
+                            MasteryName = rec != null ? GetMasteryName(rec.ReqCommon_Mastery1) : string.Empty,
+                            MasteryLevel = rec != null ? GetMasteryLevel(rec.ReqCommon_Mastery1) : (byte)0,
+                            IconFile = rec?.UI_IconFile ?? string.Empty,
                         }
                     );
                 }
@@ -229,6 +244,10 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
                             Name = rec?.GetRealName() ?? $"Item #{item.ItemId}",
                             Slot = item.Slot,
                             Amount = item.Amount,
+                            IconFile = rec?.AssocFileIcon ?? string.Empty,
+                            OptLevel = item.OptLevel,
+                            IsEquip = rec != null && rec.IsEquip,
+                            RarityName = rec != null && rec.IsEquip ? rec.GetRarityName() : string.Empty,
                         }
                     );
                 }
@@ -253,6 +272,99 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
             $"Live data captured for '{payload.CharacterName}'{suffix} ({payload.KnownSkills.Count} skills, "
             + $"{payload.PartyMembers.Count} party members, {payload.InventoryItems.Count} inventory items).";
         return payload;
+    }
+
+    /// <summary>
+    /// Translates a mastery id to its localized name for the skill book grouping.
+    /// </summary>
+    private static string GetMasteryName(int masteryId)
+    {
+        if (masteryId <= 0)
+            return string.Empty;
+
+        var record = Game.ReferenceManager.GetRefSkillMastery((uint)masteryId);
+        if (record == null)
+            return string.Empty;
+
+        try
+        {
+            return Game.ReferenceManager.GetTranslation(record.NameCode) ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Returns the character's level in the given mastery (0 when not learned).
+    /// </summary>
+    private static byte GetMasteryLevel(int masteryId)
+    {
+        if (masteryId <= 0)
+            return 0;
+
+        try
+        {
+            return Game.Player?.Skills?.GetMasteryInfoById((uint)masteryId)?.Level ?? 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Captures one page of the party matching list from the live session through the
+    /// plugin-registered provider. Returns an honest failure when no provider is
+    /// registered (plugin not loaded) or no live session exists.
+    /// </summary>
+    public static IpcPartyMatchingPayload CapturePartyMatchingList(byte page)
+    {
+        var provider = IpcCommandProviders.PartyMatchingList;
+        if (provider == null)
+        {
+            return new IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = "Party matching provider is not available.",
+            };
+        }
+
+        try
+        {
+            return provider(page)
+                ?? new IpcPartyMatchingPayload
+                {
+                    Success = false,
+                    Message = "Party matching provider returned no data.",
+                };
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[IPC] Party matching capture failed: {ex.Message}");
+            return new IpcPartyMatchingPayload { Success = false, Message = ex.Message };
+        }
+    }
+
+    /// <summary>
+    /// Captures the statistics calculator values through the plugin-registered provider.
+    /// </summary>
+    public static List<IpcStatisticInfo> CaptureStatistics()
+    {
+        var provider = IpcCommandProviders.Statistics;
+        if (provider == null)
+            return new List<IpcStatisticInfo>();
+
+        try
+        {
+            return provider() ?? new List<IpcStatisticInfo>();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[IPC] Statistics capture failed: {ex.Message}");
+            return new List<IpcStatisticInfo>();
+        }
     }
 
     public IpcAckPayload StartBot()

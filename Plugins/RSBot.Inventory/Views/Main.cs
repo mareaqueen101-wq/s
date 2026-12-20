@@ -8,6 +8,7 @@ using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Inventory;
@@ -69,6 +70,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     public void ReloadFromConfiguration()
     {
         Main_Load(this, EventArgs.Empty);
+        UpdateInventoryList();
     }
 
     /// <summary>
@@ -116,9 +118,19 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         this.SafeUi(() =>
         {
-            if (!Visible || Game.Player?.Inventory == null)
+            if (!Visible)
                 return;
 
+            if (Game.Player?.Inventory == null)
+            {
+                // Headless manager / no session in this process: fill the normal inventory
+                // tab from the edited character's live-data snapshot when one is published,
+                // otherwise show an honest empty state. Other categories have no IPC source.
+                PopulateInventoryFromLiveData();
+                return;
+            }
+
+            btnSort.Enabled = true;
             using var scope = UiDiagnostics.MeasureScope("Inventory.Refresh");
             lock (_lock)
             {
@@ -296,6 +308,100 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         lvItem.LoadItemImageAsync(item.Record);
     }
+
+    /// <summary>
+    ///     Fills the list from the edited character's live-data snapshot while this process
+    ///     has no game session (headless manager). The normal inventory tab is served from
+    ///     the payload; the other categories have no IPC source and stay honestly empty.
+    /// </summary>
+    private void PopulateInventoryFromLiveData()
+    {
+        var live = LiveDataHub.Current;
+        var hasLive = PlayerConfig.IsScopeActive && live is { HasLiveSession: true };
+
+        btnSort.Enabled = false;
+
+        lock (_lock)
+        {
+            listViewMain.BeginUpdate();
+            try
+            {
+                listViewMain.Items.Clear();
+
+                if (_selectedIndex == 0 && hasLive)
+                {
+                    foreach (var info in live.InventoryItems)
+                        AddPayloadItem(info);
+
+                    var capacity = live.InventoryCapacity;
+                    var total = live.TotalInventoryCount;
+                    if (capacity > 0)
+                    {
+                        lblFreeSlots.Text = $"{Math.Max(capacity - total, 0)}/{capacity}";
+                        pbInventoryStatus.Value = Math.Min(total, capacity);
+                        pbInventoryStatus.Maximum = capacity;
+                    }
+                    else
+                    {
+                        lblFreeSlots.Text = total.ToString();
+                        pbInventoryStatus.Value = 0;
+                    }
+
+                    if (live.InventoryTruncated)
+                        lblFreeSlots.Text += " (partial)";
+                }
+                else
+                {
+                    lblFreeSlots.Text = hasLive ? "—" : "No live session";
+                    pbInventoryStatus.Value = 0;
+                }
+            }
+            finally
+            {
+                listViewMain.EndUpdate();
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Adds one inventory row from the live-data payload (tagged with the payload item so
+    ///     runtime-only actions stay inert while configuration toggles keep working).
+    /// </summary>
+    private void AddPayloadItem(IpcItemInfo info)
+    {
+        var name = info.Name;
+        if (info.OptLevel > 0)
+            name += " (+" + info.OptLevel + ")";
+
+        var lvItem = listViewMain.Items.Add(info.Slot.ToString(), name, 0);
+        lvItem.Tag = info;
+        lvItem.SubItems.Add(info.Amount.ToString());
+
+        if (info.IsEquip)
+            lvItem.SubItems.Add(info.RarityName);
+
+        if (_selectedIndex == 0)
+        {
+            var useItemsAtTrainingPlace = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
+            if (useItemsAtTrainingPlace.Contains(info.CodeName))
+                lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
+        }
+
+        var imageKey = string.IsNullOrEmpty(info.CodeName) ? "item:" + info.ItemId : info.CodeName;
+        lvItem.LoadItemImageFromMedia(info.IconFile, imageKey);
+    }
+
+    /// <summary>
+    ///     Resolves the configuration code name behind a list row regardless of whether it was
+    ///     built from a live inventory item or from the live-data payload.
+    /// </summary>
+    private static string GetCodeNameFromTag(object tag) =>
+        tag switch
+        {
+            InventoryItem item => item.Record?.CodeName,
+            IpcItemInfo info => info.CodeName,
+            _ => null,
+        };
 
     /// <summary>
     ///     Handles the visible changed event of the parent.
@@ -566,21 +672,21 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         var lvItem = listViewMain.SelectedItems[0];
         var itemsToUse = PlayerConfig.Profile.Inventory.ItemsAtTrainplace;
-        var selectedItem = (InventoryItem)lvItem.Tag;
-        if (selectedItem == null)
+        var codeName = GetCodeNameFromTag(lvItem.Tag);
+        if (string.IsNullOrEmpty(codeName))
             return;
 
-        var useSelectedItem = itemsToUse.Contains(selectedItem.Record.CodeName);
+        var useSelectedItem = itemsToUse.Contains(codeName);
 
         if (useSelectedItem)
         {
             lvItem.Font = Font;
-            itemsToUse.Remove(selectedItem.Record.CodeName);
+            itemsToUse.Remove(codeName);
         }
         else
         {
             lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-            itemsToUse.Add(selectedItem.Record.CodeName);
+            itemsToUse.Add(codeName);
         }
 
         useItemAtTrainingPlaceMenuItem.Checked = !useItemAtTrainingPlaceMenuItem.Checked;
@@ -596,21 +702,21 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var lvItem = listViewMain.SelectedItems[0];
 
         var itemsToUse = PlayerConfig.Profile.Inventory.AutoUseAccordingToPurpose;
-        var selectedItem = (InventoryItem)lvItem.Tag;
-        if (selectedItem == null)
+        var codeName = GetCodeNameFromTag(lvItem.Tag);
+        if (string.IsNullOrEmpty(codeName))
             return;
 
-        var useSelectedItem = itemsToUse.Contains(selectedItem.Record.CodeName);
+        var useSelectedItem = itemsToUse.Contains(codeName);
 
         if (useSelectedItem)
         {
             lvItem.Font = Font;
-            itemsToUse.Remove(selectedItem.Record.CodeName);
+            itemsToUse.Remove(codeName);
         }
         else
         {
             lvItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-            itemsToUse.Add(selectedItem.Record.CodeName);
+            itemsToUse.Add(codeName);
         }
 
         useItemAtTrainingPlaceMenuItem.Checked = !useItemAtTrainingPlaceMenuItem.Checked;

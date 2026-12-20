@@ -1,3 +1,6 @@
+using System;
+using System.Threading.Tasks;
+
 namespace RSBot.Core.MultiChar.Ipc;
 
 /// <summary>
@@ -12,4 +15,11 @@ public static class LiveDataHub
     ///     Gets or sets the latest published payload, or null when no live session is available.
     /// </summary>
     public static IpcLiveGameDataPayload Current { get; set; }
+
+    /// <summary>
+    ///     Async requester for one page of the party matching list, wired by the Bot Manager to
+    ///     the edited character's instance while a Configure Character dialog is open. Null when
+    ///     no dialog is open, which makes scoped views fall back to their honest offline state.
+    /// </summary>
+    public static Func<byte, Task<IpcPartyMatchingPayload>> PartyMatchingRequester { get; set; }
 }

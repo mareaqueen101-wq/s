@@ -10,6 +10,7 @@ using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.UI;
@@ -217,6 +218,30 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         {
             var pending = _pendingPartyListRequest;
             var samePage = pending?.Page == page;
+
+            // Scoped path: while a Configure Character dialog is open, the list is served
+            // from the edited character's own instance (its live session), not from the
+            // manager process — which may have no session at all in headless mode.
+            var scopedRequester = PlayerConfig.IsScopeActive ? LiveDataHub.PartyMatchingRequester : null;
+            if (scopedRequester != null)
+            {
+                if (!forceRefresh && samePage)
+                    return;
+
+                var scopedRequest = (
+                    Page: page,
+                    RetryRejectedPage: retryRejectedPage || (samePage && pending.Value.RetryRejectedPage)
+                );
+                var scopedVersion = ++_partyListRequestVersion;
+                _pendingPartyListRequest = scopedRequest;
+                btnPrev.Enabled = false;
+                btnNext.Enabled = false;
+
+                if (!_partyListRequestInProgress)
+                    _ = LoadPartyListFromLiveDataAsync(scopedRequest, scopedVersion, scopedRequester);
+                return;
+            }
+
             if (!Game.Ready || (!forceRefresh && samePage))
                 return;
 
@@ -231,6 +256,64 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             if (!_partyListRequestInProgress)
                 _ = LoadPartyListAsync(request, version);
+        });
+    }
+
+    /// <summary>
+    ///     Loads one party matching list page through the scoped instance requester and shows
+    ///     it with the same rendering path as the live-session list. Failures leave the list
+    ///     in its honest state with a log line — nothing is fabricated.
+    /// </summary>
+    private async Task LoadPartyListFromLiveDataAsync(
+        (byte Page, bool RetryRejectedPage) request,
+        int version,
+        Func<byte, Task<IpcPartyMatchingPayload>> requester
+    )
+    {
+        _partyListRequestInProgress = true;
+        IpcPartyMatchingPayload payload = null;
+        try
+        {
+            payload = await requester(request.Page).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex);
+        }
+
+        RunOnUiThread(() =>
+        {
+            _partyListRequestInProgress = false;
+            if (
+                version != _partyListRequestVersion
+                && _pendingPartyListRequest is { } pending
+                && LiveDataHub.PartyMatchingRequester is { } resumeRequester
+            )
+            {
+                _ = LoadPartyListFromLiveDataAsync(pending, _partyListRequestVersion, resumeRequester);
+                return;
+            }
+
+            try
+            {
+                if (version == _partyListRequestVersion && payload is { Success: true })
+                {
+                    ShowPartyList(PartyPlugin.FromPayload(payload));
+                }
+                else if (
+                    version == _partyListRequestVersion
+                    && payload != null
+                    && !string.IsNullOrEmpty(payload.Message)
+                )
+                {
+                    Log.Debug($"Party matching list unavailable: {payload.Message}");
+                }
+            }
+            finally
+            {
+                _pendingPartyListRequest = null;
+                RefreshPartyListNavigation();
+            }
         });
     }
 
@@ -295,9 +378,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             listItem.SubItems.Add(party.Leader);
             listItem.SubItems.Add(party.Title);
             listItem.SubItems.Add(party.Purpose.ToString());
-            listItem.SubItems.Add(party.MemberCount.ToString("#/" + party.Settings.MaxMember));
+            listItem.SubItems.Add(party.MemberCount.ToString("#/" + party.DisplayMaxMember));
             listItem.SubItems.Add(party.MinLevel + "~" + party.MaxLevel);
-            listItem.ToolTipText = party.Settings.ToString();
+            listItem.ToolTipText = party.DisplaySettingsText;
 
             if (
                 party.Leader == player?.Name
@@ -379,6 +462,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     public void ReloadFromConfiguration()
     {
         OnLoadCharacter();
+
+        // Refresh the matching list for the edited character (scoped requester or the
+        // manager's own session) so the tab opens with current data.
+        if (tabMain.SelectedTab == tpPartyMatching)
+            RequestPartyList(_partyListPage, forceRefresh: true);
     }
 
     /// <summary>
@@ -565,18 +653,23 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var party = Game.Party;
         var hasParty = party?.IsInParty == true;
 
-        // Party matching is a live-session operation: without a session the controls stay
-        // disabled instead of silently failing or acting on null runtime state.
+        // Party matching write operations are live-session operations: without a session the
+        // controls stay disabled instead of silently failing or acting on null runtime state.
         var liveSession = Game.Ready;
+
+        // The list and its pagination can additionally be served from the edited character's
+        // instance while a Configure Character dialog is open (scoped party matching query).
+        var matchingListAvailable =
+            liveSession || (PlayerConfig.IsScopeActive && LiveDataHub.PartyMatchingRequester != null);
 
         btnPartyMatchForm.Enabled = liveSession && !hasEntry && !hasParty;
         btnJoinFormedParty.Enabled = liveSession && !hasEntry && !hasParty;
         btnPartyMatchChangeEntry.Enabled = liveSession && hasEntry;
         btnPartyMatchDeleteEntry.Enabled = liveSession && hasEntry;
-        btnPartyRefresh.Enabled = liveSession;
-        btnPartySearch.Enabled = liveSession;
+        btnPartyRefresh.Enabled = matchingListAvailable;
+        btnPartySearch.Enabled = matchingListAvailable;
         btnLeaveParty.Enabled = liveSession && hasParty;
-        if (!liveSession)
+        if (!matchingListAvailable)
         {
             btnPrev.Enabled = false;
             btnNext.Enabled = false;

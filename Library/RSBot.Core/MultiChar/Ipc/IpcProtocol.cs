@@ -40,6 +40,7 @@ public static class IpcCommandTypes
     public const string ResumeBot = "resume_bot";
     public const string ReloadConfig = "reload_config";
     public const string GetLiveData = "get_live_data";
+    public const string GetPartyMatching = "get_party_matching";
     public const string Shutdown = "shutdown";
     public const string StatusUpdate = "status_update";
     public const string LogEntry = "log_entry";
@@ -252,6 +253,37 @@ public sealed class IpcSkillInfo
     public bool TargetsEnemy { get; set; }
     public bool TargetsSelf { get; set; }
     public bool TargetsParty { get; set; }
+
+    /// <summary>
+    ///     Whether the skill is an attack (reference-data derived on the instance).
+    /// </summary>
+    public bool IsAttack { get; set; }
+
+    /// <summary>
+    ///     Whether the skill is an imbue (reference-data derived on the instance).
+    /// </summary>
+    public bool IsImbue { get; set; }
+
+    /// <summary>
+    ///     Whether the skill counts as low level for the character (needs the live
+    ///     character's mastery list, so it can only be computed on the instance).
+    /// </summary>
+    public bool IsLowLevel { get; set; }
+
+    /// <summary>
+    ///     Translated mastery name for grouping the skill book (falls back to empty).
+    /// </summary>
+    public string MasteryName { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     The character's level in the skill's mastery (0 when unknown/not learned).
+    /// </summary>
+    public byte MasteryLevel { get; set; }
+
+    /// <summary>
+    ///     Reference-data icon file name (e.g. "skillicon.ddj") for local media lookup.
+    /// </summary>
+    public string IconFile { get; set; } = string.Empty;
 }
 
 public sealed class IpcItemInfo
@@ -261,6 +293,85 @@ public sealed class IpcItemInfo
     public string Name { get; set; } = string.Empty;
     public byte Slot { get; set; }
     public ushort Amount { get; set; }
+
+    /// <summary>
+    ///     Reference-data icon file name for local media lookup.
+    /// </summary>
+    public string IconFile { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     Enhancement/opt level of the item (0 when not enhanced).
+    /// </summary>
+    public byte OptLevel { get; set; }
+
+    /// <summary>
+    ///     Whether the item is an equipment piece (reference-data derived).
+    /// </summary>
+    public bool IsEquip { get; set; }
+
+    /// <summary>
+    ///     Localized rarity name for equipment (reference-data derived, empty otherwise).
+    /// </summary>
+    public string RarityName { get; set; } = string.Empty;
+}
+
+/// <summary>
+///     A single statistics calculator value captured from an instance session.
+/// </summary>
+public sealed class IpcStatisticInfo
+{
+    public string Name { get; set; } = string.Empty;
+    public double Value { get; set; }
+}
+
+/// <summary>
+///     One entry of the server's party matching list.
+/// </summary>
+public sealed class IpcPartyEntryInfo
+{
+    public uint Id { get; set; }
+    public string Leader { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Race { get; set; } = string.Empty;
+    public string Purpose { get; set; } = string.Empty;
+    public int MemberCount { get; set; }
+    public int MinLevel { get; set; }
+    public int MaxLevel { get; set; }
+
+    /// <summary>
+    ///     Max member count of the party settings (computed on the instance, because the
+    ///     settings' own MaxMember derives from packet-only state).
+    /// </summary>
+    public int MaxMember { get; set; }
+
+    /// <summary>
+    ///     Party settings as displayed text (computed on the instance via ToString()).
+    /// </summary>
+    public string SettingsText { get; set; } = string.Empty;
+}
+
+/// <summary>
+///     Response payload for the get_party_matching command: one page of the server's
+///     party matching list as seen by the instance's live session.
+/// </summary>
+public sealed class IpcPartyMatchingPayload
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public byte Page { get; set; }
+    public byte PageCount { get; set; }
+    public int PartyCount { get; set; }
+    public System.Collections.Generic.List<IpcPartyEntryInfo> Parties { get; set; } = new();
+}
+
+/// <summary>
+///     Envelope returned by an instance for the get_party_matching command.
+/// </summary>
+public sealed class IpcPartyMatchingResponse
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public IpcPartyMatchingPayload Data { get; set; }
 }
 
 public sealed class IpcLiveGameDataPayload
@@ -284,10 +395,26 @@ public sealed class IpcLiveGameDataPayload
     public bool IsPartial { get; set; }
     public bool InventoryTruncated { get; set; }
     public int TotalInventoryCount { get; set; }
+
+    /// <summary>
+    ///     Capacity of the normal inventory part in slots (0 when no session).
+    /// </summary>
+    public int InventoryCapacity { get; set; }
+
+    /// <summary>
+    ///     Facing angle of the character for map rendering.
+    /// </summary>
+    public short Angle { get; set; }
+
     public System.Collections.Generic.List<string> Warnings { get; set; } = new();
     public System.Collections.Generic.List<IpcSkillInfo> KnownSkills { get; set; } = new();
     public System.Collections.Generic.List<string> PartyMembers { get; set; } = new();
     public System.Collections.Generic.List<IpcItemInfo> InventoryItems { get; set; } = new();
+
+    /// <summary>
+    ///     Statistics calculator values captured from the instance's session.
+    /// </summary>
+    public System.Collections.Generic.List<IpcStatisticInfo> Statistics { get; set; } = new();
     public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
 
     public bool IsStale(int maxAgeSeconds = IpcProtocolConstants.LiveDataStaleAfterSeconds)

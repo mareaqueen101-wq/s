@@ -96,7 +96,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
     public CharacterConfigDialog(
         CharacterProfile profile,
         CharacterConfiguration configuration,
-        Func<Task<IpcLiveGameDataPayload>> liveDataProvider = null
+        Func<Task<IpcLiveGameDataPayload>> liveDataProvider = null,
+        Func<byte, Task<IpcPartyMatchingPayload>> partyMatchingProvider = null
     )
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -106,6 +107,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _config = configuration.DeepClone();
         _config.Settings ??= new();
         _liveDataProvider = liveDataProvider;
+
+        // Scoped party matching: hosted views request list pages through the edited
+        // character's instance instead of the manager process's own session.
+        LiveDataHub.PartyMatchingRequester = partyMatchingProvider;
 
         _originalSettings = CharacterConfiguration.CloneSettings(_config.Settings);
 
@@ -188,6 +193,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
             // The live-data snapshot belongs to this dialog session only.
             LiveDataHub.Current = null;
+            LiveDataHub.PartyMatchingRequester = null;
         }
 
         base.OnFormClosing(e);

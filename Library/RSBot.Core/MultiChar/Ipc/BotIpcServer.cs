@@ -171,6 +171,23 @@ public sealed class BotIpcServer : IDisposable
             };
     }
 
+    public async Task<IpcPartyMatchingPayload> RequestPartyMatchingListAsync(
+        byte page,
+        int timeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,
+        CancellationToken token = default
+    )
+    {
+        var response = await SendCommandAsync(IpcCommandTypes.GetPartyMatching, new { page }, timeoutMs, token)
+            .ConfigureAwait(false);
+        var envelope = response.ReadPayload<IpcPartyMatchingResponse>();
+        return envelope?.Data
+            ?? new IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = envelope?.Message ?? "Empty party matching response.",
+            };
+    }
+
     public async Task<IpcAckPayload> SendAckCommandAsync(
         string commandType,
         int timeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,

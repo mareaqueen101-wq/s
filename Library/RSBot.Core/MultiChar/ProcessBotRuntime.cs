@@ -423,6 +423,38 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         }
     }
 
+    public async Task<IpcPartyMatchingPayload> RequestPartyMatchingListAsync(byte page, CancellationToken token)
+    {
+        BotIpcServer server;
+        lock (_sync)
+            server = _ipcServer;
+
+        if (server == null || !server.IsConnected)
+        {
+            return new IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = "Child process IPC channel is not connected. Start the instance first.",
+            };
+        }
+
+        try
+        {
+            return await server.RequestPartyMatchingListAsync(page, _ipcCommandTimeoutMs, token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_telemetryLock)
+                _lastIpcError = ex.Message;
+
+            return new IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = $"Failed to query the party matching list over IPC: {ex.Message}",
+            };
+        }
+    }
+
     public BotRuntimePollResult PollStatus()
     {
         Process process;

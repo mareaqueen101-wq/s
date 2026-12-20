@@ -51,4 +51,17 @@ public interface IBotInstanceRuntime : IDisposable
                 DataSourceMessage = "Live game data query is not supported by this runtime.",
             }
         );
+
+    /// <summary>
+    /// Requests one page of the party matching list from the runtime's live session.
+    /// Returns an honest failure payload when the query is not supported.
+    /// </summary>
+    Task<Ipc.IpcPartyMatchingPayload> RequestPartyMatchingListAsync(byte page, CancellationToken token) =>
+        Task.FromResult(
+            new Ipc.IpcPartyMatchingPayload
+            {
+                Success = false,
+                Message = "Party matching query is not supported by this runtime.",
+            }
+        );
 }
