@@ -274,6 +274,10 @@ public sealed class IpcLiveGameDataPayload
     public float PosX { get; set; }
     public float PosY { get; set; }
     public float PosZ { get; set; }
+    public float PosXOffset { get; set; }
+    public float PosYOffset { get; set; }
+    public byte RegionSectorX { get; set; }
+    public byte RegionSectorY { get; set; }
     public string CurrentAreaName { get; set; } = string.Empty;
     public bool IsDead { get; set; }
     public bool IsTeleporting { get; set; }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.UI;
@@ -306,14 +307,31 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (IsDisposed || Disposing)
             return;
 
-        var area = Kernel.Bot.Botbase.Area;
+        var area = PlayerConfig.IsScopeActive ? null : Kernel.Bot?.Botbase?.Area;
 
-        txtXCoord.Text = area.Position.X.ToString("0.0");
-        txtYCoord.Text = area.Position.Y.ToString("0.0");
-        txtRadius.Text = area.Radius.ToString();
-        txtRegion.Text = area.Position.Region.Id.ToString();
+        if (area == null)
+        {
+            // Configure Character dialog or no running botbase: reflect the saved
+            // configuration instead of dereferencing live runtime state that may not exist.
+            // Appending a script command is a runtime operation of a running bot and is
+            // skipped in that case.
+            var configured = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
+            if (configured == null)
+                return;
 
-        EventManager.FireEvent("AppendScriptCommand", area.GetScriptLine());
+            txtXCoord.Text = configured.X.ToString("0.0");
+            txtYCoord.Text = configured.Y.ToString("0.0");
+            txtRadius.Text = configured.Radius.ToString();
+            txtRegion.Text = configured.Region.ToString();
+            return;
+        }
+
+        txtXCoord.Text = area.Value.Position.X.ToString("0.0");
+        txtYCoord.Text = area.Value.Position.Y.ToString("0.0");
+        txtRadius.Text = area.Value.Radius.ToString();
+        txtRegion.Text = area.Value.Position.Region.Id.ToString();
+
+        EventManager.FireEvent("AppendScriptCommand", area.Value.GetScriptLine());
     }
 
     /// <summary>
@@ -377,7 +395,38 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnGetCurrent_Click(object sender, EventArgs e)
     {
-        var pos = Game.Player.Position;
+        ushort region;
+        float xOffset;
+        float yOffset;
+        float zOffset;
+
+        if (PlayerConfig.IsScopeActive)
+        {
+            // Configure Character dialog: the position must come from the configured
+            // character's own live session, never from a different logged-in character.
+            var live = LiveDataHub.Current;
+            if (live is not { HasLiveSession: true })
+            {
+                Log.Warn("No live session for this character: cannot read its current position.");
+                return;
+            }
+
+            region = live.RegionId;
+            xOffset = live.PosXOffset;
+            yOffset = live.PosYOffset;
+            zOffset = live.PosZ;
+        }
+        else
+        {
+            if (Game.Player == null)
+                return;
+
+            var pos = Game.Player.Position;
+            region = pos.Region.Id;
+            xOffset = pos.XOffset;
+            yOffset = pos.YOffset;
+            zOffset = pos.ZOffset;
+        }
 
         var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
         if (currentArea == null)
@@ -386,10 +435,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             PlayerConfig.Profile.Training.Areas.Add(currentArea);
         }
 
-        currentArea.Region = pos.Region.Id;
-        currentArea.X = pos.XOffset;
-        currentArea.Y = pos.YOffset;
-        currentArea.Z = pos.ZOffset;
+        currentArea.Region = region;
+        currentArea.X = xOffset;
+        currentArea.Y = yOffset;
+        currentArea.Z = zOffset;
 
         PlayerConfig.Save();
 
@@ -606,6 +655,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         LayoutTrainingPanels();
         LoadAvoidance();
         OnLoadCharacter();
+
+        // "Get current position" needs a real position: the configured character's live
+        // session while scoped, otherwise the locally logged-in character.
+        btnGetCurrent.Enabled = PlayerConfig.IsScopeActive
+            ? LiveDataHub.Current is { HasLiveSession: true }
+            : Game.Player != null;
     }
 
     private void buttonSelectTrainingArea_Click(object sender, EventArgs e)

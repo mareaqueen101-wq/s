@@ -144,6 +144,10 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         payload.PosX = player.Position.X;
         payload.PosY = player.Position.Y;
         payload.PosZ = player.Position.ZOffset;
+        payload.PosXOffset = player.Position.XOffset;
+        payload.PosYOffset = player.Position.YOffset;
+        payload.RegionSectorX = player.Position.Region.X;
+        payload.RegionSectorY = player.Position.Region.Y;
         payload.IsDead = player.State?.LifeState == Objects.LifeState.Dead;
         payload.IsTeleporting = player.Teleportation?.IsTeleporting == true;
 

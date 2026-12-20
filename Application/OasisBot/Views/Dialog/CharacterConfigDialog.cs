@@ -149,6 +149,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
     {
         base.OnLoad(e);
         ApplyTheme();
+
+        // Populate game-dependent state from the character's live session as soon as the
+        // dialog opens instead of waiting for a manual refresh click. No-op without a
+        // provider; on failure the status label reports the error.
+        _ = QueryLiveDataAsync();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -180,6 +185,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
             // disposes the tab pages, and always release the editing scope.
             DetachHostedViews();
             EndScope();
+
+            // The live-data snapshot belongs to this dialog session only.
+            LiveDataHub.Current = null;
         }
 
         base.OnFormClosing(e);
@@ -588,6 +596,11 @@ public sealed partial class CharacterConfigDialog : UIWindow
             var data = await _liveDataProvider();
             if (IsDisposed || Disposing)
                 return;
+
+            // Publish the snapshot for the hosted views (skill names, current position, ...)
+            // before any reload so they resolve game-dependent state from this character's own
+            // session instead of the manager process's state.
+            LiveDataHub.Current = data is { HasLiveSession: true } ? data : null;
 
             if (data != null && data.HasLiveSession)
                 _lblLiveStatus.Text = "Live session connected — game-dependent controls are up to date.";

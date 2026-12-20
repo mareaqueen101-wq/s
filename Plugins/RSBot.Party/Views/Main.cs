@@ -366,6 +366,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         foreach (var item in playerList)
             listCommandPlayers.Items.Add(item);
 
+        // Reflect the session state of the live-only controls (party matching, leave party)
+        // so the view shows an honest state when hosted without a game session.
+        RefreshMatchingControls();
+
         _applySettings = true;
     }
 
@@ -561,10 +565,23 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var party = Game.Party;
         var hasParty = party?.IsInParty == true;
 
-        btnPartyMatchForm.Enabled = !hasEntry && !hasParty;
-        btnJoinFormedParty.Enabled = !hasEntry && !hasParty;
-        btnPartyMatchChangeEntry.Enabled = hasEntry;
-        btnPartyMatchDeleteEntry.Enabled = hasEntry;
+        // Party matching is a live-session operation: without a session the controls stay
+        // disabled instead of silently failing or acting on null runtime state.
+        var liveSession = Game.Ready;
+
+        btnPartyMatchForm.Enabled = liveSession && !hasEntry && !hasParty;
+        btnJoinFormedParty.Enabled = liveSession && !hasEntry && !hasParty;
+        btnPartyMatchChangeEntry.Enabled = liveSession && hasEntry;
+        btnPartyMatchDeleteEntry.Enabled = liveSession && hasEntry;
+        btnPartyRefresh.Enabled = liveSession;
+        btnPartySearch.Enabled = liveSession;
+        btnLeaveParty.Enabled = liveSession && hasParty;
+        if (!liveSession)
+        {
+            btnPrev.Enabled = false;
+            btnNext.Enabled = false;
+        }
+
         grbAutoPartySettings.Enabled = !hasEntry;
 
         var settings = hasParty || hasEntry ? party?.Settings : null;
@@ -804,6 +821,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnJoinFormedParty_Click(object sender, EventArgs e)
     {
+        if (!Game.Ready)
+            return;
+
         if (lvPartyMatching.SelectedItems.Count != 1)
             return;
 
@@ -843,6 +863,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnPartyMatchForm_Click(object sender, EventArgs e)
     {
+        if (!Game.Ready)
+            return;
+
         var senderName = (sender as Button).Name;
 
         View.PartyWindow.Text =

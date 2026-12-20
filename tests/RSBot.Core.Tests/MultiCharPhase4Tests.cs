@@ -215,6 +215,56 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
+    public void IpcLiveGameDataPayload_PositionOffsetsAndSector_RoundTripThroughJson()
+    {
+        // The Configure Character dialog builds "current position" entries from these
+        // fields when the configured character has a live session in another process.
+        var payload = new IpcLiveGameDataPayload
+        {
+            HasLiveSession = true,
+            RegionId = 12345,
+            PosX = 6400.5f,
+            PosY = 1100.25f,
+            PosZ = 12.5f,
+            PosXOffset = 1234.5f,
+            PosYOffset = 678.25f,
+            RegionSectorX = 140,
+            RegionSectorY = 92,
+        };
+
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
+        var roundTripped = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(json);
+
+        Assert.NotNull(roundTripped);
+        Assert.Equal((ushort)12345, roundTripped.RegionId);
+        Assert.Equal(1234.5f, roundTripped.PosXOffset);
+        Assert.Equal(678.25f, roundTripped.PosYOffset);
+        Assert.Equal((byte)140, roundTripped.RegionSectorX);
+        Assert.Equal((byte)92, roundTripped.RegionSectorY);
+    }
+
+    [Fact]
+    public void LiveDataHub_Snapshot_IsPublishedAndClearedPerDialogSession()
+    {
+        // The dialog publishes after a successful live query and clears on close; hosted
+        // views must observe null before and after so they never resolve from a stale
+        // snapshot of a previously edited character.
+        Assert.Null(LiveDataHub.Current);
+
+        try
+        {
+            LiveDataHub.Current = new IpcLiveGameDataPayload { HasLiveSession = true };
+            Assert.NotNull(LiveDataHub.Current);
+        }
+        finally
+        {
+            LiveDataHub.Current = null;
+        }
+
+        Assert.Null(LiveDataHub.Current);
+    }
+
+    [Fact]
     public async Task Ipc_ServerAndClient_FireDisconnectedOnce_And_UpdateUtcHeartbeat()
     {
         var pipeName = IpcPipeName.Create("p4-disc");

@@ -8,6 +8,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Extensions;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.PlayerConfigProfile;
@@ -399,11 +400,30 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (selectedTeleportSkill == skill.Record.ID)
             {
                 comboTeleportSkill.SelectedIndex = index;
-                SkillManager.TeleportSkill = skill;
+                if (!PlayerConfig.IsScopeActive)
+                    SkillManager.TeleportSkill = skill;
             }
         }
 
-        comboLearnMastery.EndUpdate();
+        comboTeleportSkill.EndUpdate();
+    }
+
+    /// <summary>
+    ///     Resolves a configured skill id for display when the owning character's skill book
+    ///     is unavailable, using the live-data snapshot published by the Configure Character
+    ///     dialog. Returns nulls when no snapshot data is available for the id.
+    /// </summary>
+    private static (string Name, string LevelText) GetLiveSkillDisplay(uint skillId)
+    {
+        var live = LiveDataHub.Current;
+        if (live is not { HasLiveSession: true })
+            return (null, null);
+
+        var match = live.KnownSkills.Find(s => s.Id == skillId);
+        if (match == null || string.IsNullOrEmpty(match.Name))
+            return (null, null);
+
+        return (match.Name, match.Level > 0 ? "lv. " + match.Level : string.Empty);
     }
 
     /// <summary>
@@ -426,10 +446,19 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 if (skillInfo == null)
                 {
                     // The configuration may belong to an offline character or to a different
-                    // character than the logged-in one. Keep the configured skill visible (and
-                    // re-saveable) instead of silently dropping it from the list.
-                    var unresolved = new ListViewItem("Skill #" + skillId) { Tag = skillId };
-                    unresolved.SubItems.Add(string.Empty);
+                    // character than the logged-in one. Prefer local reference data (real name,
+                    // level and icon), then the live-data snapshot published by the Configure
+                    // Character dialog, before falling back to a raw id so the configured skill
+                    // stays visible and re-saveable instead of being silently dropped.
+                    if (Game.ReferenceManager.GetRefSkill(skillId) != null)
+                        skillInfo = new SkillInfo(skillId, true);
+                }
+
+                if (skillInfo == null)
+                {
+                    var live = GetLiveSkillDisplay(skillId);
+                    var unresolved = new ListViewItem(live.Name ?? "Skill #" + skillId) { Tag = skillId };
+                    unresolved.SubItems.Add(live.LevelText ?? string.Empty);
                     listAttackingSkills.Items.Add(unresolved);
                     continue;
                 }
@@ -463,17 +492,24 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             {
                 var buffInfo = Game.Player?.Skills?.GetSkillInfoById(buffId);
                 if (buffInfo == null)
-                {
                     buffInfo = abilitySkills.FirstOrDefault(p => p.Id == buffId);
-                    if (buffInfo == null)
-                    {
-                        // See LoadAttacks: keep unresolvable configured buffs visible so an
-                        // offline or foreign character's configuration is never silently trimmed.
-                        var unresolvedBuff = new ListViewItem("Skill #" + buffId) { Tag = buffId };
-                        unresolvedBuff.SubItems.Add(string.Empty);
-                        listBuffs.Items.Add(unresolvedBuff);
-                        continue;
-                    }
+
+                if (buffInfo == null)
+                {
+                    // See LoadAttacks: prefer reference data, then the dialog's live-data
+                    // snapshot, before falling back to a raw id so the configured buff stays
+                    // visible and re-saveable instead of being silently trimmed.
+                    if (Game.ReferenceManager.GetRefSkill(buffId) != null)
+                        buffInfo = new SkillInfo(buffId, true);
+                }
+
+                if (buffInfo == null)
+                {
+                    var live = GetLiveSkillDisplay(buffId);
+                    var unresolvedBuff = new ListViewItem(live.Name ?? "Skill #" + buffId) { Tag = buffId };
+                    unresolvedBuff.SubItems.Add(live.LevelText ?? string.Empty);
+                    listBuffs.Items.Add(unresolvedBuff);
+                    continue;
                 }
 
                 var item = new ListViewItem(buffInfo.Record.GetRealName()) { Tag = buffInfo };
@@ -788,21 +824,133 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             comboMonsterType.SelectedIndex = 0;
 
+            var live = LiveDataHub.Current;
+
+            // The configured character's own snapshot wins over the manager process's session
+            // (they may be different characters). The manager's session is only used when it
+            // belongs to the character being edited or when no snapshot exists.
+            var useLiveData = PlayerConfig.IsScopeActive
+                && live is { HasLiveSession: true }
+                && (Game.Player == null || live.CharacterName != Game.Player.Name);
+
+            if (useLiveData)
+            {
+                PopulateSkillsFromLiveData(live);
+                LoadAttacks(comboMonsterType.SelectedIndex);
+                LoadBuffs();
+                ResetSkillSelectors();
+                return;
+            }
+
             if (Game.Player == null)
             {
                 // Honest offline state: no live skill book to resolve names/images from.
-                // Configured attack/buff skills stay visible as raw IDs so they are never lost.
+                // Configured attack/buff skills stay visible (resolved through reference data
+                // or the dialog's snapshot, then raw IDs) so they are never lost.
                 listSkills.Items.Clear();
                 listSkills.Groups.Clear();
                 listActiveBuffs.Items.Clear();
                 LoadAttacks(comboMonsterType.SelectedIndex);
                 LoadBuffs();
+                ResetSkillSelectors();
                 return;
             }
 
             LoadSkills();
             listActiveBuffs.Items.Clear();
+            SetSkillSelectorsEnabled(true);
         });
+    }
+
+    /// <summary>
+    ///     Rebuilds the skill source list from the configured character's live-data snapshot.
+    ///     Requires local skill reference data (a previous login in this process) to render
+    ///     names, levels, groups and icons; without it the list stays empty rather than
+    ///     showing entries that cannot be resolved or acted on.
+    /// </summary>
+    private void PopulateSkillsFromLiveData(IpcLiveGameDataPayload live)
+    {
+        listSkills.BeginUpdate();
+        listSkills.Items.Clear();
+        listSkills.Groups.Clear();
+
+        try
+        {
+            if (Game.ReferenceManager.SkillData.Count == 0)
+                return;
+
+            foreach (var masteryId in live.KnownSkills.Select(s => s.MasteryId).Distinct())
+            {
+                var masteryRecord = Game.ReferenceManager.GetRefSkillMastery(masteryId);
+                if (masteryRecord == null)
+                    continue;
+
+                var group = new ListViewGroup(Game.ReferenceManager.GetTranslation(masteryRecord.NameCode))
+                {
+                    Tag = masteryId,
+                };
+                listSkills.Groups.Add(group);
+            }
+
+            foreach (var known in live.KnownSkills)
+            {
+                if (Game.ReferenceManager.GetRefSkill(known.Id) == null)
+                    continue;
+
+                var skill = new SkillInfo(known.Id, true);
+                if (skill.IsPassive || skill.IsImbue)
+                    continue;
+
+                if (skill.Record.ReqCommon_Mastery1 == 1000)
+                    continue;
+
+                if (checkHideLowerLevelSkills.Checked && skill.IsLowLevel())
+                    continue;
+
+                var item = new ListViewItem(skill.Record.GetRealName()) { Tag = skill };
+                item.SubItems.Add("lv. " + skill.Record.Basic_Level);
+
+                foreach (
+                    var group in listSkills
+                        .Groups.Cast<ListViewGroup>()
+                        .Where(g => Convert.ToInt32(g.Tag) == skill.Record.ReqCommon_Mastery1)
+                )
+                    item.Group = group;
+
+                if (skill.IsAttack && checkShowAttacks.Checked)
+                    listSkills.Items.Add(item);
+                else if (!skill.IsAttack && !skill.IsImbue && checkShowBuffs.Checked)
+                    listSkills.Items.Add(item);
+
+                item.LoadSkillImage();
+            }
+        }
+        finally
+        {
+            listSkills.EndUpdate();
+        }
+    }
+
+    /// <summary>
+    ///     Resets the skill selector combos to their neutral state and disables them. They are
+    ///     populated from the live skill book of the edited character; without it they cannot
+    ///     be edited meaningfully, so no stale entries are left visible.
+    /// </summary>
+    private void ResetSkillSelectors()
+    {
+        comboImbue.Items.Clear();
+        comboResurrectionSkill.Items.Clear();
+        comboTeleportSkill.Items.Clear();
+        comboLearnMastery.Items.Clear();
+        SetSkillSelectorsEnabled(false);
+    }
+
+    private void SetSkillSelectorsEnabled(bool enabled)
+    {
+        comboImbue.Enabled = enabled;
+        comboResurrectionSkill.Enabled = enabled;
+        comboTeleportSkill.Enabled = enabled;
+        comboLearnMastery.Enabled = enabled;
     }
 
     /// <summary>

@@ -79,9 +79,40 @@ flow.
   sandbox.
 - A character with an empty party-group list gets the original's "Default" group created
   on first load, which correctly flags the dialog as dirty even without further edits.
-- Offline, skill names/images cannot be resolved (no live skill book): configured skills
-  stay visible as raw `Skill #id` entries and are preserved on save; adding new skills
-  requires a live session (original behavior).
-- Opening Configure while another character is logged in shows live-session-dependent
-  lists resolved against the logged-in character's skill book where the original view
-  requires it; unresolvable entries are kept rather than dropped.
+- Offline without local skill reference data, skill images cannot be resolved (icons come
+  from the skill records of a previous login in this process); names fall back to the
+  dialog's live-data snapshot and finally to a raw `Skill #id`, and entries are preserved
+  on save. Adding new skills requires the edited character's live skill book (original
+  behavior); the imbue/resurrection/teleport/mastery selectors are disabled without it.
+- Party matching controls (form/change/delete entry, join, paging, refresh, search) and
+  "leave party" require a live session and are disabled without one; auto-party settings
+  remain editable offline because they persist configuration.
+
+## Post-delivery defect fixes (offline functionality)
+
+Reported: NullReferenceException on training-area actions, missing skill names/images,
+non-functional selected-skill lists and party matching.
+
+- **Root causes**: hosted views dereferenced `Game.Player`, `Kernel.Bot.Botbase` or
+  runtime-only controls without a session; the Skills reload kept configured entries as
+  unresolved `Skill #id` rows with no name/image resolution; the dialog never published
+  its live-data snapshot to the hosted views.
+- **Live data publishing**: `IpcLiveGameDataPayload` now carries position offsets and
+  region sector (`PosXOffset`, `PosYOffset`, `RegionSectorX`, `RegionSectorY`); the dialog
+  publishes each successful query to `LiveDataHub.Current` (cleared when it closes) and
+  auto-queries on open so the status line and hosted views reflect reality immediately.
+- **Training**: "Get current position", the areas dialog's "create from current position"
+  and `OnSetTrainingArea` read the configured character's snapshot while scoped (never a
+  different logged-in character's position) and no-op honestly without one; the script
+  command append is skipped unless a botbase is actually running.
+- **Skills**: configured attack/buff entries resolve through the live skill book → local
+  reference data (real name, level, icon) → snapshot name → raw id; the skill source list
+  is rebuilt from the snapshot when reference data exists; selector combos reset and
+  disable without a skill book; fixed `comboTeleportSkill` never receiving `EndUpdate`
+  (its items could not render) and an unscoped write to `SkillManager.TeleportSkill`.
+- **Party**: matching/join/leave/paging controls reflect `Game.Ready` and the click
+  handlers guard the session; configuration toggles keep working offline.
+- **Lure**: "Set center" reads the snapshot while scoped and is disabled without a
+  position source (was an unguarded `Game.Player.Position`).
+- **Tests**: payload position-field JSON round-trip and the `LiveDataHub`
+  publish/clear contract (`MultiCharPhase4Tests`).
