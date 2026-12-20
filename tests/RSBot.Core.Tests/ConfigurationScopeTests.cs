@@ -81,7 +81,9 @@ public sealed class ConfigurationScopeTests
     {
         using (PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile()))
         {
-            Assert.Throws<InvalidOperationException>(() => PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile()));
+            Assert.Throws<InvalidOperationException>(() =>
+                PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile())
+            );
         }
 
         Assert.False(PlayerConfig.IsScopeActive);
@@ -100,18 +102,21 @@ public sealed class ConfigurationScopeTests
             var workingCopy = new PlayerConfig.PlayerConfigProfile { LastWhisper = "scope-thread" };
             using (PlayerConfig.BeginScope(workingCopy))
             {
-                var observed = Task.Run(() =>
-                    new
-                    {
-                        Active = PlayerConfig.IsScopeActive,
-                        IsWorkingCopy = ReferenceEquals(PlayerConfig.Profile, workingCopy),
-                        Whisper = PlayerConfig.Profile.LastWhisper,
-                    }
-                ).GetAwaiter().GetResult();
+                var activeOnOtherThread = false;
+                var sawWorkingCopyOnOtherThread = false;
+                string whisperOnOtherThread = null;
+                Task.Run(() =>
+                {
+                    activeOnOtherThread = PlayerConfig.IsScopeActive;
+                    sawWorkingCopyOnOtherThread = ReferenceEquals(PlayerConfig.Profile, workingCopy);
+                    whisperOnOtherThread = PlayerConfig.Profile.LastWhisper;
+                })
+                    .GetAwaiter()
+                    .GetResult();
 
-                Assert.False(observed.Active);
-                Assert.False(observed.IsWorkingCopy);
-                Assert.Equal("live-thread", observed.Whisper);
+                Assert.False(activeOnOtherThread);
+                Assert.False(sawWorkingCopyOnOtherThread);
+                Assert.Equal("live-thread", whisperOnOtherThread);
             }
         }
         finally
