@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Windows.Forms;
@@ -19,7 +20,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Skills.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     /// <summary>
     ///     Initializes a new instance of the <see cref="Main" /> class.
@@ -416,12 +417,24 @@ public partial class Main : DoubleBufferedControl
             listAttackingSkills.BeginUpdate();
             listAttackingSkills.Items.Clear();
 
-            var skillArray = PlayerConfig.Profile.Skills.AttackSkillsByRarity[index];
+            if (
+                !PlayerConfig.Profile.Skills.AttackSkillsByRarity.TryGetValue(index, out var skillArray)
+            )
+                skillArray = new List<uint>();
+
             foreach (var skillId in skillArray)
             {
-                var skillInfo = Game.Player.Skills.GetSkillInfoById(skillId);
+                var skillInfo = Game.Player?.Skills?.GetSkillInfoById(skillId);
                 if (skillInfo == null)
+                {
+                    // The configuration may belong to an offline character or to a different
+                    // character than the logged-in one. Keep the configured skill visible (and
+                    // re-saveable) instead of silently dropping it from the list.
+                    var unresolved = new ListViewItem("Skill #" + skillId) { Tag = skillId };
+                    unresolved.SubItems.Add(string.Empty);
+                    listAttackingSkills.Items.Add(unresolved);
                     continue;
+                }
 
                 var item = new ListViewItem(skillInfo.Record.GetRealName()) { Tag = skillInfo };
                 item.SubItems.Add("lv. " + skillInfo.Record.Basic_Level);
@@ -443,17 +456,26 @@ public partial class Main : DoubleBufferedControl
             listBuffs.BeginUpdate();
             listBuffs.Items.Clear();
 
-            Game.Player.TryGetAbilitySkills(out var abilitySkills);
+            List<SkillInfo> abilitySkills = new();
+            if (Game.Player != null)
+                Game.Player.TryGetAbilitySkills(out abilitySkills);
 
             var buffs = PlayerConfig.Profile.Skills.BuffSkills;
             foreach (var buffId in buffs)
             {
-                var buffInfo = Game.Player.Skills.GetSkillInfoById(buffId);
+                var buffInfo = Game.Player?.Skills?.GetSkillInfoById(buffId);
                 if (buffInfo == null)
                 {
                     buffInfo = abilitySkills.FirstOrDefault(p => p.Id == buffId);
                     if (buffInfo == null)
+                    {
+                        // See LoadAttacks: keep unresolvable configured buffs visible so an
+                        // offline or foreign character's configuration is never silently trimmed.
+                        var unresolvedBuff = new ListViewItem("Skill #" + buffId) { Tag = buffId };
+                        unresolvedBuff.SubItems.Add(string.Empty);
+                        listBuffs.Items.Add(unresolvedBuff);
                         continue;
+                    }
                 }
 
                 var item = new ListViewItem(buffInfo.Record.GetRealName()) { Tag = buffInfo };
@@ -623,7 +645,10 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveAttacks()
     {
-        var savedSkills = listAttackingSkills.Items.Cast<ListViewItem>().Select(p => ((SkillInfo)p.Tag).Id).ToArray();
+        var savedSkills = listAttackingSkills.Items
+            .Cast<ListViewItem>()
+            .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
+            .ToArray();
 
         SkillsManager.SaveSkills("RSBot.Skills.Attacks_" + comboMonsterType.SelectedIndex, savedSkills);
         SkillsManager.ApplyAttackSkills();
@@ -634,7 +659,10 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void SaveBuffs()
     {
-        var savedBuffs = listBuffs.Items.Cast<ListViewItem>().Select(p => ((SkillInfo)p.Tag).Id).ToArray();
+        var savedBuffs = listBuffs.Items
+            .Cast<ListViewItem>()
+            .Select(p => p.Tag is SkillInfo skill ? skill.Id : (uint)p.Tag)
+            .ToArray();
 
         SkillsManager.SaveSkills("RSBot.Skills.Buffs", savedBuffs);
         SkillsManager.ApplyBuffSkills();
@@ -743,6 +771,37 @@ public partial class Main : DoubleBufferedControl
         this.SafeUi(() =>
         {
             comboMonsterType.SelectedIndex = 0;
+            LoadSkills();
+            listActiveBuffs.Items.Clear();
+        });
+    }
+
+    /// <summary>
+    ///     Re-reads the skill configuration into this view. Called by the Configure Character
+    ///     dialog when it hosts this view inside an isolated configuration editing scope.
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        this.SafeUi(() =>
+        {
+            _settingsLoaded = false;
+            LoadSettings();
+            _settingsLoaded = true;
+
+            comboMonsterType.SelectedIndex = 0;
+
+            if (Game.Player == null)
+            {
+                // Honest offline state: no live skill book to resolve names/images from.
+                // Configured attack/buff skills stay visible as raw IDs so they are never lost.
+                listSkills.Items.Clear();
+                listSkills.Groups.Clear();
+                listActiveBuffs.Items.Clear();
+                LoadAttacks(comboMonsterType.SelectedIndex);
+                LoadBuffs();
+                return;
+            }
+
             LoadSkills();
             listActiveBuffs.Items.Clear();
         });

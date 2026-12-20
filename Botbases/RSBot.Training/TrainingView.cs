@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -18,6 +18,8 @@ namespace RSBot.Training
         /// </summary>
         /// <returns></returns>
         public Control View => Views.View.Instance;
+
+        public Control CreateView() => new Views.Main();
 
         /// <summary>
         ///     Translate the botbase plugin

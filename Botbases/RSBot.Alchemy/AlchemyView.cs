@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -11,6 +11,8 @@ namespace RSBot.Alchemy
         public string DisplayName => "Alchemy";
         public string TabText => DisplayName;
         public Control View => Globals.View;
+
+        public Control CreateView() => new Views.Main();
 
         public void Translate()
         {

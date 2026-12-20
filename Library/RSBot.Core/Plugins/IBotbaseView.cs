@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core.Objects;
 
 namespace RSBot.Core.Plugins;
@@ -35,6 +35,14 @@ public interface IBotbaseView
     /// </summary>
     /// <returns></returns>
     Control View { get; }
+
+    /// <summary>
+    ///     Creates a dedicated view instance for hosting outside the main window (the
+    ///     Configure Character dialog must not reparent the shared <see cref="View" />
+    ///     singleton). Defaults to the shared instance; botbase views that support isolated
+    ///     hosting override this to return a fresh instance.
+    /// </summary>
+    Control CreateView() => View;
 
     /// <summary>
     ///     Translate the botbase plugin

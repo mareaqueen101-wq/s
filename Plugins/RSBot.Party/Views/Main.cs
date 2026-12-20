@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -22,7 +22,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Party.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     /// <summary>
     ///     <inheritdoc />
@@ -367,6 +367,14 @@ public partial class Main : DoubleBufferedControl
             listCommandPlayers.Items.Add(item);
 
         _applySettings = true;
+    }
+
+    /// <summary>
+    ///     Re-reads the party configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        OnLoadCharacter();
     }
 
     /// <summary>

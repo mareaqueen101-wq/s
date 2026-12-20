@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
@@ -20,7 +20,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Inventory.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     /// <summary>
     ///     <inheritdoc />
@@ -61,6 +61,14 @@ public partial class Main : DoubleBufferedControl
     private void OnLoadCharacter()
     {
         UpdateInventoryList();
+    }
+
+    /// <summary>
+    ///     Re-reads the inventory configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        Main_Load(this, EventArgs.Empty);
     }
 
     /// <summary>

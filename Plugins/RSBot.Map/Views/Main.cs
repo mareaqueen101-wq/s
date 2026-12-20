@@ -23,7 +23,7 @@ using Region = RSBot.Core.Objects.Region;
 namespace RSBot.Map.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     /// <summary>
     ///     The grid size
@@ -752,6 +752,14 @@ public partial class Main : DoubleBufferedControl
     private void checkEnableCollisions_CheckedChanged(object sender, EventArgs e)
     {
         Kernel.EnableCollisionDetection = checkEnableCollisions.Checked;
+    }
+
+    /// <summary>
+    ///     Re-reads the map configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        Main_Load(this, EventArgs.Empty);
     }
 
     /// <summary>

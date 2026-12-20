@@ -14,6 +14,8 @@ namespace RSBot.Protection
         public bool RequireIngame => true;
         public Control View => Views.View.Instance;
 
+        public Control CreateView() => new Views.Main();
+
         public void Translate()
         {
             LanguageManager.Translate(View, Kernel.Language);

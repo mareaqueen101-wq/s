@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -11,7 +11,7 @@ using SDUI.Controls;
 
 namespace RSBot.Trade.Views;
 
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     private bool _loadingConfig;
 
@@ -355,6 +355,17 @@ public partial class Main : DoubleBufferedControl
     /// <param name="e"></param>
     private void Main_Load(object sender, EventArgs e)
     {
+        ReloadView();
+    }
+
+    /// <summary>
+    ///     Re-reads the trade configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        if (IsDisposed || Disposing)
+            return;
+
         ReloadView();
     }
 }

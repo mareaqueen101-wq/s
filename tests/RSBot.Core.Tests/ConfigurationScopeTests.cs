@@ -1,0 +1,162 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using RSBot.Core;
+using Xunit;
+
+namespace RSBot.Core.Tests;
+
+/// <summary>
+///     Configure Character editing-scope guarantees: Profile redirection to the isolated
+///     working copy, Save() neutrality while a scope is active, thread isolation so the live
+///     session is never affected, and reliable/idempotent scope release.
+/// </summary>
+[Collection("GlobalConfigIsolation")]
+public sealed class ConfigurationScopeTests
+{
+    [Fact]
+    public void BeginScope_RedirectsProfile_SaveIsNeutral_AndEndRestoresLiveConfiguration()
+    {
+        var charName = "ScopeTest_" + Guid.NewGuid().ToString("N")[..8];
+        var playerPath = PlayerConfig.GetConfigPath(charName);
+        try
+        {
+            PlayerConfig.Load(charName);
+            PlayerConfig.Profile.LastWhisper = "live-value";
+            PlayerConfig.Save();
+            Assert.False(PlayerConfig.IsScopeActive);
+
+            var workingCopy = new PlayerConfig.PlayerConfigProfile { LastWhisper = "scope-value" };
+            using (PlayerConfig.BeginScope(workingCopy))
+            {
+                Assert.True(PlayerConfig.IsScopeActive);
+                Assert.Same(workingCopy, PlayerConfig.Profile);
+                Assert.Equal("scope-value", PlayerConfig.Profile.LastWhisper);
+
+                // View-level save calls inside the dialog must not touch the live file.
+                PlayerConfig.Profile.LastWhisper = "scope-edited";
+                PlayerConfig.Save();
+                Assert.Contains("live-value", File.ReadAllText(playerPath));
+                Assert.DoesNotContain("scope-edited", File.ReadAllText(playerPath));
+            }
+
+            Assert.False(PlayerConfig.IsScopeActive);
+            Assert.NotSame(workingCopy, PlayerConfig.Profile);
+            Assert.Equal("live-value", PlayerConfig.Profile.LastWhisper);
+        }
+        finally
+        {
+            if (File.Exists(playerPath))
+                File.Delete(playerPath);
+        }
+    }
+
+    [Fact]
+    public void SaveSilent_WhileScoped_DoesNotPersistWorkingCopy()
+    {
+        var charName = "ScopeSilent_" + Guid.NewGuid().ToString("N")[..8];
+        var playerPath = PlayerConfig.GetConfigPath(charName);
+        try
+        {
+            PlayerConfig.Load(charName);
+            PlayerConfig.Profile.LastWhisper = "live-silent";
+            PlayerConfig.Save();
+
+            using (PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile { LastWhisper = "scope-silent" }))
+            {
+                PlayerConfig.SaveSilent(ConfigFileLock.ShutdownTimeoutMs);
+                Assert.Contains("live-silent", File.ReadAllText(playerPath));
+                Assert.DoesNotContain("scope-silent", File.ReadAllText(playerPath));
+            }
+        }
+        finally
+        {
+            if (File.Exists(playerPath))
+                File.Delete(playerPath);
+        }
+    }
+
+    [Fact]
+    public void BeginScope_WhenScopeAlreadyActive_Throws()
+    {
+        using (PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile()))
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile())
+            );
+        }
+
+        Assert.False(PlayerConfig.IsScopeActive);
+    }
+
+    [Fact]
+    public void Scope_IsThreadLocal_OtherThreadsKeepLiveConfiguration()
+    {
+        var charName = "ScopeThread_" + Guid.NewGuid().ToString("N")[..8];
+        var playerPath = PlayerConfig.GetConfigPath(charName);
+        try
+        {
+            PlayerConfig.Load(charName);
+            PlayerConfig.Profile.LastWhisper = "live-thread";
+
+            var workingCopy = new PlayerConfig.PlayerConfigProfile { LastWhisper = "scope-thread" };
+            using (PlayerConfig.BeginScope(workingCopy))
+            {
+                var observed = Task.Run(() =>
+                    new
+                    {
+                        Active = PlayerConfig.IsScopeActive,
+                        IsWorkingCopy = ReferenceEquals(PlayerConfig.Profile, workingCopy),
+                        Whisper = PlayerConfig.Profile.LastWhisper,
+                    }
+                ).GetAwaiter().GetResult();
+
+                Assert.False(observed.Active);
+                Assert.False(observed.IsWorkingCopy);
+                Assert.Equal("live-thread", observed.Whisper);
+            }
+        }
+        finally
+        {
+            if (File.Exists(playerPath))
+                File.Delete(playerPath);
+        }
+    }
+
+    [Fact]
+    public void EndScope_IsIdempotent_AndIgnoresForeignWorkingCopies()
+    {
+        var workingCopy = new PlayerConfig.PlayerConfigProfile();
+        var foreignCopy = new PlayerConfig.PlayerConfigProfile();
+
+        var scope = PlayerConfig.BeginScope(workingCopy);
+
+        // A stale release for a different working copy must not end the active scope.
+        PlayerConfig.EndScope(foreignCopy);
+        Assert.True(PlayerConfig.IsScopeActive);
+
+        scope.End();
+        Assert.False(PlayerConfig.IsScopeActive);
+
+        // Double release (Dispose after End) must be harmless.
+        scope.End();
+        scope.Dispose();
+        Assert.False(PlayerConfig.IsScopeActive);
+    }
+
+    [Fact]
+    public void SettingsEqual_DetectsHostedViewStyleEditsForDirtyTracking()
+    {
+        var original = CharacterConfiguration.CloneSettings(new PlayerConfig.PlayerConfigProfile());
+        var working = CharacterConfiguration.CloneSettings(original);
+
+        Assert.True(CharacterConfiguration.SettingsEqual(original, working));
+
+        working.Pickup.PickupGold = !working.Pickup.PickupGold;
+        Assert.False(CharacterConfiguration.SettingsEqual(original, working));
+
+        // Reverting the edit makes the dialog close without a discard prompt again.
+        working.Pickup.PickupGold = original.Pickup.PickupGold;
+        Assert.True(CharacterConfiguration.SettingsEqual(original, working));
+    }
+}

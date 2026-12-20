@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -24,6 +24,9 @@ namespace RSBot.Inventory
 
         /// <inheritdoc />
         public Control View => Views.View.Instance;
+
+        /// <inheritdoc />
+        public Control CreateView() => new Views.Main();
 
         /// <inheritdoc />
         public void Translate()

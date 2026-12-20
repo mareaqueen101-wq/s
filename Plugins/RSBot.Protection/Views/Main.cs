@@ -14,7 +14,7 @@ using CheckBox = SDUI.Controls.CheckBox;
 namespace RSBot.Protection.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     public Main()
     {
@@ -686,6 +686,14 @@ public partial class Main : DoubleBufferedControl
             PlayerConfig.Save();
 
         RefreshSkills();
+    }
+
+    /// <summary>
+    ///     Re-reads the protection configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        OnLoadCharacter();
     }
 
     /// <summary>

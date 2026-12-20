@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 
 namespace RSBot.Core.Plugins;
 
@@ -53,6 +53,14 @@ public interface IPluginView
     ///     Gets the view that will be displayed as tab page.
     /// </summary>
     Control View { get; }
+
+    /// <summary>
+    ///     Creates a dedicated view instance for hosting outside the main window (the
+    ///     Configure Character dialog must not reparent the shared <see cref="View" />
+    ///     singleton). Defaults to the shared instance; views that support isolated hosting
+    ///     override this to return a fresh instance.
+    /// </summary>
+    Control CreateView() => View;
 
     /// <summary>
     ///     Translate the plugin

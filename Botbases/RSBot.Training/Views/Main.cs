@@ -16,7 +16,7 @@ using CheckBox = SDUI.Controls.CheckBox;
 namespace RSBot.Training.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     private const int ScriptRecorderOwnerId = 2000;
 
@@ -561,15 +561,51 @@ public partial class Main : DoubleBufferedControl
         if (IsDisposed || Disposing)
             return;
 
-        var area = Kernel.Bot.Botbase.Area;
-        //Training Area
-        txtXCoord.Text = area.Position.X.ToString("0.0");
-        txtYCoord.Text = area.Position.Y.ToString("0.0");
-        txtRadius.Text = area.Radius.ToString();
-        txtRegion.Text = area.Position.Region.Id.ToString();
+        if (PlayerConfig.IsScopeActive)
+        {
+            // Configure Character dialog: show the configured active area of the isolated
+            // copy instead of the live bot's runtime area.
+            var activeArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
+            if (activeArea != null)
+            {
+                txtXCoord.Text = activeArea.X.ToString("0.0");
+                txtYCoord.Text = activeArea.Y.ToString("0.0");
+                txtRadius.Text = activeArea.Radius.ToString();
+                txtRegion.Text = activeArea.Region.ToString();
+            }
+        }
+        else
+        {
+            var area = Kernel.Bot?.Botbase?.Area;
+            if (area != null)
+            {
+                //Training Area
+                txtXCoord.Text = area.Value.Position.X.ToString("0.0");
+                txtYCoord.Text = area.Value.Position.Y.ToString("0.0");
+                txtRadius.Text = area.Value.Radius.ToString();
+                txtRegion.Text = area.Value.Position.Region.Id.ToString();
+            }
+        }
+
         //Walkback
         txtWalkscript.Text = PlayerConfig.Profile.Training.WalkbackFile;
         btnRemove.Visible = !string.IsNullOrEmpty(txtWalkscript.Text);
+    }
+
+    /// <summary>
+    ///     Re-reads the training configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        if (IsDisposed || Disposing)
+            return;
+
+        _settingsLoaded = false;
+        LoadSettings();
+        _settingsLoaded = true;
+        LayoutTrainingPanels();
+        LoadAvoidance();
+        OnLoadCharacter();
     }
 
     private void buttonSelectTrainingArea_Click(object sender, EventArgs e)

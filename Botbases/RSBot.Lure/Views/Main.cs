@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Windows.Forms;
 using RSBot.Core;
@@ -12,7 +12,7 @@ using SDUI.Controls;
 namespace RSBot.Lure.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     private const int ScriptRecorderOwnerId = 1000;
 
@@ -40,6 +40,17 @@ public partial class Main : DoubleBufferedControl
         radioUseScript.Checked = true;
         txtScriptPath.Text = path;
         LureConfig.SelectedScriptPath = txtScriptPath.Text;
+    }
+
+    /// <summary>
+    ///     Re-reads the lure configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        if (IsDisposed || Disposing)
+            return;
+
+        LoadConfig();
     }
 
     private void OnLoadCharacter()

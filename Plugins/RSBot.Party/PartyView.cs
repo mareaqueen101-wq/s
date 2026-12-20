@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -13,6 +13,8 @@ namespace RSBot.Party
         public int Index => 3;
         public bool RequireIngame => true;
         public Control View => Views.View.Instance;
+
+        public Control CreateView() => new Views.Main();
 
         public void Translate()
         {

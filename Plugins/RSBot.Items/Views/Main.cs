@@ -19,7 +19,7 @@ using ListViewExtensions = RSBot.Core.Extensions.ListViewExtensions;
 namespace RSBot.Items.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     private List<RefShopGroup> _accessoryTrader;
     private List<RefShopGroup> _potionTrader;
@@ -660,6 +660,14 @@ public partial class Main : DoubleBufferedControl
     }
 
     /// <summary>
+    ///     Re-reads the shopping/pickup configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        LoadSettings();
+    }
+
+    /// <summary>
     ///     Loads the settings.
     /// </summary>
     private void LoadSettings()
@@ -685,15 +693,23 @@ public partial class Main : DoubleBufferedControl
                 checkAllEquips.Checked = PlayerConfig.Profile.Pickup.PickupAnyEquips;
                 checkEverything.Checked = PlayerConfig.Profile.Pickup.PickupEverything;
 
-                ShoppingManager.Enabled = checkEnable.Checked;
-                ShoppingManager.RepairGear = checkRepairGear.Checked;
-                ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-                ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+                // The Configure Character dialog edits an isolated copy: only refresh the
+                // runtime shopping/pickup managers when editing the live configuration.
+                if (!PlayerConfig.IsScopeActive)
+                {
+                    ShoppingManager.Enabled = checkEnable.Checked;
+                    ShoppingManager.RepairGear = checkRepairGear.Checked;
+                    ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+                    ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+                }
 
                 LoadShoppingList();
 
-                ShoppingManager.LoadFilters();
-                PickupManager.LoadFilter();
+                if (!PlayerConfig.IsScopeActive)
+                {
+                    ShoppingManager.LoadFilters();
+                    PickupManager.LoadFilter();
+                }
             }
             finally
             {

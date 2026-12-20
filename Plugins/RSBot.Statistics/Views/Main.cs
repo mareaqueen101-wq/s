@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Linq;
 using System.Timers;
@@ -12,7 +12,7 @@ using CheckBox = SDUI.Controls.CheckBox;
 namespace RSBot.Statistics.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     /// <summary>
     ///     The initial reset
@@ -286,6 +286,16 @@ public partial class Main : DoubleBufferedControl
         foreach (ListViewItem lvItem in lvStatistics.SelectedItems)
             if (lvItem.Tag is IStatisticCalculator calculator)
                 calculator.Reset();
+    }
+
+    /// <summary>
+    ///     Re-reads the statistics filter configuration into this view (Configure Character
+    ///     dialog). Runtime statistics themselves are session data, not configuration, so they
+    ///     are intentionally not reset or populated here.
+    /// </summary>
+    public void ReloadFromConfiguration()
+    {
+        LoadSettings();
     }
 
     /// <summary>

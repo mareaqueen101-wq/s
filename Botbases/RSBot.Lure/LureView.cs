@@ -1,4 +1,4 @@
-﻿using System.Windows.Forms;
+using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Plugins;
@@ -13,6 +13,8 @@ namespace RSBot.Lure
 
         public string TabText => DisplayName;
         public Control View => Views.View.Main;
+
+        public Control CreateView() => new Views.Main();
 
         public void Translate()
         {

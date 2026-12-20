@@ -16,7 +16,7 @@ using SDUI.Controls;
 namespace RSBot.Alchemy.Views;
 
 [ToolboxItem(false)]
-public partial class Main : DoubleBufferedControl
+public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 {
     #region Constructor
 
@@ -130,6 +130,17 @@ public partial class Main : DoubleBufferedControl
     #region Methods
 
     private void OnAlchemy(AlchemyType type)
+    {
+        if (IsDisposed || Disposing)
+            return;
+
+        ReloadItemList();
+    }
+
+    /// <summary>
+    ///     Re-reads the alchemy configuration into this view (Configure Character dialog).
+    /// </summary>
+    public void ReloadFromConfiguration()
     {
         if (IsDisposed || Disposing)
             return;
