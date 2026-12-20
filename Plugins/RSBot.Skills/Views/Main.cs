@@ -925,9 +925,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 item.SubItems.Add(known.Level > 0 ? "lv. " + known.Level : string.Empty);
 
                 foreach (
-                    var group in listSkills
-                        .Groups.Cast<ListViewGroup>()
-                        .Where(g => (uint)g.Tag == known.MasteryId)
+                    var group in listSkills.Groups.Cast<ListViewGroup>().Where(g => (uint)g.Tag == known.MasteryId)
                 )
                     item.Group = group;
 
@@ -982,7 +980,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     ///     Whether any item already configured in the target list carries the same non-zero
     ///     overlap as the candidate (skill overlap semantics from the original dialog).
     /// </summary>
-    private static bool HasConflictingOverlap(ListView targetList, int overlap)
+    private static bool HasConflictingOverlap(SDUI.Controls.ListView targetList, int overlap)
     {
         if (overlap == 0)
             return false;

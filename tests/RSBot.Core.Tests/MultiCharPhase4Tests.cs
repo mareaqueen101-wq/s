@@ -587,7 +587,10 @@ public sealed class MultiCharPhase4Tests : IDisposable
                     RarityName = "Rare",
                 },
             },
-            Statistics = { new IpcStatisticInfo { Name = "Kills", Value = 123.5 } },
+            Statistics =
+            {
+                new IpcStatisticInfo { Name = "Kills", Value = 123.5 },
+            },
         };
 
         var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
