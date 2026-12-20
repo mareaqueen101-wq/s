@@ -50,13 +50,17 @@ public sealed class MultiCharPhase5Tests : IDisposable
     private BotManager CreateManager(Action<CharacterProfile, InstrumentedRuntime> configureRuntime = null)
     {
         _runtimes.Clear();
-        var manager = new BotManager(_configRoot, _userRoot, (profile, _) =>
-        {
-            var runtime = new InstrumentedRuntime();
-            configureRuntime?.Invoke(profile, runtime);
-            _runtimes[profile.Id] = runtime;
-            return runtime;
-        });
+        var manager = new BotManager(
+            _configRoot,
+            _userRoot,
+            (profile, _) =>
+            {
+                var runtime = new InstrumentedRuntime();
+                configureRuntime?.Invoke(profile, runtime);
+                _runtimes[profile.Id] = runtime;
+                return runtime;
+            }
+        );
         manager.Load();
         return manager;
     }
@@ -469,6 +473,7 @@ public sealed class MultiCharPhase5Tests : IDisposable
         }
 
         public Task PauseAsync(CancellationToken token) => Task.CompletedTask;
+
         public Task ResumeAsync(CancellationToken token) => Task.CompletedTask;
 
         public BotRuntimePollResult PollStatus() =>
