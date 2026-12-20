@@ -340,11 +340,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
     private TabPage BuildBotbaseTab()
     {
         var botbaseName = (_profile.BotbaseName ?? string.Empty).Trim();
-        var botbaseView = Kernel
-            .BotbaseManager?.BotsViews?.Values.FirstOrDefault(view =>
-                view != null
-                && (IsBotbase(botbaseName, view.Name, view.DisplayName) || IsBotbase(botbaseName, view.Name, view.TabText))
-            );
+        var botbaseView = Kernel.BotbaseManager?.BotsViews?.Values.FirstOrDefault(view =>
+            view != null
+            && (IsBotbase(botbaseName, view.Name, view.DisplayName) || IsBotbase(botbaseName, view.Name, view.TabText))
+        );
 
         var title = botbaseView?.TabText;
         if (string.IsNullOrWhiteSpace(title))
@@ -376,10 +375,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
     /// </summary>
     private TabPage HostPluginView(string internalName, string title)
     {
-        var pluginView = Kernel
-            .PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
-                view != null && string.Equals(view.InternalName, internalName, StringComparison.OrdinalIgnoreCase)
-            );
+        var pluginView = Kernel.PluginManager?.ExtensionsViews?.Values.FirstOrDefault(view =>
+            view != null && string.Equals(view.InternalName, internalName, StringComparison.OrdinalIgnoreCase)
+        );
 
         if (pluginView == null)
             return BuildInfoTab(title, $"Plugin view '{internalName}' is not loaded.");
