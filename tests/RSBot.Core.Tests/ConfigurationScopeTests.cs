@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using RSBot.Core;
+using RSBot.Core.MultiChar;
 using Xunit;
 
 namespace RSBot.Core.Tests;

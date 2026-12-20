@@ -65,7 +65,7 @@ public static class PlayerConfig
     ///     Handle for an active configuration editing scope. Ending the scope (or disposing it)
     ///     restores <see cref="Profile" /> to the live configuration on this thread.
     /// </summary>
-    public sealed class PlayerConfigScope
+    public sealed class PlayerConfigScope : IDisposable
     {
         internal PlayerConfigScope(PlayerConfigProfile workingCopy)
         {
