@@ -829,7 +829,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             // The configured character's own snapshot wins over the manager process's session
             // (they may be different characters). The manager's session is only used when it
             // belongs to the character being edited or when no snapshot exists.
-            var useLiveData = PlayerConfig.IsScopeActive
+            var useLiveData =
+                PlayerConfig.IsScopeActive
                 && live is { HasLiveSession: true }
                 && (Game.Player == null || live.CharacterName != Game.Player.Name);
 
