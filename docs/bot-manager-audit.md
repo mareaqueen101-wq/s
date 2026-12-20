@@ -84,21 +84,59 @@
   real server name, pushes `reload_config` to the running child, and logs the correction into the
   character log. UI list then shows the real server.
 
+## Independent Review (Round 2)
+
+An adversarial re-review of the five fixes found five additional issues, all fixed:
+
+1. **Fake success on rejected reload.** `SaveConfigurationAsync` derived `Success` only from
+   error-message emptiness, so a runtime returning `Fail(..., "")` reported success while
+   `ReloadSucceeded=false`. Success is now `!reloadAttempted || reloadSucceeded`, and
+   `BotInstance.ReloadConfigAsync` normalizes every failure to a non-empty reason.
+2. **Reload raced lifecycle transitions.** `ReloadConfigAsync` bypassed `_lifecycleLock`, so a
+   save-time reload could interleave with start (process spawn/IPC handshake) or stop. Reloads
+   now take the lifecycle lock around the runtime call (ApplyPoll stays outside it).
+3. **Save during start/restart could be lost to the in-flight start.** The start consumed a
+   configuration read from before the save, and a save landing in the stop gap skipped the
+   reload entirely. `StartInstanceAsync`/`RestartInstanceAsync` now run
+   `ReconcileStartedConfigurationAsync`: after a successful start they compare the store to the
+   started configuration and push a reload when they diverged.
+4. **Sync/save interleaving on the file layer.** Live-session sync, user saves, and telemetry
+   corrections each did unguarded load-then-write pairs on the isolated/legacy files; a
+   correction could re-write the legacy mirror with pre-save data. All three now share the leaf
+   `_configWriteLock` (manifest/lifecycle locks are always released first — no ordering cycle).
+5. **Batch apply hid reload failures.** `ApplyConfigurationToManyAsync` awaited nothing and
+   reported "succeeded" while reload failures went only to the character log. It now awaits
+   `SaveConfigurationAsync` per target and returns `Fail("Saved, but the configuration reload
+   failed: ...")` for failed pushes.
+
+New suite `tests/RSBot.Core.Tests/MultiCharPhase5Tests.cs` (12 tests, `[Collection("GlobalConfigIsolation")]`):
+consecutive saves; save while stopping / restarting / starting (deterministic delay windows);
+reload failure with empty and with real messages; batch reload-failure reporting; character
+switching sync isolation; server metadata correction end-to-end (manifest + legacy re-sync +
+fresh-manager reload) plus the cross-character guard; null-configuration/null-settings inputs;
+live-sync strict no-op without a session.
+
+Verified by analysis (not automatable without an OasisBot project reference, which AGENTS.md
+forbids adding without explicit confirmation): dialog cancel-with/without-editing prompts,
+dirty-tracking gating, areas editor single-writer semantics, and dialog reopen-after-failed-save
+(store persists regardless of reload outcome — covered at BotManager level).
+
 ## Verification (completed)
 
 - The local sandbox has no .NET SDK and no NuGet access (Linux; allowed hosts exclude Microsoft
   / dotnet feeds), so build/tests/format run through the repository's `Windows Build & Validation`
   workflow (`arena/**` push): csharpier check → Debug+Release x86 build → `RSBot.Core.Tests` suite.
-- **Final CI run [50552765562](https://github.com/mareaqueen101-wq/s/actions/runs/50552765562)
+- **Final CI run [50557793309](https://github.com/mareaqueen101-wq/s/actions/runs/50557793309)
   on `arena/2976d879-s` — all gates green**:
   - CSharpier format check: passed
   - Build Debug (x86 + native Win32): passed
   - Build Release (x86 + native Win32): passed
-  - Core unit and regression tests (x86): **181 total, 181 succeeded, 0 failed, 0 skipped**
+  - Core unit and regression tests (x86): **193 total, 193 succeeded, 0 failed, 0 skipped**
+    (181 pre-existing + 12 new Phase5 reliability tests)
   - Plugin/bot load validation: Passed (bots=7, plugins=21)
-- Two earlier runs caught and fixed real issues: a CSharpier diff on a wrapped object initializer,
-  and `CS0104` ambiguity for `Action` (`RSBot.Core.Objects.Action` vs `System.Action`) — both
-  resolved in follow-up commits.
+- Earlier runs caught and fixed real issues: two CSharpier diffs (wrapped object initializer;
+  Phase5 test layout), `CS0104` ambiguity for `Action` (`RSBot.Core.Objects.Action` vs
+  `System.Action`) — all resolved in follow-up commits.
 - Not verifiable in this environment: live UI behavior against a real Silkroad server (Windows
   desktop + game client required). Manual checks are listed in `docs/ui-validation-checklist.md`
   and `docs/phase4-live-validation.md`.
