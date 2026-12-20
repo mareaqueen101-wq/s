@@ -250,7 +250,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         }
     }
 
-    private bool IsEditDirty() => _isDirty || !CharacterConfiguration.SettingsEqual(_originalSettings, _config.Settings);
+    private bool IsEditDirty() =>
+        _isDirty || !CharacterConfiguration.SettingsEqual(_originalSettings, _config.Settings);
 
     private void EndScope()
     {
@@ -300,20 +301,12 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _tabs.TabPages.Add(HostPluginView("RSBot.Protection", "Protection"));
         _tabs.TabPages.Add(HostPluginView("RSBot.Party", "Party"));
         _tabs.TabPages.Add(
-            CreateGroupedTab(
-                "Inventory",
-                HostPluginView("RSBot.Inventory", "Inventory"),
-                BuildQuestsTab()
-            )
+            CreateGroupedTab("Inventory", HostPluginView("RSBot.Inventory", "Inventory"), BuildQuestsTab())
         );
         _tabs.TabPages.Add(HostPluginView("RSBot.Items", "Items"));
         _tabs.TabPages.Add(HostPluginView("RSBot.Map", "Map"));
         _tabs.TabPages.Add(
-            CreateGroupedTab(
-                "Statistics",
-                HostPluginView("RSBot.Statistics", "Statistics"),
-                BuildAlarmsTab()
-            )
+            CreateGroupedTab("Statistics", HostPluginView("RSBot.Statistics", "Statistics"), BuildAlarmsTab())
         );
         _tabs.TabPages.Add(BuildChatTab());
         _contentPanel.Controls.Add(_tabs);
@@ -350,10 +343,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
         var botbaseView = Kernel
             .BotbaseManager?.BotsViews?.Values.FirstOrDefault(view =>
                 view != null
-                && (
-                    IsBotbase(botbaseName, view.Name, view.DisplayName)
-                    || IsBotbase(botbaseName, view.Name, view.TabText)
-                )
+                && (IsBotbase(botbaseName, view.Name, view.DisplayName) || IsBotbase(botbaseName, view.Name, view.TabText))
             );
 
         var title = botbaseView?.TabText;

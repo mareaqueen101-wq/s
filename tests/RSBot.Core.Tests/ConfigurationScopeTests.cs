@@ -81,9 +81,7 @@ public sealed class ConfigurationScopeTests
     {
         using (PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile()))
         {
-            Assert.Throws<InvalidOperationException>(() =>
-                PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile())
-            );
+            Assert.Throws<InvalidOperationException>(() => PlayerConfig.BeginScope(new PlayerConfig.PlayerConfigProfile()));
         }
 
         Assert.False(PlayerConfig.IsScopeActive);

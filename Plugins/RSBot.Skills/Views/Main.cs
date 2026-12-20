@@ -417,9 +417,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             listAttackingSkills.BeginUpdate();
             listAttackingSkills.Items.Clear();
 
-            if (
-                !PlayerConfig.Profile.Skills.AttackSkillsByRarity.TryGetValue(index, out var skillArray)
-            )
+            if (!PlayerConfig.Profile.Skills.AttackSkillsByRarity.TryGetValue(index, out var skillArray))
                 skillArray = new List<uint>();
 
             foreach (var skillId in skillArray)

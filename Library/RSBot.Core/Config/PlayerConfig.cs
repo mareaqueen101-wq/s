@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using RSBot.Core.Components;
 using RSBot.Core.Config.PlayerConfigProfile;
