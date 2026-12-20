@@ -106,11 +106,11 @@ public sealed class ConfigurationScopeTests
                 var sawWorkingCopyOnOtherThread = false;
                 string whisperOnOtherThread = null;
                 Task.Run(() =>
-                {
-                    activeOnOtherThread = PlayerConfig.IsScopeActive;
-                    sawWorkingCopyOnOtherThread = ReferenceEquals(PlayerConfig.Profile, workingCopy);
-                    whisperOnOtherThread = PlayerConfig.Profile.LastWhisper;
-                })
+                    {
+                        activeOnOtherThread = PlayerConfig.IsScopeActive;
+                        sawWorkingCopyOnOtherThread = ReferenceEquals(PlayerConfig.Profile, workingCopy);
+                        whisperOnOtherThread = PlayerConfig.Profile.LastWhisper;
+                    })
                     .GetAwaiter()
                     .GetResult();
 
