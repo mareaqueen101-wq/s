@@ -421,25 +421,27 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         _applySettings = false;
 
-        Bundle.Container.Refresh();
-
+        // Read the profile directly: never refresh (or otherwise push) the shared runtime
+        // from a load — in the Configure Character dialog this thread holds an isolated
+        // editing scope, and rebuilding the shared container would overwrite the live
+        // session's (other character's) party behavior.
         checkAutoExpAutoShare.Checked = PlayerConfig.Profile.Party.ExpAutoShare;
         checkAutoItemAutoShare.Checked = PlayerConfig.Profile.Party.ItemAutoShare;
         checkAutoAllowInvitations.Checked = PlayerConfig.Profile.Party.AllowInvitations;
-        checkAcceptAtTrainingPlace.Checked = Bundle.Container.AutoParty.Config.OnlyAtTrainingPlace;
-        checkInviteAll.Checked = Bundle.Container.AutoParty.Config.InviteAll;
-        checkInviteFromList.Checked = Bundle.Container.AutoParty.Config.InviteFromList;
-        checkAcceptAll.Checked = Bundle.Container.AutoParty.Config.AcceptAll;
-        checkAcceptFromList.Checked = Bundle.Container.AutoParty.Config.AcceptFromList;
+        checkAcceptAtTrainingPlace.Checked = PlayerConfig.Profile.Party.AcceptOnlyAtTrainingPlace;
+        checkInviteAll.Checked = PlayerConfig.Profile.Party.InviteAll;
+        checkInviteFromList.Checked = PlayerConfig.Profile.Party.InviteFromListOnly;
+        checkAcceptAll.Checked = PlayerConfig.Profile.Party.AcceptAll;
+        checkAcceptFromList.Checked = PlayerConfig.Profile.Party.AcceptFromListOnly;
 
-        checkBoxLeaveIfMasterNot.Checked = Bundle.Container.AutoParty.Config.LeaveIfMasterNot;
-        textBoxLeaveIfMasterNotName.Text = Bundle.Container.AutoParty.Config.LeaveIfMasterNotName;
+        checkBoxLeaveIfMasterNot.Checked = PlayerConfig.Profile.Party.LeaveIfMasterNotPresent;
+        textBoxLeaveIfMasterNotName.Text = PlayerConfig.Profile.Party.MasterCharacterName;
         textBoxLeaveIfMasterNotName.Enabled = !checkBoxLeaveIfMasterNot.Checked;
         checkBoxFollowMaster.Checked = PlayerConfig.Profile.Party.AlwaysFollowPartyMaster;
 
-        checkAcceptIfBotStopped.Checked = Bundle.Container.AutoParty.Config.AcceptIfBotIsStopped;
-        checkBoxListenMasterCommands.Checked = Bundle.Container.Commands.Config.ListenOnlyMaster;
-        checkBoxListenCommandsOnlyList.Checked = Bundle.Container.Commands.Config.ListenFromList;
+        checkAcceptIfBotStopped.Checked = PlayerConfig.Profile.Party.AcceptIfBotStopped;
+        checkBoxListenMasterCommands.Checked = PlayerConfig.Profile.Party.ListenCommandsFromMaster;
+        checkBoxListenCommandsOnlyList.Checked = PlayerConfig.Profile.Party.ListenCommandsOnlyFromList;
 
         var autoPartyList = PlayerConfig.Profile.Party.AutoPartyList;
         foreach (var item in autoPartyList)

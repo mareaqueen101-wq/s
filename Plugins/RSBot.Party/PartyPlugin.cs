@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
+using RSBot.Core.Event;
 using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Plugins;
@@ -26,9 +27,19 @@ namespace RSBot.Party
             // Register the instance-side party matching provider backing the
             // get_party_matching IPC command (Configure Character dialog).
             IpcCommandProviders.PartyMatchingList = CapturePartyMatchingList;
+
+            // After the live configuration is (re)loaded/applied, rebuild the shared
+            // runtime from the profile. Fires only on unscoped threads (Save() is a
+            // no-op while the Configure Character dialog holds its editing scope).
+            EventManager.SubscribeEvent("OnSavePlayerConfig", () => Bundle.Container.Refresh());
         }
 
-        public void OnLoadCharacter() { }
+        public void OnLoadCharacter()
+        {
+            // Profile -> shared runtime: covers login and the IPC reload_config path so a
+            // saved configuration actually takes effect in this process (headless child).
+            Bundle.Container.Refresh();
+        }
 
         /// <summary>
         ///     Requests one page of the party matching list from the server through this

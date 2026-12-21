@@ -1,4 +1,4 @@
-﻿using RSBot.Core;
+using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Objects;
 
@@ -14,9 +14,14 @@ internal static class LureConfig
 
     public static bool UseHowlingShout
     {
-        get => PlayerConfig.Profile.Lure.UseHowlingShout && Game.Player.Race == ObjectCountry.Europe;
+        get => PlayerConfig.Profile.Lure.UseHowlingShout && HowlingRaceAllowed;
         set => PlayerConfig.Profile.Lure.UseHowlingShout = value;
     }
+
+    // Offline (no session yet) must not crash the getter nor hide the stored value;
+    // the race restriction only applies while a session is running.
+    private static bool HowlingRaceAllowed =>
+        Game.Player == null || Game.Player.Race == ObjectCountry.Europe;
 
     public static bool UseNormalAttack
     {

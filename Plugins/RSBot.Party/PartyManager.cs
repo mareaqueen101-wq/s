@@ -59,6 +59,28 @@ namespace RSBot.Party
             Bundle.Container.PartyMatching?.TryAutoReform();
         }
 
+        /// <summary>
+        ///     Rebuilds the shared runtime auto-party config from the profile, unless a
+        ///     Configure Character editing scope is active on this thread: the shared
+        ///     runtime belongs to this process's live session, not to the isolated copy
+        ///     the dialog is editing.
+        /// </summary>
+        private static void RefreshAutoPartyRuntime()
+        {
+            if (!PlayerConfig.IsScopeActive)
+                Bundle.Container.AutoParty.Refresh();
+        }
+
+        /// <summary>
+        ///     Rebuilds all shared runtime bundles from the profile (same scope rule as
+        ///     <see cref="RefreshAutoPartyRuntime" />).
+        /// </summary>
+        private static void RefreshBundleRuntime()
+        {
+            if (!PlayerConfig.IsScopeActive)
+                Bundle.Container.Refresh();
+        }
+
         public static string[] GetBuffingGroups()
         {
             return PlayerConfig.Profile.Party.Buffing.Groups.ToArray();
@@ -90,7 +112,7 @@ namespace RSBot.Party
             PlayerConfig.Profile.Party.AutoPartyList.AddRange(players);
             PlayerConfig.Save();
 
-            Bundle.Container.Refresh();
+            RefreshBundleRuntime();
         }
 
         public static void SaveCommandPlayersList(IEnumerable<string> players)
@@ -99,7 +121,7 @@ namespace RSBot.Party
             PlayerConfig.Profile.Party.CommandAllowedPlayers.AddRange(players);
             PlayerConfig.Save();
 
-            Bundle.Container.Refresh();
+            RefreshBundleRuntime();
         }
 
         public static string GetSelectedGroup()
@@ -116,91 +138,91 @@ namespace RSBot.Party
         {
             PlayerConfig.Profile.Party.ExpAutoShare = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyItemAutoShare(bool enabled)
         {
             PlayerConfig.Profile.Party.ItemAutoShare = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAllowInvites(bool enabled)
         {
             PlayerConfig.Profile.Party.AllowInvitations = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoAcceptInvitesAll(bool enabled)
         {
             PlayerConfig.Profile.Party.AcceptAll = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoAcceptInvitesFromList(bool enabled)
         {
             PlayerConfig.Profile.Party.AcceptFromListOnly = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoInviteAll(bool enabled)
         {
             PlayerConfig.Profile.Party.InviteAll = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoInviteList(bool enabled)
         {
             PlayerConfig.Profile.Party.InviteFromListOnly = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoAcceptAtTrainingPlace(bool enabled)
         {
             PlayerConfig.Profile.Party.AcceptOnlyAtTrainingPlace = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoAcceptIfBotStopped(bool enabled)
         {
             PlayerConfig.Profile.Party.AcceptIfBotStopped = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoLeaveIfMasterNot(bool enabled)
         {
             PlayerConfig.Profile.Party.LeaveIfMasterNotPresent = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoLeaveMaster(string masterName)
         {
             PlayerConfig.Profile.Party.MasterCharacterName = masterName;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyCommandListenFromMaster(bool enabled)
         {
             PlayerConfig.Profile.Party.ListenCommandsFromMaster = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyCommandListenFromList(bool enabled)
         {
             PlayerConfig.Profile.Party.ListenCommandsOnlyFromList = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetFollowMaster(bool enabled)
@@ -208,35 +230,35 @@ namespace RSBot.Party
             PlayerConfig.Profile.Party.AlwaysFollowPartyMaster = enabled;
             PlayerConfig.Save();
 
-            Bundle.Container.Refresh();
+            RefreshBundleRuntime();
         }
 
         public static void SetPartyAutoJoinByName(bool enabled)
         {
             PlayerConfig.Profile.Party.AutoJoinByName = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoJoinByTitle(bool enabled)
         {
             PlayerConfig.Profile.Party.AutoJoinByTitle = enabled;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoJoinName(string name)
         {
             PlayerConfig.Profile.Party.AutoJoinTargetName = name;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void SetPartyAutoJoinTitle(string title)
         {
             PlayerConfig.Profile.Party.AutoJoinTargetTitle = title;
             PlayerConfig.Save();
-            Bundle.Container.AutoParty.Refresh();
+            RefreshAutoPartyRuntime();
         }
 
         public static void BanishMemberFromParty(string memberName)

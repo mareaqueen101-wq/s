@@ -46,6 +46,10 @@ internal class AutoPartyBundle
 
     private void ApplyPartySettingsFromConfig()
     {
+        // No party instance in a process without a live session (headless manager).
+        if (Game.Party == null)
+            return;
+
         if (!Game.Party.IsInParty)
             Game.Party.Settings = new PartySettings(
                 Config.ExperienceAutoShare,

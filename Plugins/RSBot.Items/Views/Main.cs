@@ -848,17 +848,21 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (_loadingSettings)
             return;
 
-        ShoppingManager.RepairGear = checkRepairGear.Checked;
+        // The profile is always written (it is the isolated copy while the Configure
+        // Character dialog holds a scope on this thread). The shared runtime managers
+        // belong to this process's live session — only update them outside a scope.
         PlayerConfig.Profile.Shopping.RepairGear = checkRepairGear.Checked;
-
-        ShoppingManager.Enabled = checkEnable.Checked;
         PlayerConfig.Profile.Shopping.Enabled = checkEnable.Checked;
-
-        PlayerConfig.Profile.Shopping.StorePetItems = checkSellItemsFromPet.Checked;
-        ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
-
+        PlayerConfig.Profile.Shopping.StorePetItems = checkStoreItemsFromPet.Checked;
         PlayerConfig.Profile.Shopping.SellPetItems = checkSellItemsFromPet.Checked;
-        ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+
+        if (!PlayerConfig.IsScopeActive)
+        {
+            ShoppingManager.RepairGear = checkRepairGear.Checked;
+            ShoppingManager.Enabled = checkEnable.Checked;
+            ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+            ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+        }
 
         PlayerConfig.Save();
     }

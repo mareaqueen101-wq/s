@@ -726,7 +726,9 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
         FlushHandHeldFields(s);
 
-        EndScope();
+        // Do not end the editing scope here: closing detaches the hosted views first
+        // (OnFormClosing), and any control events raised while they unwind must still
+        // write into the isolated copy, never into another character's live profile.
         DialogResult = DialogResult.OK;
         Close();
     }

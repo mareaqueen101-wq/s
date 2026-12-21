@@ -174,3 +174,58 @@ stayed empty even though the status line said "connected".
 - **Tests**: payload skill/item/statistic JSON round-trip, `IpcPartyMatchingPayload`
   round-trip, `get_party_matching` message envelope, and provider default/throwing
   capture contracts (`MultiCharPhase4Tests`).
+
+## Per-character isolation (acceptance 3)
+
+Defect: with one character attached (live session in the OasisBot process) and another
+character running headless, edits made in the headless character's Configure dialog took
+effect on the attached character, while the dialog displayed the headless values.
+
+Demonstrated root causes and fixes:
+
+- **Party view load pushed the editing copy into the shared runtime**
+  (`Plugins/RSBot.Party/Views/Main.cs` `LoadSettings` called `Bundle.Container.Refresh()`,
+  which rebuilds the process-wide runtime config from `PlayerConfig.Profile` — the
+  isolated copy on the dialog thread). The load now reads `PlayerConfig.Profile.Party.*`
+  directly (same fields the bundles are built from) and never touches the shared runtime.
+- **Every party setting write refreshed the shared runtime**
+  (`PartyManager.SetParty*` / `SaveAutoPartyPlayerList` / `SaveCommandPlayersList` /
+  `SetFollowMaster` → `Bundle.Container[.AutoParty].Refresh()`), rebuilding the live
+  session's auto-party config from the editing copy and — via
+  `ApplyPartySettingsFromConfig` — overwriting the attached session's live
+  `Game.Party.Settings`. All runtime refreshes now route through scope-aware helpers
+  (`RefreshBundleRuntime` / `RefreshAutoPartyRuntime`) that skip while
+  `PlayerConfig.IsScopeActive`; the profile write itself still happens (isolated copy).
+- **Items shopping toggles wrote the shared `ShoppingManager` unguarded**
+  (`checkShoppingSetting_CheckedChanged`); the handler now always writes the profile and
+  only updates `ShoppingManager` outside an editing scope (also fixed the
+  `StorePetItems` profile field reading the wrong checkbox).
+- **Headless child processes never re-applied a reloaded profile** —
+  `PartyPlugin.OnLoadCharacter` and `ItemsPlugin.OnLoadCharacter` were empty, so the IPC
+  `reload_config` path (`PlayerConfig.Load` + `OnLoadCharacter()` loop) did not rebuild
+  the party runtime nor re-apply shopping/pickup settings. Both now apply the profile to
+  their runtime state; `PartyPlugin` additionally subscribes to `OnSavePlayerConfig`
+  (fired only on unscoped threads — `PlayerConfig.Save()` is a no-op while scoped) so an
+  attached-character save applies its own party runtime live.
+- **Dialog save closed the editing scope before the form finished closing**
+  (`OnSaveClick` called `EndScope()` before `Close()`), leaving a window in which hosted
+  view events could still fire after the scope ended and write into the live profile of
+  the other character. The scope now ends in `OnFormClosing` after `DetachHostedViews()`,
+  so unwinding control events stay isolated.
+- **Hardening**: `AutoPartyBundle.ApplyPartySettingsFromConfig` null-guards `Game.Party`
+  (headless manager has no party instance); `LureConfig.UseHowlingShout` no longer
+  dereferences `Game.Player` when offline (keeps the stored value, applies the race
+  restriction only while a session runs).
+- **Verified paths (unchanged, confirmed)**: `SyncToLegacyPlayerConfig` writes the
+  profile-scoped file only; `GetConfiguration`/`PersistConfiguration` persistence gates
+  are correct for headless; no view captures `PlayerConfig.Profile` in fields; Skills
+  (`ApplyAttackSkills`/`ApplyBuffSkills`, `TeleportSkill`) were already scope-guarded.
+- **Tests**: `ConfigurationScopeTests.SequentialEditingSessions_DoNotCrossWrite_BetweenCharacters`
+  — two sequential dialog sessions with different working copies: each session sees only
+  its own copy, drafts never cross, and neither the live profile nor the live file is
+  touched by scoped saves.
+
+Limitations: the dialog/plugin wiring itself cannot be automated from the test project
+(the test assembly does not reference OasisBot); plugin-level fixes are covered by the
+scope contract tests plus the Windows CI build/regression run, not by a live two-character
+session (requires the Windows/game environment).

@@ -150,6 +150,57 @@ public sealed class ConfigurationScopeTests
     }
 
     [Fact]
+    public void SequentialEditingSessions_DoNotCrossWrite_BetweenCharacters()
+    {
+        var charName = "ScopeSeq_" + Guid.NewGuid().ToString("N")[..8];
+        var playerPath = PlayerConfig.GetConfigPath(charName);
+        try
+        {
+            PlayerConfig.Load(charName);
+            PlayerConfig.Profile.LastWhisper = "character-a-live";
+            PlayerConfig.Save();
+
+            // First dialog session edits character A's isolated draft.
+            var copyA = new PlayerConfig.PlayerConfigProfile { LastWhisper = "character-a-draft" };
+            using (PlayerConfig.BeginScope(copyA))
+            {
+                PlayerConfig.Profile.LastWhisper = "character-a-edit";
+                PlayerConfig.Save();
+            }
+
+            Assert.Equal("character-a-live", PlayerConfig.Profile.LastWhisper);
+            Assert.Equal("character-a-edit", copyA.LastWhisper);
+
+            // A second dialog session (another character) must receive its own working
+            // copy: it neither reads the first draft nor writes into it, and the live
+            // configuration stays untouched by both sessions.
+            var copyB = new PlayerConfig.PlayerConfigProfile { LastWhisper = "character-b-draft" };
+            using (PlayerConfig.BeginScope(copyB))
+            {
+                Assert.Same(copyB, PlayerConfig.Profile);
+                Assert.Equal("character-b-draft", PlayerConfig.Profile.LastWhisper);
+
+                PlayerConfig.Profile.LastWhisper = "character-b-edit";
+                PlayerConfig.Save();
+            }
+
+            Assert.Equal("character-a-live", PlayerConfig.Profile.LastWhisper);
+            Assert.Equal("character-a-edit", copyA.LastWhisper);
+            Assert.Equal("character-b-edit", copyB.LastWhisper);
+
+            var fileContent = File.ReadAllText(playerPath);
+            Assert.Contains("character-a-live", fileContent);
+            Assert.DoesNotContain("character-a-edit", fileContent);
+            Assert.DoesNotContain("character-b-edit", fileContent);
+        }
+        finally
+        {
+            if (File.Exists(playerPath))
+                File.Delete(playerPath);
+        }
+    }
+
+    [Fact]
     public void SettingsEqual_DetectsHostedViewStyleEditsForDirtyTracking()
     {
         var original = CharacterConfiguration.CloneSettings(new PlayerConfig.PlayerConfigProfile());
