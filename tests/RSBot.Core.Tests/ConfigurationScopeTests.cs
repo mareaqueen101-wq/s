@@ -216,9 +216,7 @@ public sealed class ConfigurationScopeTests
         legacy.EnableCollisionDetection = true;
         var clone = CharacterConfiguration.CloneSettings(legacy);
         Assert.Equal(true, clone.EnableCollisionDetection);
-        Assert.False(
-            CharacterConfiguration.SettingsEqual(new PlayerConfig.PlayerConfigProfile(), clone)
-        );
+        Assert.False(CharacterConfiguration.SettingsEqual(new PlayerConfig.PlayerConfigProfile(), clone));
     }
 
     [Fact]

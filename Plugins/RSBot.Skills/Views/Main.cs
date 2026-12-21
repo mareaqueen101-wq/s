@@ -836,9 +836,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             // (they may be different characters). The manager's session is only used when it
             // belongs to the character being edited.
             var useLiveData =
-                PlayerConfig.IsScopeActive
-                && !LiveDataHub.CanUseLocalSession
-                && live is { HasLiveSession: true };
+                PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession && live is { HasLiveSession: true };
 
             if (useLiveData)
             {
