@@ -224,8 +224,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private void UpdateStatistics()
     {
         // Scoped dialog: prefer the edited character's session values from the live-data
-        // snapshot; fall back to this process's local calculators (zeros when headless).
-        var live = PlayerConfig.IsScopeActive ? LiveDataHub.Current?.Statistics : null;
+        // snapshot. Without a snapshot — or when the local session belongs to a different
+        // character — the local calculators would show the other character's live values,
+        // so rows without a snapshot value show an honest unavailable state instead.
+        var scoped = PlayerConfig.IsScopeActive;
+        var live = scoped ? LiveDataHub.Current?.Statistics : null;
+        var useLocal = !scoped || LiveDataHub.CanUseLocalSession;
 
         foreach (ListViewItem item in lvStatistics.Items)
         {
@@ -233,15 +237,23 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (calculator == null)
                 continue;
 
-            object value = calculator.GetValue();
             if (live != null)
             {
                 var match = live.Find(s => s.Name == calculator.Name);
                 if (match != null)
-                    value = match.Value;
+                {
+                    item.SubItems[1].Text = string.Format(calculator.ValueFormat, match.Value);
+                    continue;
+                }
             }
 
-            item.SubItems[1].Text = string.Format(calculator.ValueFormat, value);
+            if (!useLocal)
+            {
+                item.SubItems[1].Text = "—";
+                continue;
+            }
+
+            item.SubItems[1].Text = string.Format(calculator.ValueFormat, calculator.GetValue());
         }
     }
 

@@ -4,8 +4,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.PlayerConfigProfile;
 using RSBot.Core.UI;
 using RSBot.Protection.Components.Player;
 using SDUI.Controls;
@@ -562,42 +564,77 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         comboSkillPlayerHP.Items.Clear();
         comboSkillPlayerMP.Items.Clear();
 
-        if (Game.Player?.Skills?.KnownSkills == null)
-        {
-            _skillSettingsLoaded = true;
-            return;
-        }
-
         var config = PlayerConfig.Profile.Protection;
 
-        foreach (var skill in Game.Player.Skills.KnownSkills)
+        if (LiveDataHub.CanUseLocalSession)
         {
-            if (!skill.Enabled)
-                continue;
+            if (Game.Player?.Skills?.KnownSkills == null)
+            {
+                _skillSettingsLoaded = true;
+                return;
+            }
 
-            if (skill.IsPassive)
-                continue;
+            foreach (var skill in Game.Player.Skills.KnownSkills)
+            {
+                if (!skill.Enabled)
+                    continue;
 
-            if (skill.Record.Target_Required && !skill.Record.TargetGroup_Self)
-                continue;
+                if (skill.IsPassive)
+                    continue;
 
-            // TODO: Check is the cure skill?
-            var index = comboSkillBadStatus.Items.Add(skill);
-            if (config.BadStatusSkillId == skill.Id)
-                comboSkillBadStatus.SelectedIndex = index;
+                if (skill.Record.Target_Required && !skill.Record.TargetGroup_Self)
+                    continue;
 
-            // TODO: Check is the hp skill?
-            index = comboSkillPlayerHP.Items.Add(skill);
-            if (config.HpSkillId == skill.Id)
-                comboSkillPlayerHP.SelectedIndex = index;
+                AddProtectionSkill(skill, config);
+            }
+        }
+        else
+        {
+            // Editing another character (or no session): resolve its skill book from the
+            // live-data snapshot through local reference data — never from the other
+            // character's session.
+            var live = LiveDataHub.Current;
+            if (live is not { HasLiveSession: true })
+            {
+                _skillSettingsLoaded = true;
+                return;
+            }
 
-            // TODO: Check is the mp skill?
-            index = comboSkillPlayerMP.Items.Add(skill);
-            if (config.MpSkillId == skill.Id)
-                comboSkillPlayerMP.SelectedIndex = index;
+            foreach (var info in live.KnownSkills)
+            {
+                var record = Game.ReferenceManager?.GetRefSkill(info.Id);
+                if (record == null)
+                    continue;
+
+                if (info.IsPassive)
+                    continue;
+
+                if (record.Target_Required && !record.TargetGroup_Self)
+                    continue;
+
+                AddProtectionSkill(new SkillInfo(info.Id, true), config);
+            }
         }
 
         _skillSettingsLoaded = true;
+    }
+
+    private void AddProtectionSkill(SkillInfo skill, ProtectionConfig config)
+    {
+        // TODO: Check is the cure skill?
+        var index = comboSkillBadStatus.Items.Add(skill);
+        if (config.BadStatusSkillId == skill.Id)
+            comboSkillBadStatus.SelectedIndex = index;
+
+        // TODO: Check is the hp skill?
+        index = comboSkillPlayerHP.Items.Add(skill);
+        if (config.HpSkillId == skill.Id)
+            comboSkillPlayerHP.SelectedIndex = index;
+
+        // TODO: Check is the mp skill?
+        index = comboSkillPlayerMP.Items.Add(skill);
+        if (config.MpSkillId == skill.Id)
+            comboSkillPlayerMP.SelectedIndex = index;
     }
 
     /// <summary>
@@ -710,6 +747,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         LoadSettings();
         _settingsLoaded = true;
 
+        buttonRun.Enabled = LiveDataHub.CanUseLocalSession;
+
         RefreshSkills();
         RepairHammerHandler.RefreshSnapshot();
     }
@@ -766,6 +805,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             return;
         }
 
+        // Allocating stat points is a live-session operation of this process's own
+        // character; never run it from a dialog that is editing a different character.
+        if (!LiveDataHub.CanUseLocalSession)
+            return;
+
         StatPointsHandler.CancellationRequested = false;
         var stepSize = numIncInt.Value + numIncStr.Value;
 
@@ -800,6 +844,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         _settingsLoaded = false;
         LoadSettings();
         _settingsLoaded = true;
+
+        buttonRun.Enabled = LiveDataHub.CanUseLocalSession;
     }
 
     #region Fields

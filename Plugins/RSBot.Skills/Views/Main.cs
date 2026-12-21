@@ -834,11 +834,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             // The configured character's own snapshot wins over the manager process's session
             // (they may be different characters). The manager's session is only used when it
-            // belongs to the character being edited or when no snapshot exists.
+            // belongs to the character being edited.
             var useLiveData =
                 PlayerConfig.IsScopeActive
-                && live is { HasLiveSession: true }
-                && (Game.Player == null || live.CharacterName != Game.Player.Name);
+                && !LiveDataHub.CanUseLocalSession
+                && live is { HasLiveSession: true };
 
             if (useLiveData)
             {
@@ -849,11 +849,13 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 return;
             }
 
-            if (Game.Player == null)
+            if (!LiveDataHub.CanUseLocalSession || Game.Player == null)
             {
-                // Honest offline state: no live skill book to resolve names/images from.
-                // Configured attack/buff skills stay visible (resolved through reference data
-                // or the dialog's snapshot, then raw IDs) so they are never lost.
+                // Honest offline state: no skill book of the edited character to resolve
+                // names/images from (the local session belongs to another character, or
+                // none exists). Configured attack/buff skills stay visible (resolved
+                // through reference data or the dialog's snapshot, then raw IDs) so they
+                // are never lost.
                 listSkills.Items.Clear();
                 listSkills.Groups.Clear();
                 listActiveBuffs.Items.Clear();
@@ -892,12 +894,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 string header;
                 if (first.MasteryId == 1000)
                     header = "Ability";
-                else if (string.IsNullOrEmpty(first.MasteryName))
-                    header = "Mastery #" + first.MasteryId;
-                else if (first.MasteryLevel > 0)
-                    header = first.MasteryName + " (lv. " + first.MasteryLevel + ")";
                 else
-                    header = first.MasteryName;
+                {
+                    var masteryName = ResolveMasteryName(first);
+                    if (string.IsNullOrEmpty(masteryName))
+                        header = "Mastery #" + first.MasteryId;
+                    else if (first.MasteryLevel > 0)
+                        header = masteryName + " (lv. " + first.MasteryLevel + ")";
+                    else
+                        header = masteryName;
+                }
 
                 listSkills.Groups.Add(new ListViewGroup(header) { Tag = masteryGroup.Key });
             }
@@ -910,10 +916,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 if (checkHideLowerLevelSkills.Checked && known.IsLowLevel)
                     continue;
 
-                if (string.IsNullOrEmpty(known.Name))
+                var displayName = ResolveSkillName(known);
+                if (string.IsNullOrEmpty(displayName))
                     continue;
 
-                var item = new ListViewItem(known.Name)
+                var item = new ListViewItem(displayName)
                 {
                     Tag = new OfflineSkillReference
                     {
@@ -944,6 +951,36 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         {
             listSkills.EndUpdate();
         }
+    }
+
+    /// <summary>
+    ///     Resolves a payload skill's display name, preferring this process's local
+    ///     reference data: an instance may capture skill names before its text table is
+    ///     ready, in which case the translation lookup returns the raw key instead of a
+    ///     readable name.
+    /// </summary>
+    private static string ResolveSkillName(IpcSkillInfo known)
+    {
+        var record = Game.ReferenceManager?.GetRefSkill(known.Id);
+        var localName = record?.GetRealName();
+        if (!string.IsNullOrEmpty(localName) && localName != known.Id.ToString())
+            return localName;
+
+        return known.Name;
+    }
+
+    /// <summary>
+    ///     Resolves a payload mastery group's display name from local reference data,
+    ///     falling back to the snapshot's captured name.
+    /// </summary>
+    private static string ResolveMasteryName(IpcSkillInfo sample)
+    {
+        var record = Game.ReferenceManager?.GetRefSkillMastery(sample.MasteryId);
+        var localName = record?.Name;
+        if (!string.IsNullOrEmpty(localName))
+            return localName;
+
+        return sample.MasteryName;
     }
 
     /// <summary>

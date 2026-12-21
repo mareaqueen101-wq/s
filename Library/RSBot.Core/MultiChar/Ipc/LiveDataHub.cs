@@ -22,4 +22,28 @@ public static class LiveDataHub
     ///     no dialog is open, which makes scoped views fall back to their honest offline state.
     /// </summary>
     public static Func<byte, Task<IpcPartyMatchingPayload>> PartyMatchingRequester { get; set; }
+
+    /// <summary>
+    ///     True when this process's live game session may be used as the data source (and as
+    ///     the target of runtime operations) for the view currently being edited: always
+    ///     outside an editing scope (main window), and inside a scope only when the
+    ///     published snapshot confirms the local session belongs to the character being
+    ///     edited. Prevents one character's Configure dialog from reading another
+    ///     character's session or acting on it.
+    /// </summary>
+    public static bool CanUseLocalSession
+    {
+        get
+        {
+            if (!PlayerConfig.IsScopeActive)
+                return true;
+
+            var live = Current;
+            var localName = Game.Player?.Name;
+            if (live == null || string.IsNullOrEmpty(localName))
+                return false;
+
+            return string.Equals(live.CharacterName, localName, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

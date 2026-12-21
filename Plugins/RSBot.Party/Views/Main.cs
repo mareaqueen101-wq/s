@@ -608,6 +608,30 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private void RefreshParty()
     {
         using var scope = UiDiagnostics.MeasureScope("Party.Refresh");
+
+        // The party roster is live-session data of this process's own character: while the
+        // dialog edits a different character it stays honestly empty (the snapshot carries
+        // no roster over IPC) instead of showing the other character's party.
+        if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
+        {
+            listParty.BeginUpdate();
+            try
+            {
+                listParty.Items.Clear();
+            }
+            finally
+            {
+                listParty.EndUpdate();
+            }
+
+            menuBanish.Enabled = false;
+            lblLeader.Text = LanguageManager.GetLang("NotInParty");
+            btnLeaveParty.Enabled = false;
+            menuLeave.Enabled = false;
+            RefreshMatchingControls();
+            return;
+        }
+
         var party = Game.Party;
         var members = party?.Members;
         var player = Game.Player;
@@ -655,9 +679,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var party = Game.Party;
         var hasParty = party?.IsInParty == true;
 
-        // Party matching write operations are live-session operations: without a session the
-        // controls stay disabled instead of silently failing or acting on null runtime state.
-        var liveSession = Game.Ready;
+        // Party matching write operations are live-session operations of the character
+        // being edited: without that session (or while editing a different character) the
+        // controls stay disabled instead of acting on the wrong character's runtime state.
+        var liveSession = Game.Ready && LiveDataHub.CanUseLocalSession;
 
         // The list and its pagination can additionally be served from the edited character's
         // instance while a Configure Character dialog is open (scoped party matching query).
@@ -820,6 +845,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnLeaveParty_Click(object sender, EventArgs e)
     {
+        if (!LiveDataHub.CanUseLocalSession)
+            return;
+
         PartyManager.LeaveParty();
     }
 
@@ -845,6 +873,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void menuBanish_Click(object sender, EventArgs e)
     {
+        if (!LiveDataHub.CanUseLocalSession)
+            return;
+
         if (listParty.SelectedItems.Count == 1)
             PartyManager.BanishMemberFromParty(listParty.SelectedItems[0].Text);
     }
@@ -916,7 +947,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnJoinFormedParty_Click(object sender, EventArgs e)
     {
-        if (!Game.Ready)
+        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
             return;
 
         if (lvPartyMatching.SelectedItems.Count != 1)
@@ -958,7 +989,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnPartyMatchForm_Click(object sender, EventArgs e)
     {
-        if (!Game.Ready)
+        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
             return;
 
         var senderName = (sender as Button).Name;
@@ -985,6 +1016,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void btnPartyMatchDeleteEntry_Click(object sender, EventArgs e)
     {
+        if (!LiveDataHub.CanUseLocalSession)
+            return;
+
         PartyManager.DeletePartyMatchingEntry();
     }
 

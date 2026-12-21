@@ -201,6 +201,27 @@ public sealed class ConfigurationScopeTests
     }
 
     [Fact]
+    public void CollisionPreference_RoundTripsThroughClone_AndLegacyJsonStaysNull()
+    {
+        // Legacy profiles (written before the per-character collision preference existed)
+        // must deserialize with a null override so they keep the global behavior.
+        var legacy = Newtonsoft.Json.JsonConvert.DeserializeObject<PlayerConfig.PlayerConfigProfile>(
+            "{\"LastWhisper\":\"legacy\"}"
+        );
+        Assert.NotNull(legacy);
+        Assert.Null(legacy.EnableCollisionDetection);
+
+        // The dialog's clone/equality path must carry the per-character override so it
+        // survives save/cancel/switch and the live-session sync detects changes.
+        legacy.EnableCollisionDetection = true;
+        var clone = CharacterConfiguration.CloneSettings(legacy);
+        Assert.Equal(true, clone.EnableCollisionDetection);
+        Assert.False(
+            CharacterConfiguration.SettingsEqual(new PlayerConfig.PlayerConfigProfile(), clone)
+        );
+    }
+
+    [Fact]
     public void SettingsEqual_DetectsHostedViewStyleEditsForDirtyTracking()
     {
         var original = CharacterConfiguration.CloneSettings(new PlayerConfig.PlayerConfigProfile());

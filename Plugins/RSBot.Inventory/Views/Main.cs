@@ -81,6 +81,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         this.SafeUi(() =>
         {
+            // Live row updates belong to this process's own session; never push them into
+            // a dialog that is editing a different character.
+            if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
+                return;
+
             if (Game.Player?.Inventory == null)
                 return;
 
@@ -121,11 +126,17 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (!Visible)
                 return;
 
-            if (Game.Player?.Inventory == null)
+            var live = LiveDataHub.Current;
+            var snapshotMissing = live is not { HasLiveSession: true };
+            var editedOtherCharacter = Game.Player != null && live != null && live.CharacterName != Game.Player.Name;
+            var useLiveData = PlayerConfig.IsScopeActive && (snapshotMissing || editedOtherCharacter);
+
+            if (useLiveData || Game.Player?.Inventory == null)
             {
-                // Headless manager / no session in this process: fill the normal inventory
-                // tab from the edited character's live-data snapshot when one is published,
-                // otherwise show an honest empty state. Other categories have no IPC source.
+                // Headless manager, or the dialog edits a different character than the one
+                // logged into this process: fill the normal inventory tab from the edited
+                // character's live-data snapshot when one is published, otherwise show an
+                // honest empty state. Other categories have no IPC source.
                 PopulateInventoryFromLiveData();
                 return;
             }

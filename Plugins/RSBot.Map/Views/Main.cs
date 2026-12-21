@@ -93,6 +93,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     ///     Auxiliary variable to auto select unique
     /// </summary>
     private bool _autoSelectUnqiue = false;
+    private bool _loadingSettings = false;
 
     /// <summary>
     ///     Auxiliary variable, so sound is only played once if unique is spotted.
@@ -270,7 +271,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private static bool TryGetCurrentPosition(out Position position)
     {
-        if (Game.Player != null)
+        // The local session may only serve this view when it belongs to the character being
+        // edited; otherwise the edited character's snapshot is the only honest source.
+        if (LiveDataHub.CanUseLocalSession && Game.Player != null)
         {
             position = Game.Player.Movement.Source;
             return true;
@@ -415,6 +418,17 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void PopulateMapAndGrid(Graphics graphics)
     {
+        // Spawn data belongs to this process's own session: while the dialog edits a
+        // different character, the grid and entity markers stay honestly empty because the
+        // live-data snapshot carries no spawn data over IPC.
+        if (!LiveDataHub.CanUseLocalSession)
+        {
+            lvMonster.BeginUpdate();
+            lvMonster.Items.Clear();
+            lvMonster.EndUpdate();
+            return;
+        }
+
         int topIndex = lvMonster.TopItem?.Index ?? 0;
         int selectedIndex = lvMonster.SelectedIndices.Count > 0 ? lvMonster.SelectedIndices[0] : -1;
 
@@ -764,6 +778,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             if (
                 Kernel.EnableCollisionDetection
+                && LiveDataHub.CanUseLocalSession
                 && Game.Player != null
                 && Game.Player.Position.TryGetNavMeshTransform(out var playerTransform)
             )
@@ -807,7 +822,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void mapCanvas_MouseClick(object sender, MouseEventArgs e)
     {
-        if (!Game.Ready)
+        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
             return;
 
         var position = Game.Player.Movement.Source;
@@ -820,7 +835,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void checkEnableCollisions_CheckedChanged(object sender, EventArgs e)
     {
-        Kernel.EnableCollisionDetection = checkEnableCollisions.Checked;
+        if (_loadingSettings)
+            return;
+
+        // Persisted per character; the process-global toggle only follows outside an
+        // editing scope so configuring one character never changes another's live behavior.
+        PlayerConfig.Profile.EnableCollisionDetection = checkEnableCollisions.Checked;
+        PlayerConfig.Save();
+
+        if (!PlayerConfig.IsScopeActive)
+            Kernel.EnableCollisionDetection = checkEnableCollisions.Checked;
     }
 
     /// <summary>
@@ -843,11 +867,25 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e"></param>
     private void Main_Load(object sender, EventArgs e)
     {
-        _autoSelectUnqiue = PlayerConfig.Profile.AutoSelectUniqueOnMap;
-        checkBoxAutoSelectUniques.Checked = _autoSelectUnqiue;
+        _loadingSettings = true;
+        try
+        {
+            _autoSelectUnqiue = PlayerConfig.Profile.AutoSelectUniqueOnMap;
+            checkBoxAutoSelectUniques.Checked = _autoSelectUnqiue;
+
+            // Per-character collision preference; falls back to the process-global setting
+            // when this character never overrode it in the Configure Character dialog.
+            checkEnableCollisions.Checked = PlayerConfig.IsScopeActive
+                ? PlayerConfig.Profile.EnableCollisionDetection ?? Kernel.EnableCollisionDetection
+                : Kernel.EnableCollisionDetection;
+        }
+        finally
+        {
+            _loadingSettings = false;
+        }
 
         checkBoxAutoSelectUniques.Enabled = Game.Player != null;
-        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
         LayoutSidePanel();
     }
 
@@ -876,7 +914,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         _autoSelectUnqiue = PlayerConfig.Profile.AutoSelectUniqueOnMap;
 
         checkBoxAutoSelectUniques.Enabled = true;
-        timerUniqueChecker.Enabled = _autoSelectUnqiue;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
     }
 
     /// <summary>
@@ -888,7 +926,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         PlayerConfig.Save();
         _autoSelectUnqiue = checkBoxAutoSelectUniques.Checked;
 
-        timerUniqueChecker.Enabled = _autoSelectUnqiue;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
     }
 
     /// <summary>

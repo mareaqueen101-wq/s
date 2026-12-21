@@ -229,3 +229,80 @@ Limitations: the dialog/plugin wiring itself cannot be automated from the test p
 (the test assembly does not reference OasisBot); plugin-level fixes are covered by the
 scope contract tests plus the Windows CI build/regression run, not by a live two-character
 session (requires the Windows/game environment).
+
+## Per-character isolation, round 2: live-session cross-talk (acceptance 3 follow-up)
+
+Defect report: with one character attached (live session in the OasisBot process) and a
+second character in headless mode, the headless character's Configure dialog showed the
+attached character's inventory, map position and entity grid, and some toggles changed
+the attached character's live behavior.
+
+Demonstrated root causes and fixes (the Skills tab already implemented the correct
+pattern — "the snapshot wins unless the local session belongs to the edited character" —
+the other views did not):
+
+- **Inventory**: `UpdateInventoryList` preferred the local session whenever
+  `Game.Player.Inventory` existed, so the attached session's items were shown for every
+  character's dialog. It now uses the local fill only when the published snapshot
+  confirms the local session belongs to the edited character
+  (`LiveDataHub.CanUseLocalSession`); otherwise it serves the edited character's
+  snapshot (tab 0) with an honest empty state for categories that have no IPC source.
+  Live inventory row updates (`OnInventoryUpdate`) are likewise suppressed while
+  editing another character so the attached session's events cannot overwrite the
+  snapshot rows.
+- **Map**: `TryGetCurrentPosition` returned the local player's position whenever
+  `Game.Player` existed (both characters rendered at the attached session's
+  coordinates). Position now prefers the local session only when it belongs to the
+  edited character, then the snapshot, then honestly reports unavailable.
+  `PopulateMapAndGrid` (entity grid + entity markers + destination/walk-script/area
+  overlays) is skipped entirely while editing another character — spawn data has no
+  IPC source, so the grid stays honestly empty instead of showing the attached
+  session's surroundings. Click-to-move is gated the same way (it previously acted on
+  the attached session because `Game.Ready` was true), as is the debug navmesh render.
+- **Map collision toggle**: `checkEnableCollisions` wrote the process-global
+  `Kernel.EnableCollisionDetection` (a proxy over the *selected* profile's
+  GlobalConfig), so toggling it in one character's dialog immediately changed the
+  attached character's movement behavior and persisted into the attached profile's
+  global file. The preference is now a per-character nullable override
+  (`PlayerConfigProfile.EnableCollisionDetection`; null keeps the legacy global
+  behavior for untouched characters): the dialog always writes the profile, updates
+  the process-global toggle only outside an editing scope, and `MapPlugin` applies the
+  profile value on character load and on `OnSavePlayerConfig` (fired only on unscoped
+  threads — `Save()` is a no-op while scoped), covering both the attached save path and
+  the headless child's `reload_config`.
+- **Auto-select uniques timer**: enabling the checkbox wrote the profile correctly but
+  also armed `timerUniqueChecker` against the attached session (sounds / unique
+  selection in the other character's game). The timer is now armed only when the local
+  session belongs to the edited character.
+- **Skills**: hardened the snapshot/local branch so a failed or pending live query can
+  no longer fall through to the attached session's skill book, and payload skill/mastery
+  names now resolve through local reference data first (an instance may capture names
+  before its text table is ready, in which case `GetTranslation` returns the raw key —
+  this was the "1" placeholder visible in the headless dialog's skill list).
+- **Party**: the roster refresh displayed the attached session's party in the other
+  character's dialog and armed leave/banish/join/form/delete against it. The roster is
+  now cleared (honest empty — no roster over IPC) and every matching write control and
+  handler is gated on `CanUseLocalSession`; the matching LIST keeps working through the
+  snapshot/requester as before.
+- **Protection**: the bad-status/HP/MP skill combos were filled from the attached
+  session's skill book; they now resolve the edited character's book from the snapshot
+  through local reference data (same offline resolution as the Skills tab). The stat
+  point "Run" button allocates on the live session — it is disabled and guarded while
+  editing another character (cancel of a previously started run still works).
+- **Statistics**: rows without a snapshot value fell back to the attached session's
+  local calculators; they now show an honest "—" while editing another character
+  without a snapshot value.
+- **Chat**: sending a message is gated on the local session belonging to the edited
+  character, so the dialog can never send as the attached character.
+- **Central guard**: `LiveDataHub.CanUseLocalSession` — true outside an editing scope
+  (main window behavior unchanged), and inside a scope only when the published snapshot
+  confirms the local session's character matches the edited character.
+- **Tests**: `ConfigurationScopeTests.CollisionPreference_RoundTripsThroughClone_AndLegacyJsonStaysNull`
+  — legacy JSON deserializes the new override as null (backward compatible) and the
+  clone/equality path carries the override (save/cancel/switch + live-sync change
+  detection).
+
+Limitations: the tab visuals themselves cannot be automated from the test project (no
+OasisBot reference); plugin/view fixes are covered by the scope-contract tests plus the
+Windows CI build/regression run. A live two-character session (Windows/game
+environment) is required to confirm the rendered inventory/map/party states.

@@ -194,6 +194,13 @@ public static class PlayerConfig
         public QuestConfig Quests { get; set; } = new();
 
         public bool AutoSelectUniqueOnMap { get; set; } = false;
+
+        /// <summary>
+        ///     Per-character override for the navigation collision preference. Null keeps the
+        ///     process-global (GlobalConfig) behavior for characters that never changed it
+        ///     in the Configure Character dialog, preserving legacy configurations.
+        /// </summary>
+        public bool? EnableCollisionDetection { get; set; }
         public bool EnableCommandCenter { get; set; } = false;
         public string LastWhisper { get; set; } = string.Empty;
     }
