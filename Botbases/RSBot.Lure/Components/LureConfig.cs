@@ -20,8 +20,7 @@ internal static class LureConfig
 
     // Offline (no session yet) must not crash the getter nor hide the stored value;
     // the race restriction only applies while a session is running.
-    private static bool HowlingRaceAllowed =>
-        Game.Player == null || Game.Player.Race == ObjectCountry.Europe;
+    private static bool HowlingRaceAllowed => Game.Player == null || Game.Player.Race == ObjectCountry.Europe;
 
     public static bool UseNormalAttack
     {
