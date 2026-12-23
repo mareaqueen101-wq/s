@@ -313,7 +313,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             // must run on the UI thread, where an editing scope (if any) is active for the
             // Configure Character dialog.
             if (IsHandleCreated)
-                BeginInvoke(new Action(OnSetTrainingArea));
+                BeginInvoke(new System.Action(OnSetTrainingArea));
             return;
         }
 
@@ -637,7 +637,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             // Fired from the network thread-pool (character data) and other background
             // threads: run on the UI thread so the scope check sees the dialog state.
             if (IsHandleCreated)
-                BeginInvoke(new Action(OnLoadCharacter));
+                BeginInvoke(new System.Action(OnLoadCharacter));
             return;
         }
 
