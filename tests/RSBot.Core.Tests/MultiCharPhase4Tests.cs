@@ -265,6 +265,35 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
+    public async Task LiveDataHub_RefreshSnapshotAsync_UsesRefresher_AndKeepsLastSnapshotWithoutOne()
+    {
+        // While a Configure Character dialog is open, position reads re-query the edited
+        // character's session so "Get current position" reflects where it is now; without
+        // a dialog (no refresher) the last known snapshot is kept, never fabricated.
+        var previousCurrent = LiveDataHub.Current;
+        var previousRefresher = LiveDataHub.SnapshotRefresher;
+
+        try
+        {
+            LiveDataHub.Current = null;
+            LiveDataHub.SnapshotRefresher = null;
+            Assert.Null(await LiveDataHub.RefreshSnapshotAsync());
+
+            var fresh = new IpcLiveGameDataPayload { HasLiveSession = true, CharacterName = "Moriaa" };
+            LiveDataHub.SnapshotRefresher = () => Task.FromResult(fresh);
+
+            var result = await LiveDataHub.RefreshSnapshotAsync();
+            Assert.Same(fresh, result);
+            Assert.Same(fresh, LiveDataHub.Current);
+        }
+        finally
+        {
+            LiveDataHub.Current = previousCurrent;
+            LiveDataHub.SnapshotRefresher = previousRefresher;
+        }
+    }
+
+    [Fact]
     public async Task Ipc_ServerAndClient_FireDisconnectedOnce_And_UpdateUtcHeartbeat()
     {
         var pipeName = IpcPipeName.Create("p4-disc");

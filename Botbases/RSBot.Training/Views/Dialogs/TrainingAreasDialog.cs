@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.MultiChar.Ipc;
@@ -137,10 +138,16 @@ public partial class TrainingAreasDialog : UIWindowBase
             e.Cancel = true;
     }
 
-    private void createToolStripMenuItem_Click(object sender, EventArgs e)
+    private async void createToolStripMenuItem_Click(object sender, EventArgs e)
     {
-        if (!TryGetCurrentPosition(out var position))
+        var currentPosition = await ResolveCurrentPositionAsync();
+        if (currentPosition == null)
+        {
+            Log.Warn("[Training areas] No live position available for this character.");
             return;
+        }
+
+        var position = currentPosition.Value;
 
         using var dialog = new CreateTrainingAreaDialog();
 
@@ -186,34 +193,32 @@ public partial class TrainingAreasDialog : UIWindowBase
     }
 
     /// <summary>
-    ///     Tries to resolve the current position: the configured character's live snapshot
-    ///     while hosted in Configure Character, otherwise the locally logged-in character.
+    ///     Resolves the current position: the configured character's live snapshot (re-queried
+    ///     on demand so it reflects where the character is now) while hosted in Configure
+    ///     Character, otherwise the locally logged-in character. Null when no position source
+    ///     is available.
     /// </summary>
-    private static bool TryGetCurrentPosition(out Position position)
+    private static async Task<Position?> ResolveCurrentPositionAsync()
     {
-        position = default;
-
         if (PlayerConfig.IsScopeActive)
         {
-            var live = LiveDataHub.Current;
+            var live = await LiveDataHub.RefreshSnapshotAsync();
             if (live is not { HasLiveSession: true })
-                return false;
+                return null;
 
-            position = new Position
+            return new Position
             {
                 Region = new Region(live.RegionId),
                 XOffset = live.PosXOffset,
                 YOffset = live.PosYOffset,
                 ZOffset = live.PosZ,
             };
-            return true;
         }
 
         if (Game.Player == null)
-            return false;
+            return null;
 
-        position = Game.Player.Position;
-        return true;
+        return Game.Player.Position;
     }
 
     private void removeSelectedAreaToolStripMenuItem_Click(object sender, EventArgs e)

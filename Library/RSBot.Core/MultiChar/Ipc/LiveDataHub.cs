@@ -24,6 +24,42 @@ public static class LiveDataHub
     public static Func<byte, Task<IpcPartyMatchingPayload>> PartyMatchingRequester { get; set; }
 
     /// <summary>
+    ///     Async provider that re-queries the edited character's live session on demand,
+    ///     wired by the Configure Character dialog while it is open. Null when no dialog
+    ///     is open, which makes refresh requests fall back to the last known snapshot.
+    /// </summary>
+    public static Func<Task<IpcLiveGameDataPayload>> SnapshotRefresher { get; set; }
+
+    /// <summary>
+    ///     Re-queries the live snapshot through the dialog's provider (when open) and publishes
+    ///     it, so position reads after the character moves are fresh instead of the snapshot
+    ///     taken when the dialog opened. Falls back to the last known snapshot when no provider
+    ///     is available or the query fails — callers decide honestly from its HasLiveSession
+    ///     flag; nothing is fabricated here.
+    /// </summary>
+    public static async Task<IpcLiveGameDataPayload> RefreshSnapshotAsync()
+    {
+        IpcLiveGameDataPayload fresh = null;
+
+        if (SnapshotRefresher != null)
+        {
+            try
+            {
+                fresh = await SnapshotRefresher();
+            }
+            catch (Exception)
+            {
+                // Offline or query failure: keep the last known snapshot.
+            }
+        }
+
+        if (fresh != null)
+            Current = fresh;
+
+        return Current;
+    }
+
+    /// <summary>
     ///     True when this process's live game session may be used as the data source (and as
     ///     the target of runtime operations) for the view currently being edited: always
     ///     outside an editing scope (main window), and inside a scope only when the

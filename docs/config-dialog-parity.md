@@ -306,3 +306,40 @@ Limitations: the tab visuals themselves cannot be automated from the test projec
 OasisBot reference); plugin/view fixes are covered by the scope-contract tests plus the
 Windows CI build/regression run. A live two-character session (Windows/game
 environment) is required to confirm the rendered inventory/map/party states.
+
+## Per-character isolation, round 3: training area (acceptance 3 follow-up)
+
+The Training tab could display and then save the attached character's area into a
+headless character's profile ("set area on the headless character applies the attached
+character's area"):
+
+- **Root cause 1 (display)**: `PlayerConfig.IsScopeActive` is thread-static, but the
+  view's `OnSetTrainingArea`/`OnLoadCharacter` handlers were invoked directly from bot,
+  script, Python, CommandCenter, and network-pool threads — the scope check failed
+  there and the unscoped branch filled the coordinate fields with
+  `Kernel.Bot.Botbase.Area` (the attached character's runtime area). Both handlers now
+  marshal to the UI thread (`BeginInvoke`) before the scope check, so an open dialog
+  always resolves from its own character's configuration.
+- **Root cause 2 (stale fields)**: with no area configured for the edited character the
+  scoped handlers returned early and left the previous character's coordinates on
+  screen; `btnApplyArea_Click` then persisted them. The scoped handlers now clear the
+  fields instead (`ClearTrainingAreaFields`), and Apply refuses empty fields.
+- **Root cause 3 (reverse leak)**: `Botbase.Reload` (subscribed to
+  `OnSetTrainingArea`) and `ConfigSubscriber.ReloadSettings` (subscribed to
+  `OnSavePlayerConfig`) read `PlayerConfig.Profile` — on UI-thread fires during another
+  character's dialog that resolves to that character's working copy and pushed it into
+  the attached session's live botbase/bundles. Both now skip when
+  `PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession` (same guard shape as
+  the round-2 Map collision fix), so same-character saves still apply live.
+- **Freshness**: `LiveDataHub.SnapshotRefresher` (wired by the dialog, cleared on
+  close) lets `btnGetCurrent_Click` and the areas dialog's create action re-query the
+  edited character's live position on demand, so a position set after the dialog
+  opened is the character's current one; without a provider the last known snapshot is
+  kept and callers decide honestly from `HasLiveSession`.
+- **Tests**: `MultiCharPhase4Tests.LiveDataHub_RefreshSnapshotAsync_UsesRefresher_AndKeepsLastSnapshotWithoutOne`
+  — refresher is used while wired (publishes the fresh snapshot) and the last known
+  snapshot is kept when no dialog is open.
+
+Limitations: confirming the rendered two-character Training flow needs a live
+Windows/game session; the isolation contract itself is covered by the scope tests and
+the Windows CI build/regression run.

@@ -307,6 +307,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (IsDisposed || Disposing)
             return;
 
+        if (InvokeRequired)
+        {
+            // Fired from bot/script/network threads: the scope check and the text updates
+            // must run on the UI thread, where an editing scope (if any) is active for the
+            // Configure Character dialog.
+            if (IsHandleCreated)
+                BeginInvoke(new Action(OnSetTrainingArea));
+            return;
+        }
+
         var area = PlayerConfig.IsScopeActive ? null : Kernel.Bot?.Botbase?.Area;
 
         if (area == null)
@@ -317,7 +327,14 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             // skipped in that case.
             var configured = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
             if (configured == null)
+            {
+                // This character has no configured area yet: clear instead of leaving a
+                // previous character's coordinates on screen - Apply would save them into
+                // this character's profile.
+                if (PlayerConfig.IsScopeActive)
+                    ClearTrainingAreaFields();
                 return;
+            }
 
             txtXCoord.Text = configured.X.ToString("0.0");
             txtYCoord.Text = configured.Y.ToString("0.0");
@@ -393,7 +410,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     /// <param name="sender">The source of the event.</param>
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
-    private void btnGetCurrent_Click(object sender, EventArgs e)
+    private async void btnGetCurrent_Click(object sender, EventArgs e)
     {
         ushort region;
         float xOffset;
@@ -404,7 +421,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         {
             // Configure Character dialog: the position must come from the configured
             // character's own live session, never from a different logged-in character.
-            var live = LiveDataHub.Current;
+            // Re-query first so the position reflects where the character is NOW rather
+            // than where it was when the dialog opened.
+            var live = await LiveDataHub.RefreshSnapshotAsync();
+            if (IsDisposed || Disposing)
+                return;
+
             if (live is not { HasLiveSession: true })
             {
                 Log.Warn("No live session for this character: cannot read its current position.");
@@ -610,6 +632,15 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (IsDisposed || Disposing)
             return;
 
+        if (InvokeRequired)
+        {
+            // Fired from the network thread-pool (character data) and other background
+            // threads: run on the UI thread so the scope check sees the dialog state.
+            if (IsHandleCreated)
+                BeginInvoke(new Action(OnLoadCharacter));
+            return;
+        }
+
         if (PlayerConfig.IsScopeActive)
         {
             // Configure Character dialog: show the configured active area of the isolated
@@ -621,6 +652,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 txtYCoord.Text = activeArea.Y.ToString("0.0");
                 txtRadius.Text = activeArea.Radius.ToString();
                 txtRegion.Text = activeArea.Region.ToString();
+            }
+            else
+            {
+                // No area configured for this character yet: never show a previous
+                // character's coordinates (Apply would save them into this profile).
+                ClearTrainingAreaFields();
             }
         }
         else
@@ -639,6 +676,18 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         //Walkback
         txtWalkscript.Text = PlayerConfig.Profile.Training.WalkbackFile;
         btnRemove.Visible = !string.IsNullOrEmpty(txtWalkscript.Text);
+    }
+
+    /// <summary>
+    ///     Clears the training area coordinate fields so a character without a configured
+    ///     area never displays (or saves through Apply) another character's coordinates.
+    /// </summary>
+    private void ClearTrainingAreaFields()
+    {
+        txtXCoord.Text = string.Empty;
+        txtYCoord.Text = string.Empty;
+        txtRadius.Text = string.Empty;
+        txtRegion.Text = string.Empty;
     }
 
     /// <summary>

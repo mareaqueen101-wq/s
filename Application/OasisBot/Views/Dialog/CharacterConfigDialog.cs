@@ -108,6 +108,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         _config.Settings ??= new();
         _liveDataProvider = liveDataProvider;
 
+        // Position reads in hosted views re-query through this provider on demand so they
+        // reflect where the character is now, not where it was when the dialog opened.
+        LiveDataHub.SnapshotRefresher = liveDataProvider;
+
         // Scoped party matching: hosted views request list pages through the edited
         // character's instance instead of the manager process's own session.
         LiveDataHub.PartyMatchingRequester = partyMatchingProvider;
@@ -193,6 +197,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
 
             // The live-data snapshot belongs to this dialog session only.
             LiveDataHub.Current = null;
+            LiveDataHub.SnapshotRefresher = null;
             LiveDataHub.PartyMatchingRequester = null;
         }
 
