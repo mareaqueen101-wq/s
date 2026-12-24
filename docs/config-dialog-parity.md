@@ -365,7 +365,9 @@ dialog is open"):
   uses), the local session outside a scope or for the attached character's own
   dialog, and an honest empty list when neither source belongs to the edited
   character. Item tags stay `SkillInfo`, so add/remove buff and member-buff
-  resolution are unchanged.
+  resolution are unchanged. The snapshot fill clears the list and its groups first,
+  so repeated refreshes (dialog load, Query Live Data, add/remove buff) rebuild
+  instead of stacking duplicate sections.
 - The hide-lower-levels filter uses the payload's `IsLowLevel` (computed on the
   edited character's instance against its own mastery levels) instead of
   `SkillInfo.IsLowLevel()`, which reads the local session's masteries.

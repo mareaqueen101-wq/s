@@ -638,6 +638,12 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void PopulatePartyBuffSkillsFromSnapshot(IpcLiveGameDataPayload live)
     {
+        // Rebuild from scratch: every refresh (dialog load, Query Live Data, add/remove
+        // buff) must replace the list, never stack another copy of it.
+        listPartyBuffSkills.BeginUpdate();
+        listPartyBuffSkills.Items.Clear();
+        listPartyBuffSkills.Groups.Clear();
+
         var matched = new List<(IpcSkillInfo Known, SkillInfo Skill)>();
 
         foreach (var known in live.KnownSkills)
@@ -708,6 +714,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             item.LoadSkillImageAsync();
         }
+
+        listPartyBuffSkills.EndUpdate();
     }
 
     /// <summary>
