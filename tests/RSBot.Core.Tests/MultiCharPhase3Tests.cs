@@ -201,6 +201,32 @@ public sealed class MultiCharPhase3Tests : IDisposable
     }
 
     [Fact]
+    public async Task Ipc_MoveTo_ForwardsTargetPositionAndReturnsAck()
+    {
+        var pipeName = IpcPipeName.Create("phase3-move");
+        var handler = new Phase3FakeHandler(skillCount: 0, itemCount: 0);
+
+        using var server = new BotIpcServer(pipeName);
+        using var client = new BotIpcClient(pipeName, handler, telemetryIntervalMs: 500);
+
+        var acceptTask = server.WaitForConnectionAsync(5000);
+        await client.ConnectAsync(5000);
+        await acceptTask;
+
+        var ack = await server.MoveToAsync(
+            new IpcMoveToPayload { RegionId = 25000, XOffset = 100f, YOffset = -200f, ZOffset = 12f },
+            5000
+        );
+
+        Assert.True(ack.Success);
+        Assert.NotNull(handler.LastMoveTarget);
+        Assert.Equal((ushort)25000, handler.LastMoveTarget.RegionId);
+        Assert.Equal(100f, handler.LastMoveTarget.XOffset);
+        Assert.Equal(-200f, handler.LastMoveTarget.YOffset);
+        Assert.Equal(12f, handler.LastMoveTarget.ZOffset);
+    }
+
+    [Fact]
     public async Task BotManager_BatchControls_ExecuteIndependentlyWhenOneFails()
     {
         var store = new CharacterConfigStore(_configRoot, _userRoot);
@@ -570,6 +596,14 @@ public sealed class MultiCharPhase3Tests : IDisposable
         public IpcAckPayload ResumeBot() => new() { Success = true, Telemetry = GetTelemetry() };
 
         public IpcAckPayload ReloadConfig() => new() { Success = true, Telemetry = GetTelemetry() };
+
+        public IpcMoveToPayload LastMoveTarget { get; private set; }
+
+        public IpcAckPayload MoveTo(IpcMoveToPayload target)
+        {
+            LastMoveTarget = target;
+            return new IpcAckPayload { Success = target != null, Message = "Move forwarded." };
+        }
 
         public void RequestShutdown() { }
     }

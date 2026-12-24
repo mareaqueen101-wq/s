@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.Extensions;
 
 namespace RSBot.Core.MultiChar.Ipc;
 
@@ -115,6 +116,40 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
     /// plugin-registered provider (see <see cref="IpcCommandProviders.PartyMatchingList" />).
     /// </summary>
     public IpcPartyMatchingPayload GetPartyMatchingList(byte page) => CapturePartyMatchingList(page);
+
+    /// <summary>
+    /// Moves this process's own live character to a map position (click-to-move forwarded
+    /// from a Configure Character dialog editing this instance's character).
+    /// </summary>
+    public IpcAckPayload MoveTo(IpcMoveToPayload target) => TryMoveLocal(target);
+
+    /// <summary>
+    /// Moves this process's own live character to the given map position. Shared by the IPC
+    /// command handler and the in-process runtime; honest failure when no session is active.
+    /// </summary>
+    public static IpcAckPayload TryMoveLocal(IpcMoveToPayload target)
+    {
+        var player = Game.Player;
+        if (target == null || !Game.Ready || player == null)
+            return new IpcAckPayload { Success = false, Message = "No live character session to move." };
+
+        try
+        {
+            var destination = new Objects.Position(
+                new Objects.Region(target.RegionId),
+                target.XOffset,
+                target.YOffset,
+                target.ZOffset
+            );
+            return player.MoveTo(destination, false)
+                ? new IpcAckPayload { Success = true, Message = "Move requested." }
+                : new IpcAckPayload { Success = false, Message = "The live session rejected the move." };
+        }
+        catch (Exception ex)
+        {
+            return new IpcAckPayload { Success = false, Message = ex.Message };
+        }
+    }
 
     /// <summary>
     /// Captures real learned skills, active position, party members, and inventory items from the
@@ -258,6 +293,143 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
             payload.IsPartial = true;
             payload.Warnings.Add($"Inventory snapshot incomplete: {ex.Message}");
             Log.Debug($"[IPC] Unable to snapshot inventory items: {ex.Message}");
+        }
+
+        try
+        {
+            const int maxMapEntities = 160;
+            var playerPosition = player.Position;
+            var mapEntitiesCapped = false;
+
+            void AddEntity(
+                IpcMapEntityKind kind,
+                string name,
+                string typeLabel,
+                byte level,
+                Objects.Position position,
+                float maxDistance
+            )
+            {
+                if (playerPosition.DistanceTo(position) > maxDistance)
+                    return;
+
+                if (payload.MapEntities.Count >= maxMapEntities)
+                {
+                    mapEntitiesCapped = true;
+                    return;
+                }
+
+                payload.MapEntities.Add(
+                    new IpcMapEntityInfo
+                    {
+                        Kind = kind,
+                        Name = name ?? string.Empty,
+                        TypeLabel = typeLabel ?? string.Empty,
+                        Level = level,
+                        RegionId = position.Region.Id,
+                        XOffset = position.XOffset,
+                        YOffset = position.YOffset,
+                        ZOffset = position.ZOffset,
+                    }
+                );
+            }
+
+            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedMonster>(out var monsters))
+            {
+                foreach (var entry in monsters)
+                {
+                    var isUnique = entry.Rarity is Objects.MonsterRarity.Unique or Objects.MonsterRarity.Unique2;
+                    var kind = isUnique ? IpcMapEntityKind.Unique : IpcMapEntityKind.Monster;
+                    AddEntity(
+                        kind,
+                        entry.Record?.GetRealName(),
+                        entry.Rarity.GetName(),
+                        entry.Record?.Level ?? 0,
+                        entry.Movement.Source,
+                        150f
+                    );
+                }
+            }
+
+            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPlayer>(out var players))
+            {
+                foreach (var entry in players)
+                {
+                    if (Game.Party?.GetMemberByName(entry.Name) != null)
+                        continue;
+
+                    AddEntity(IpcMapEntityKind.Player, entry.Name, "Player", 0, entry.Movement.Source, 150f);
+                }
+            }
+
+            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedNpcNpc>(out var npcs))
+            {
+                foreach (var entry in npcs)
+                {
+                    AddEntity(
+                        IpcMapEntityKind.Npc,
+                        entry.Record?.GetRealName(),
+                        entry.UniqueId.ToString(),
+                        entry.Record?.Level ?? 0,
+                        entry.Movement.Source,
+                        150f
+                    );
+                }
+            }
+
+            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedCos>(out var coses))
+            {
+                foreach (var entry in coses)
+                {
+                    // Avoid painting the main player's own vehicle.
+                    if (Game.Player.Vehicle?.UniqueId == entry.UniqueId)
+                        continue;
+
+                    AddEntity(
+                        IpcMapEntityKind.Cos,
+                        entry.Name,
+                        entry.Record?.GetRealName(),
+                        entry.Record?.Level ?? 0,
+                        entry.Movement.Source,
+                        150f
+                    );
+                }
+            }
+
+            if (Game.Party?.Members != null)
+            {
+                foreach (var member in Game.Party.Members.ToArray())
+                {
+                    if (member.Name == player.Name)
+                        continue;
+
+                    AddEntity(IpcMapEntityKind.Party, member.Name, "Party Member", member.Level, member.Position, 50f);
+                }
+            }
+
+            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPortal>(out var portals))
+            {
+                foreach (var entry in portals)
+                {
+                    AddEntity(
+                        IpcMapEntityKind.Portal,
+                        entry.Record?.GetRealName(),
+                        "Teleport",
+                        0,
+                        entry.Movement.Source,
+                        150f
+                    );
+                }
+            }
+
+            if (mapEntitiesCapped)
+                payload.Warnings.Add($"Map entities capped at {maxMapEntities} nearby spawns.");
+        }
+        catch (Exception ex)
+        {
+            payload.IsPartial = true;
+            payload.Warnings.Add($"Map entity snapshot incomplete: {ex.Message}");
+            Log.Debug($"[IPC] Unable to snapshot map entities: {ex.Message}");
         }
 
         var stateTags = new List<string>();

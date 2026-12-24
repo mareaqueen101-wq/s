@@ -455,6 +455,34 @@ public sealed class ProcessBotRuntime : IBotInstanceRuntime
         }
     }
 
+    public async Task<IpcAckPayload> MoveToAsync(IpcMoveToPayload target, CancellationToken token)
+    {
+        BotIpcServer server;
+        lock (_sync)
+            server = _ipcServer;
+
+        if (server == null || !server.IsConnected)
+        {
+            return new IpcAckPayload
+            {
+                Success = false,
+                Message = "Child process IPC channel is not connected. Start the instance first.",
+            };
+        }
+
+        try
+        {
+            return await server.MoveToAsync(target, _ipcCommandTimeoutMs, token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_telemetryLock)
+                _lastIpcError = ex.Message;
+
+            return new IpcAckPayload { Success = false, Message = $"Failed to forward move over IPC: {ex.Message}" };
+        }
+    }
+
     public BotRuntimePollResult PollStatus()
     {
         Process process;

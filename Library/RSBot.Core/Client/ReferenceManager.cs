@@ -18,7 +18,12 @@ public class ReferenceManager
 {
     private const string ServerDep = "server_dep\\silkroad\\textdata";
 
-    public int LanguageTab { get; set; }
+    /// <summary>
+    ///     Translation column override (-1 = use the client-type default). Set explicitly by
+    ///     the UI loader and headless instances from the configured translation index; the
+    ///     sentinel default keeps an unset manager from silently reading column 0.
+    /// </summary>
+    public int LanguageTab { get; set; } = -1;
 
     public Dictionary<string, RefText> TextData { get; } = new(70000);
     public Dictionary<uint, RefObjChar> CharacterData { get; } = new(20000);

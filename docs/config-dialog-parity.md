@@ -374,3 +374,39 @@ dialog is open"):
 - **Limitation**: plugin views are not referenced by the test project, so this is
   covered by the Windows CI build/regression run; confirming the rendered
   two-character Buffing tab needs a live session.
+
+## Per-character isolation, round 5: headless inventory names and Map tab parity
+
+Two headless-only defects in the Configure Character dialog (both correct while
+attached to the edited character's own session):
+
+- **Inventory names rendered as "1"**: headless instances start through
+  `BotCL.Initialize`, which called `ReferenceManager.Load()` without a translation
+  index, so `RefText` read language column 0 — the `Service` column — for every
+  string; each `GetTranslation` returned "1" and that placeholder went into the
+  live-data payload's `IpcItemInfo.Name`. Fixed twice over: `BotCL` now applies
+  `GlobalConfig.Profile.TranslationIndex` exactly like the UI loader (and
+  `LanguageTab` defaults to -1 so an unset manager can never silently read column
+  0), and the dialog's payload rows resolve the item name from this process's own
+  reference data first, falling back to the payload name and then `Item #id`,
+  never showing the "0"/"1" placeholders.
+- **Map tab showed only the background image**: the snapshot path previously
+  cleared the grid and skipped all markers ("the live-data snapshot carries no
+  spawn data"), the player-arrow image load could fail silently in a manager
+  process, and map clicks were gated on a local session. Now:
+  - `IpcLiveGameDataPayload.MapEntities` carries nearby spawns (monsters/uniques,
+    players, party, NPCs, COS, portals — name, type label, level, position,
+    captured on the instance within the same 150/50 distance gates the live
+    render uses, capped at 160), and the dialog fills the grid and draws the
+    shared minimap markers from it, honoring the same combo filter.
+  - `EnsureEntityImages` initializes the media archive on demand and falls back
+    to drawn stand-ins for missing sign files, so the player arrow always
+    renders (rotation still only from a live movement state — never fabricated).
+  - Click-to-move is forwarded over a new `move_to` IPC command
+    (`IpcMoveToPayload` → `IBotIpcCommandHandler.MoveTo` → `Player.MoveTo` on the
+    owning instance) through `LiveDataHub.MoveToRequester`, wired by the dialog
+    like the snapshot refresher; the local-session path is unchanged.
+- **Tests**: payload round-trip covers `MapEntities` (kind enum included) and a
+  Phase 3 pipe test asserts `move_to` forwards the target position and returns
+  the handler's ack. The dialog views themselves are not referenced by the test
+  project, so rendered confirmation still needs a live headless instance.

@@ -237,7 +237,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     /// <summary>
     ///     Loads the entity marker images from the media PK2 on first use, so the map can
-    ///     render in a headless manager where no login event ever fired.
+    ///     render in a headless manager where no login event ever fired. Missing archives or
+    ///     files degrade to drawn stand-ins instead of silently losing the player arrow.
     /// </summary>
     private void EnsureEntityImages()
     {
@@ -246,22 +247,65 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         try
         {
-            _mapEntityImages = new[]
+            if (Game.MediaPk2 == null)
+                Game.InitializeArchiveFiles();
+
+            if (Game.MediaPk2 == null)
+                return; // Archives unavailable right now; retry on the next tick.
+
+            var files = new[]
             {
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_character.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_animal.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_npc.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_otherplayer.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_monster.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_party.ddj").ToImage(),
-                Game.MediaPk2.GetFile("interface\\minimap\\mm_sign_unique.ddj").ToImage(),
+                "interface\\minimap\\mm_sign_character.ddj",
+                "interface\\minimap\\mm_sign_animal.ddj",
+                "interface\\minimap\\mm_sign_npc.ddj",
+                "interface\\minimap\\mm_sign_otherplayer.ddj",
+                "interface\\minimap\\mm_sign_monster.ddj",
+                "interface\\minimap\\mm_sign_unique.ddj",
+                "interface\\minimap\\mm_sign_party.ddj",
+                "interface\\minimap\\mm_sign_unique.ddj",
             };
+            var colors = new[]
+            {
+                Color.White,
+                Color.LimeGreen,
+                Color.Gold,
+                Color.DeepSkyBlue,
+                Color.OrangeRed,
+                Color.MediumPurple,
+                Color.Cyan,
+                Color.MediumPurple,
+            };
+
+            var images = new Image[files.Length];
+            for (var i = 0; i < files.Length; i++)
+            {
+                images[i] = Game.MediaPk2.TryGetFile(files[i], out var file)
+                    ? file.ToImage()
+                    : CreateMarkerFallback(colors[i]);
+            }
+
+            _mapEntityImages = images;
         }
         catch (Exception ex)
         {
             Log.Debug($"[Map] Unable to load entity marker images: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    ///     Draws a simple marker stand-in when the media archive lacks a minimap sign file,
+    ///     so the player arrow and entity markers still render instead of disappearing.
+    /// </summary>
+    private static Image CreateMarkerFallback(Color color)
+    {
+        var bitmap = new Bitmap(12, 12);
+        using var gfx = Graphics.FromImage(bitmap);
+        using var brush = new SolidBrush(color);
+        using var pen = new Pen(Color.Black, 1);
+        gfx.SmoothingMode = SmoothingMode.AntiAlias;
+        gfx.FillEllipse(brush, 1, 1, 10, 10);
+        gfx.DrawEllipse(pen, 1, 1, 10, 10);
+        return bitmap;
     }
 
     /// <summary>
@@ -419,13 +463,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private void PopulateMapAndGrid(Graphics graphics)
     {
         // Spawn data belongs to this process's own session: while the dialog edits a
-        // different character, the grid and entity markers stay honestly empty because the
-        // live-data snapshot carries no spawn data over IPC.
+        // different character, the grid and entity markers are served from the live-data
+        // snapshot (captured over IPC) instead of this process's spawns.
         if (!LiveDataHub.CanUseLocalSession)
         {
-            lvMonster.BeginUpdate();
-            lvMonster.Items.Clear();
-            lvMonster.EndUpdate();
+            PopulateMapAndGridFromSnapshot(graphics);
             return;
         }
 
@@ -571,6 +613,89 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 lvMonster.Items[selectedIndex].Selected = true;
         }
     }
+
+    /// <summary>
+    ///     Fills the grid and entity markers from the edited character's live-data snapshot
+    ///     while this process has no session of its own (Configure dialog in a headless
+    ///     manager). Filter and marker choices mirror the live spawn loops above.
+    /// </summary>
+    private void PopulateMapAndGridFromSnapshot(Graphics graphics)
+    {
+        var live = LiveDataHub.Current;
+
+        int topIndex = lvMonster.TopItem?.Index ?? 0;
+        int selectedIndex = lvMonster.SelectedIndices.Count > 0 ? lvMonster.SelectedIndices[0] : -1;
+
+        lvMonster.BeginUpdate();
+        lvMonster.Items.Clear();
+
+        try
+        {
+            if (!PlayerConfig.IsScopeActive || live is not { HasLiveSession: true })
+                return;
+
+            var view = comboViewType.SelectedIndex;
+            foreach (var entity in live.MapEntities)
+            {
+                if (!IsSnapshotKindVisible(view, entity.Kind))
+                    continue;
+
+                var position = new Position(
+                    new Region(entity.RegionId),
+                    entity.XOffset,
+                    entity.YOffset,
+                    entity.ZOffset
+                );
+                AddGridItem(entity.Name, entity.TypeLabel, entity.Level, position);
+                DrawPointAt(graphics, position, SnapshotMarkerIndex(entity.Kind));
+            }
+        }
+        finally
+        {
+            lvMonster.EndUpdate();
+
+            if (lvMonster.Items.Count > 0)
+            {
+                if (topIndex < lvMonster.Items.Count)
+                    lvMonster.TopItem = lvMonster.Items[topIndex];
+
+                if (selectedIndex >= 0 && selectedIndex < lvMonster.Items.Count)
+                    lvMonster.Items[selectedIndex].Selected = true;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Maps the combo view filter (Monsters/Players/Party/NPCs/COS/Portals/All) onto the
+    ///     snapshot entity kinds, mirroring the live render loops.
+    /// </summary>
+    private static bool IsSnapshotKindVisible(int view, IpcMapEntityKind kind) =>
+        view switch
+        {
+            0 => kind is IpcMapEntityKind.Monster or IpcMapEntityKind.Unique,
+            1 => kind == IpcMapEntityKind.Player,
+            2 => kind == IpcMapEntityKind.Party,
+            3 => kind == IpcMapEntityKind.Npc,
+            4 => kind == IpcMapEntityKind.Cos,
+            5 => kind == IpcMapEntityKind.Portal,
+            _ => true,
+        };
+
+    /// <summary>
+    ///     Maps a snapshot entity kind onto the shared minimap marker index used by the live
+    ///     render path.
+    /// </summary>
+    private static int SnapshotMarkerIndex(IpcMapEntityKind kind) =>
+        kind switch
+        {
+            IpcMapEntityKind.Monster => 4,
+            IpcMapEntityKind.Unique => 5,
+            IpcMapEntityKind.Player => 3,
+            IpcMapEntityKind.Npc => 2,
+            IpcMapEntityKind.Cos => 1,
+            IpcMapEntityKind.Party => 6,
+            _ => 7,
+        };
 
     private Image LoadSectorImage(string sectorImgName)
     {
@@ -726,7 +851,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         {
             matrix.RotateAt(angle, new PointF(sizedBitmap.Width / 2, sizedBitmap.Height / 2));
 
-            sizedBitmap.SetResolution(image.HorizontalResolution, image.VerticalResolution);
+            // Some decoders report a zero resolution, which makes SetResolution throw and
+            // would silently swallow the marker draw that follows this rotation.
+            if (image.HorizontalResolution > 0 && image.VerticalResolution > 0)
+                sizedBitmap.SetResolution(image.HorizontalResolution, image.VerticalResolution);
 
             using (var graphics = Graphics.FromImage(sizedBitmap))
             {
@@ -822,15 +950,39 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void mapCanvas_MouseClick(object sender, MouseEventArgs e)
     {
-        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
+        if (LiveDataHub.CanUseLocalSession)
+        {
+            if (!Game.Ready || Game.Player == null)
+                return;
+
+            var position = Game.Player.Movement.Source;
+            position.XOffset =
+                Game.Player.Movement.Source.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
+            position.YOffset =
+                Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
+
+            Game.Player.MoveTo(position, false);
+            return;
+        }
+
+        // Headless manager: forward the click to the edited character's own instance so the
+        // move happens on the session that owns the character being configured.
+        if (!PlayerConfig.IsScopeActive || LiveDataHub.MoveToRequester == null || !_hasRenderPosition)
             return;
 
-        var position = Game.Player.Movement.Source;
-        position.XOffset =
-            Game.Player.Movement.Source.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
-        position.YOffset = Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
+        var target = _renderPosition;
+        target.XOffset = _renderPosition.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
+        target.YOffset = _renderPosition.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
 
-        Game.Player.MoveTo(position, false);
+        _ = LiveDataHub.MoveToRequester(
+            new IpcMoveToPayload
+            {
+                RegionId = _renderPosition.Region.Id,
+                XOffset = target.XOffset,
+                YOffset = target.YOffset,
+                ZOffset = _renderPosition.ZOffset,
+            }
+        );
     }
 
     private void checkEnableCollisions_CheckedChanged(object sender, EventArgs e)

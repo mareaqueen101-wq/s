@@ -24,6 +24,13 @@ public static class LiveDataHub
     public static Func<byte, Task<IpcPartyMatchingPayload>> PartyMatchingRequester { get; set; }
 
     /// <summary>
+    /// Async provider that forwards a map click-to-move to the edited character's own instance
+    /// while a Configure Character dialog is open. Null when no dialog is open, which makes
+    /// the map ignore clicks instead of acting on this process's own session.
+    /// </summary>
+    public static Func<IpcMoveToPayload, Task<bool>> MoveToRequester { get; set; }
+
+    /// <summary>
     ///     Async provider that re-queries the edited character's live session on demand,
     ///     wired by the Configure Character dialog while it is open. Null when no dialog
     ///     is open, which makes refresh requests fall back to the last known snapshot.

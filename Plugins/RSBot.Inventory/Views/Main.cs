@@ -380,7 +380,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void AddPayloadItem(IpcItemInfo info)
     {
-        var name = info.Name;
+        // Prefer this process's own reference data (its translation index is configured) and
+        // fall back to the payload name captured by the instance. Placeholder translations
+        // from an instance that read the wrong language column ("0"/"1") are never shown.
+        var localName = Game.ReferenceManager.GetRefObjCommon(info.ItemId)?.GetRealName();
+        var name = FirstUsableName(localName, info.Name, $"Item #{info.ItemId}");
         if (info.OptLevel > 0)
             name += " (+" + info.OptLevel + ")";
 
@@ -400,6 +404,23 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         var imageKey = string.IsNullOrEmpty(info.CodeName) ? "item:" + info.ItemId : info.CodeName;
         lvItem.LoadItemImageFromMedia(info.IconFile, imageKey);
+    }
+
+    /// <summary>
+    ///     Returns the first candidate that is a real display name, skipping empty values and
+    ///     the placeholder translations ("0"/"1") produced by a wrong language column.
+    /// </summary>
+    private static string FirstUsableName(params string[] candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || candidate == "0" || candidate == "1")
+                continue;
+
+            return candidate;
+        }
+
+        return string.Empty;
     }
 
     /// <summary>

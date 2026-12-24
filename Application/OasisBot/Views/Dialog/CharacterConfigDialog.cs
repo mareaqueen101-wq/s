@@ -97,7 +97,8 @@ public sealed partial class CharacterConfigDialog : UIWindow
         CharacterProfile profile,
         CharacterConfiguration configuration,
         Func<Task<IpcLiveGameDataPayload>> liveDataProvider = null,
-        Func<byte, Task<IpcPartyMatchingPayload>> partyMatchingProvider = null
+        Func<byte, Task<IpcPartyMatchingPayload>> partyMatchingProvider = null,
+        Func<IpcMoveToPayload, Task<bool>> moveToProvider = null
     )
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -115,6 +116,10 @@ public sealed partial class CharacterConfigDialog : UIWindow
         // Scoped party matching: hosted views request list pages through the edited
         // character's instance instead of the manager process's own session.
         LiveDataHub.PartyMatchingRequester = partyMatchingProvider;
+
+        // Scoped click-to-move: the Map tab forwards map clicks to the edited character's
+        // own instance instead of acting on the manager process's (possibly other) session.
+        LiveDataHub.MoveToRequester = moveToProvider;
 
         _originalSettings = CharacterConfiguration.CloneSettings(_config.Settings);
 
@@ -199,6 +204,7 @@ public sealed partial class CharacterConfigDialog : UIWindow
             LiveDataHub.Current = null;
             LiveDataHub.SnapshotRefresher = null;
             LiveDataHub.PartyMatchingRequester = null;
+            LiveDataHub.MoveToRequester = null;
         }
 
         base.OnFormClosing(e);

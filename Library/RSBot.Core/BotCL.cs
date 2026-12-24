@@ -12,6 +12,10 @@ namespace RSBot.Core
             Kernel.Initialize();
             Game.Initialize();
             Game.InitializeArchiveFiles();
+            // Mirror the UI's translation selection: without this, RefText falls back to
+            // language column 0 (the Service column) and every GetTranslation returns "1"
+            // in headless instances, which then leaks into live-data payloads.
+            Game.ReferenceManager.LanguageTab = GlobalConfig.Profile.TranslationIndex;
             Game.ReferenceManager.Load();
             Kernel.PluginManager.LoadAssemblies(true);
             Kernel.BotbaseManager.LoadAssemblies(true);

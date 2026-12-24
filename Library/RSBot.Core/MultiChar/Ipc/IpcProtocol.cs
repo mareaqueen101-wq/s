@@ -41,6 +41,7 @@ public static class IpcCommandTypes
     public const string ReloadConfig = "reload_config";
     public const string GetLiveData = "get_live_data";
     public const string GetPartyMatching = "get_party_matching";
+    public const string MoveTo = "move_to";
     public const string Shutdown = "shutdown";
     public const string StatusUpdate = "status_update";
     public const string LogEntry = "log_entry";
@@ -374,6 +375,48 @@ public sealed class IpcPartyMatchingResponse
     public IpcPartyMatchingPayload Data { get; set; }
 }
 
+/// <summary>
+/// Map marker categories mirrored from the live spawn render path so the Map tab can filter
+/// and draw snapshot entities exactly like it draws this process's own spawns.
+/// </summary>
+public enum IpcMapEntityKind
+{
+    Monster,
+    Unique,
+    Player,
+    Npc,
+    Cos,
+    Party,
+    Portal,
+}
+
+/// <summary>
+/// One nearby entity captured for the Map tab's grid and markers while the dialog edits a
+/// character whose live session runs in another process.
+/// </summary>
+public sealed class IpcMapEntityInfo
+{
+    public IpcMapEntityKind Kind { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string TypeLabel { get; set; } = string.Empty;
+    public byte Level { get; set; }
+    public ushort RegionId { get; set; }
+    public float XOffset { get; set; }
+    public float YOffset { get; set; }
+    public float ZOffset { get; set; }
+}
+
+/// <summary>
+/// Target of a map click-to-move forwarded to the edited character's own instance.
+/// </summary>
+public sealed class IpcMoveToPayload
+{
+    public ushort RegionId { get; set; }
+    public float XOffset { get; set; }
+    public float YOffset { get; set; }
+    public float ZOffset { get; set; }
+}
+
 public sealed class IpcLiveGameDataPayload
 {
     public bool HasLiveSession { get; set; }
@@ -410,6 +453,12 @@ public sealed class IpcLiveGameDataPayload
     public System.Collections.Generic.List<IpcSkillInfo> KnownSkills { get; set; } = new();
     public System.Collections.Generic.List<string> PartyMembers { get; set; } = new();
     public System.Collections.Generic.List<IpcItemInfo> InventoryItems { get; set; } = new();
+
+    /// <summary>
+    /// Nearby spawns (monsters, players, party, NPCs, COS, portals) captured around the
+    /// character for the Map tab while this process has no session of its own.
+    /// </summary>
+    public System.Collections.Generic.List<IpcMapEntityInfo> MapEntities { get; set; } = new();
 
     /// <summary>
     ///     Statistics calculator values captured from the instance's session.

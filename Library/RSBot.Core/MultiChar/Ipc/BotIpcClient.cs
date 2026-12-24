@@ -275,6 +275,19 @@ public sealed class BotIpcClient : IDisposable
                         // Pipe may already have closed.
                     }
                     return;
+                case IpcCommandTypes.MoveTo:
+                    var moveTarget = request.Payload?.ToObject<IpcMoveToPayload>();
+                    var moveAck = _handler.MoveTo(moveTarget);
+                    var moveResponse = IpcMessage.CreateResponse(request.Id, IpcCommandTypes.MoveTo, moveAck);
+                    try
+                    {
+                        await WriteMessageAsync(moveResponse, token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Pipe may already have closed.
+                    }
+                    return;
                 case IpcCommandTypes.Shutdown:
                     ack = new IpcAckPayload
                     {

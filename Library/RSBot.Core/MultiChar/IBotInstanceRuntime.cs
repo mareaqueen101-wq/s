@@ -64,4 +64,13 @@ public interface IBotInstanceRuntime : IDisposable
                 Message = "Party matching query is not supported by this runtime.",
             }
         );
+
+    /// <summary>
+    /// Moves the runtime's live character to a map position (click-to-move from the Configure
+    /// Character dialog). Returns an honest failure when the move is not supported.
+    /// </summary>
+    Task<Ipc.IpcAckPayload> MoveToAsync(Ipc.IpcMoveToPayload target, CancellationToken token) =>
+        Task.FromResult(
+            new Ipc.IpcAckPayload { Success = false, Message = "Move-to is not supported by this runtime." }
+        );
 }

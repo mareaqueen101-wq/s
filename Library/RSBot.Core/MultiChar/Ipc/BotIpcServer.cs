@@ -188,6 +188,17 @@ public sealed class BotIpcServer : IDisposable
             };
     }
 
+    public async Task<IpcAckPayload> MoveToAsync(
+        IpcMoveToPayload target,
+        int timeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,
+        CancellationToken token = default
+    )
+    {
+        var response = await SendCommandAsync(IpcCommandTypes.MoveTo, target, timeoutMs, token).ConfigureAwait(false);
+        return response.ReadPayload<IpcAckPayload>()
+            ?? new IpcAckPayload { Success = false, Message = "Empty IPC move response." };
+    }
+
     public async Task<IpcAckPayload> SendAckCommandAsync(
         string commandType,
         int timeoutMs = IpcProtocolConstants.DefaultCommandTimeoutMs,

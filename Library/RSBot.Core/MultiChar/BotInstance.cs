@@ -500,6 +500,11 @@ public sealed class BotInstance : IDisposable
             ? Task.FromResult(new Ipc.IpcPartyMatchingPayload { Success = false, Message = "Instance is disposed." })
             : _runtime.RequestPartyMatchingListAsync(page, token);
 
+    public Task<Ipc.IpcAckPayload> MoveToAsync(Ipc.IpcMoveToPayload target, CancellationToken token) =>
+        _disposed
+            ? Task.FromResult(new Ipc.IpcAckPayload { Success = false, Message = "Instance is disposed." })
+            : _runtime.MoveToAsync(target, token);
+
     public void AppendLog(LogLevel level, string message)
     {
         string id;

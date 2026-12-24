@@ -620,6 +620,20 @@ public sealed class MultiCharPhase4Tests : IDisposable
             {
                 new IpcStatisticInfo { Name = "Kills", Value = 123.5 },
             },
+            MapEntities =
+            {
+                new IpcMapEntityInfo
+                {
+                    Kind = IpcMapEntityKind.Unique,
+                    Name = "Lord Yarkan",
+                    TypeLabel = "Unique",
+                    Level = 80,
+                    RegionId = 25000,
+                    XOffset = 100f,
+                    YOffset = -200f,
+                    ZOffset = 12f,
+                },
+            },
         };
 
         var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
@@ -646,6 +660,16 @@ public sealed class MultiCharPhase4Tests : IDisposable
         var statistic = Assert.Single(roundTripped.Statistics);
         Assert.Equal("Kills", statistic.Name);
         Assert.Equal(123.5, statistic.Value);
+
+        var entity = Assert.Single(roundTripped.MapEntities);
+        Assert.Equal(IpcMapEntityKind.Unique, entity.Kind);
+        Assert.Equal("Lord Yarkan", entity.Name);
+        Assert.Equal("Unique", entity.TypeLabel);
+        Assert.Equal((byte)80, entity.Level);
+        Assert.Equal((ushort)25000, entity.RegionId);
+        Assert.Equal(100f, entity.XOffset);
+        Assert.Equal(-200f, entity.YOffset);
+        Assert.Equal(12f, entity.ZOffset);
     }
 
     [Fact]

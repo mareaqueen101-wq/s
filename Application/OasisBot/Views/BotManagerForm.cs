@@ -692,7 +692,9 @@ public sealed class BotManagerForm : UIWindow
                 _manager.GetLiveGameDataAsync(profile.Id);
             Task<RSBot.Core.MultiChar.Ipc.IpcPartyMatchingPayload> QueryPartyMatching(byte page) =>
                 _manager.RequestPartyMatchingListAsync(profile.Id, page);
-            using var dialog = new CharacterConfigDialog(profile, config, QueryLive, QueryPartyMatching)
+            async Task<bool> MoveTo(RSBot.Core.MultiChar.Ipc.IpcMoveToPayload target) =>
+                (await _manager.MoveToAsync(profile.Id, target)).Success;
+            using var dialog = new CharacterConfigDialog(profile, config, QueryLive, QueryPartyMatching, MoveTo)
             {
                 Icon = Icon,
             };
