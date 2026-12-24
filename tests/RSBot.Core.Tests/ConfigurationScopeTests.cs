@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Threading.Tasks;
+using System.Threading;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.MultiChar;
@@ -107,14 +107,17 @@ public sealed class ConfigurationScopeTests
                 var activeOnOtherThread = false;
                 var sawWorkingCopyOnOtherThread = false;
                 string whisperOnOtherThread = null;
-                Task.Run(() =>
-                    {
-                        activeOnOtherThread = PlayerConfig.IsScopeActive;
-                        sawWorkingCopyOnOtherThread = ReferenceEquals(PlayerConfig.Profile, workingCopy);
-                        whisperOnOtherThread = PlayerConfig.Profile.LastWhisper;
-                    })
-                    .GetAwaiter()
-                    .GetResult();
+
+                // A dedicated thread (not a pool task) has a pristine thread-static state
+                // and cannot be inlined onto this test thread, which holds the active scope.
+                var readerThread = new Thread(() =>
+                {
+                    activeOnOtherThread = PlayerConfig.IsScopeActive;
+                    sawWorkingCopyOnOtherThread = ReferenceEquals(PlayerConfig.Profile, workingCopy);
+                    whisperOnOtherThread = PlayerConfig.Profile.LastWhisper;
+                });
+                readerThread.Start();
+                readerThread.Join();
 
                 Assert.False(activeOnOtherThread);
                 Assert.False(sawWorkingCopyOnOtherThread);

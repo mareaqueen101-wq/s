@@ -202,19 +202,29 @@ public class CommandCenterTests : IDisposable
     {
         var callerThread = Environment.CurrentManagedThreadId;
         var execThread = callerThread;
+        using var handlerStarted = new ManualResetEventSlim(false);
 
         CommandResult AsyncHandler(IReadOnlyList<string> _, bool __)
         {
             execThread = Environment.CurrentManagedThreadId;
+            handlerStarted.Set();
             return CommandResult.Ok("done", "bg");
         }
 
         var asyncCmd = new ArgsCommand("bg", Array.Empty<string>(), "bg", "Runs async", AsyncHandler);
         Assert.True(CommandManager.Register(asyncCmd, out _));
 
-        var result = await CommandManager.ExecuteCommandAsync("bg", silent: true);
-        Assert.Equal(CommandExecutionStatus.Success, result.Status);
+        var pending = CommandManager.ExecuteCommandAsync("bg", silent: true);
+
+        // Keep this (pool) caller thread busy until the handler has started elsewhere, so
+        // the handler can neither run on the caller's stack nor be assigned the caller's
+        // still-in-use thread id — a plain thread-id comparison races with id reuse once
+        // the test awaits.
+        Assert.True(handlerStarted.Wait(TimeSpan.FromSeconds(10)));
         Assert.NotEqual(callerThread, execThread);
+
+        var result = await pending;
+        Assert.Equal(CommandExecutionStatus.Success, result.Status);
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
