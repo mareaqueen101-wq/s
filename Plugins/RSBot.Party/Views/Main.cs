@@ -46,6 +46,18 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private ListViewItem _selectedBuffingGroup;
 
     /// <summary>
+    ///     Skill groups that are party buffs even though their reference record does not
+    ///     carry the party-target flag (marches and holy spells).
+    /// </summary>
+    private static readonly string[] PartyBuffAdditionalSkillGroups =
+    [
+        "SKILL_EU_BARD_SPEEDUPA_MSPEED_A", //Moving March
+        "SKILL_EU_BARD_SPEEDUPA_MSPEED_B", //Swing March
+        "SKILL_EU_CLERIC_SAINTA_ABNORMAL_B", //Holy Spell
+        "SKILL_EU_CLERIC_SAINTA_ABNORMAL_B_1", //God's Spell
+    ];
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="Main" /> class.
     /// </summary>
     public Main()
@@ -513,17 +525,33 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Load party related buffs
-    /// </summary>
-    /// <summary>
-    ///     Loads the skills.
+    ///     Loads the party-buff skills of the character this view belongs to: the local
+    ///     session outside an editing scope (and for the attached character's own dialog),
+    ///     the configured character's live-data snapshot while another character is edited,
+    ///     and an honest empty list when neither source belongs to that character.
     /// </summary>
     private void LoadPartyBuffSkills()
     {
         Log.Notify("Refreshing party buff skills");
 
-        if (Game.Player == null)
+        var live = LiveDataHub.Current;
+        var useLiveData =
+            PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession && live is { HasLiveSession: true };
+
+        if (useLiveData)
+        {
+            PopulatePartyBuffSkillsFromSnapshot(live);
             return;
+        }
+
+        if (!LiveDataHub.CanUseLocalSession || Game.Player == null)
+        {
+            // Honest offline state: the local session belongs to another character or does
+            // not exist, and no snapshot of the edited character is published - show an
+            // empty list instead of another character's skill book.
+            ClearPartyBuffSkills();
+            return;
+        }
 
         listPartyBuffSkills.BeginUpdate();
         listPartyBuffSkills.Items.Clear();
@@ -542,16 +570,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             s.Enabled && s.Record.TargetGroup_Party && !s.Record.TargetEtc_SelectDeadBody
         );
 
-        List<string> additionalGroups =
-        [
-            "SKILL_EU_BARD_SPEEDUPA_MSPEED_A", //Moving March
-            "SKILL_EU_BARD_SPEEDUPA_MSPEED_B", //Swing March
-            "SKILL_EU_CLERIC_SAINTA_ABNORMAL_B", //Holy Spell
-            "SKILL_EU_CLERIC_SAINTA_ABNORMAL_B_1", //God's Spell
-        ];
-
         var additionalSkills = Game.Player.Skills.KnownSkills.Where(s =>
-            s.Enabled && additionalGroups.Contains(s.Record.Basic_Group)
+            s.Enabled && PartyBuffAdditionalSkillGroups.Contains(s.Record.Basic_Group)
         );
 
         IEnumerable<SkillInfo> partyBuffSkills = skills.Union(additionalSkills);
@@ -598,6 +618,114 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         }
 
         listPartyBuffSkills.EndUpdate();
+    }
+
+    /// <summary>
+    ///     Clears the party-buff skill list (honest empty state for a character whose
+    ///     skill book is not available in this process).
+    /// </summary>
+    private void ClearPartyBuffSkills()
+    {
+        listPartyBuffSkills.Items.Clear();
+        listPartyBuffSkills.Groups.Clear();
+    }
+
+    /// <summary>
+    ///     Rebuilds the party-buff skill list from the configured character's own live-data
+    ///     snapshot: which skills the character knows comes from the payload, while the
+    ///     reference-derived filters (party target, additional buff groups, params) resolve
+    ///     against this process's local skill database - the same data the instance uses.
+    /// </summary>
+    private void PopulatePartyBuffSkillsFromSnapshot(IpcLiveGameDataPayload live)
+    {
+        var matched = new List<(IpcSkillInfo Known, SkillInfo Skill)>();
+
+        foreach (var known in live.KnownSkills)
+        {
+            var skill = new SkillInfo(known.Id, true);
+            var record = skill.Record;
+            if (record == null)
+                continue;
+
+            var isPartyBuff = record.TargetGroup_Party && !record.TargetEtc_SelectDeadBody;
+            if (!isPartyBuff && !PartyBuffAdditionalSkillGroups.Contains(record.Basic_Group))
+                continue;
+
+            if (skill.IsPassive)
+                continue;
+
+            // Low level is computed on the instance against the edited character's own
+            // mastery levels; SkillInfo.IsLowLevel() would read the local session instead.
+            if (checkHideLowerLevelSkills.Checked && known.IsLowLevel)
+                continue;
+
+            matched.Add((known, skill));
+        }
+
+        foreach (var masteryGroup in matched.GroupBy(p => p.Known.MasteryId))
+        {
+            var group = new ListViewGroup(ResolveMasteryHeader(masteryGroup.First().Known)) { Tag = masteryGroup.Key };
+            listPartyBuffSkills.Groups.Add(group);
+        }
+
+        foreach (var (known, skill) in matched)
+        {
+            var record = skill.Record;
+
+            var limit = 0;
+            var paramIndex = record.Params.FindIndex(p => p == 1819175795);
+
+            if (paramIndex != -1)
+                limit = record.Params[paramIndex + 3];
+
+            var count = _buffings.Count(p => p.Group == _selectedBuffingGroup.Text && p.Buffs.Any(v => v == skill.Id));
+
+            var displayName = record.GetRealName();
+            if (string.IsNullOrEmpty(displayName) || displayName == skill.Id.ToString())
+                displayName = known.Name;
+
+            var item = new ListViewItem(displayName);
+            item.Tag = skill;
+
+            var subItem = item.SubItems.Add(limit != 0 ? $"{limit - count}" : "No limit");
+            item.UseItemStyleForSubItems = false;
+
+            if (limit == 0)
+                subItem.ForeColor = UiThemeManager.Current.Success;
+            else
+                subItem.ForeColor = UiThemeManager.Current.Error;
+
+            subItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
+
+            foreach (
+                var group in listPartyBuffSkills
+                    .Groups.Cast<ListViewGroup>()
+                    .Where(group => Convert.ToInt32(group.Tag) == record.ReqCommon_Mastery1)
+            )
+                item.Group = group;
+
+            listPartyBuffSkills.Items.Add(item);
+
+            item.LoadSkillImageAsync();
+        }
+    }
+
+    /// <summary>
+    ///     Resolves a payload mastery group's header from local reference data (translated
+    ///     name), falling back to the snapshot's captured name; mirrors the live path's
+    ///     "Name (lv. N)" format.
+    /// </summary>
+    private static string ResolveMasteryHeader(IpcSkillInfo sample)
+    {
+        var record = Game.ReferenceManager?.GetRefSkillMastery(sample.MasteryId);
+        var name = record?.Name;
+        if (string.IsNullOrEmpty(name))
+            name = sample.MasteryName;
+
+        if (string.IsNullOrEmpty(name))
+            return "Mastery #" + sample.MasteryId;
+
+        return sample.MasteryLevel > 0 ? name + " (lv. " + sample.MasteryLevel + ")" : name;
     }
 
     public void OnPartyData()

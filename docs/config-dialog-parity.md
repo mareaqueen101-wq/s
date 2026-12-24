@@ -343,3 +343,32 @@ character's area"):
 Limitations: confirming the rendered two-character Training flow needs a live
 Windows/game session; the isolation contract itself is covered by the scope tests and
 the Windows CI build/regression run.
+
+## Per-character isolation, round 4: party buffing skill list (acceptance 3 follow-up)
+
+The Party tab's Buffing sub-tab showed the attached character's buff skill book in
+another character's dialog ("buffing window appears as Shi's window when Moriaa's
+dialog is open"):
+
+- **Root cause**: `LoadPartyBuffSkills` built the left-hand buff skill list (mastery
+  group headers + skills) directly from `Game.Player.Skills` — the manager process's
+  live session — for every caller, including an open Configure Character dialog. Both
+  screenshots show identical panels because both dialogs read the same local session.
+  Groups, party members, and member buffs were already profile-scoped; only this list
+  was not.
+- **Fix**: the loader now picks its source with the same shape as the Skills tab —
+  the configured character's own live-data snapshot while another character is
+  edited (`PopulatePartyBuffSkillsFromSnapshot`: which skills the character knows
+  comes from `IpcLiveGameDataPayload.KnownSkills`, while reference-derived filters
+  — party-target flag, the additional march/holy-spell groups, buff limits, names —
+  resolve against this process's local skill database, the same data the instance
+  uses), the local session outside a scope or for the attached character's own
+  dialog, and an honest empty list when neither source belongs to the edited
+  character. Item tags stay `SkillInfo`, so add/remove buff and member-buff
+  resolution are unchanged.
+- The hide-lower-levels filter uses the payload's `IsLowLevel` (computed on the
+  edited character's instance against its own mastery levels) instead of
+  `SkillInfo.IsLowLevel()`, which reads the local session's masteries.
+- **Limitation**: plugin views are not referenced by the test project, so this is
+  covered by the Windows CI build/regression run; confirming the rendered
+  two-character Buffing tab needs a live session.
