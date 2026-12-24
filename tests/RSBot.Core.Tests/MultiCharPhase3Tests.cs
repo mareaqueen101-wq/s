@@ -214,7 +214,13 @@ public sealed class MultiCharPhase3Tests : IDisposable
         await acceptTask;
 
         var ack = await server.MoveToAsync(
-            new IpcMoveToPayload { RegionId = 25000, XOffset = 100f, YOffset = -200f, ZOffset = 12f },
+            new IpcMoveToPayload
+            {
+                RegionId = 25000,
+                XOffset = 100f,
+                YOffset = -200f,
+                ZOffset = 12f,
+            },
             5000
         );
 
