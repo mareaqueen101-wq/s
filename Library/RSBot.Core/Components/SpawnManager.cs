@@ -98,7 +98,10 @@ public static class SpawnManager
     /// <typeparam name="T"></typeparam>
     /// <param name="entities">The entities</param>
     /// <param name="predicate">The condition</param>
-    /// <returns><c>true</c> if successfully found; otherwise <c>false</c></returns>
+    /// <returns>
+    ///     Always <c>true</c>. <paramref name="entities" /> is never <c>null</c> and may be empty, so check the
+    ///     enumerable for items rather than this return value.
+    /// </returns>
     public static bool TryGetEntities<T>(out IEnumerable<T> entities)
         where T : SpawnedEntity
     {
@@ -116,7 +119,10 @@ public static class SpawnManager
     /// <typeparam name="T"></typeparam>
     /// <param name="entities">The entities</param>
     /// <param name="predicate">The condition</param>
-    /// <returns><c>true</c> if successfully found; otherwise <c>false</c></returns>
+    /// <returns>
+    ///     Always <c>true</c>. <paramref name="entities" /> is never <c>null</c> and may be empty, so check the
+    ///     enumerable for items rather than this return value.
+    /// </returns>
     public static bool TryGetEntities<T>(Func<T, bool> predicate, out IEnumerable<T> entities)
         where T : SpawnedEntity
     {

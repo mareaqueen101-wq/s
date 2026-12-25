@@ -184,11 +184,11 @@ public class SpawnedBionic : SpawnedEntity
     /// <summary>
     ///     Gets a list of spawned bionics that are attacking this entity.
     /// </summary>
-    /// <returns></returns>
+    /// <returns>The attackers. Never <c>null</c>; empty when nothing is attacking.</returns>
     public List<SpawnedBionic> GetAttackers()
     {
         return !SpawnManager.TryGetEntities<SpawnedBionic>(e => e.TargetId == UniqueId, out var attackers)
-            ? null
+            ? new List<SpawnedBionic>()
             : attackers.ToList();
     }
 }
