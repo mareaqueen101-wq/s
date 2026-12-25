@@ -2,6 +2,7 @@
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects.Spawn;
+using RSBot.Training.Bot;
 
 namespace RSBot.Training.Bundle.Movement;
 
@@ -53,17 +54,23 @@ internal class MovementBundle : IBundle
             return;
         }
 
-        var distance = Game.Player.Position.DistanceTo(Container.Bot.Area.Position);
-        var hasCollision = Game.Player.Position.HasCollisionBetween(Container.Bot.Area.Position);
+        var area = Container.Bot.Area;
+        var hasArea = AreaRules.IsConfigured(area);
+        var distance = Game.Player.Position.DistanceTo(area.Position);
+        var hasCollision = Game.Player.Position.HasCollisionBetween(area.Position);
 
         //Go back if the player is out of the radius
-        if ((distance > Container.Bot.Area.Radius || (Config.WalkToCenter && distance > 3)) && !hasCollision)
+        if (AreaRules.ShouldWalkToCenter(hasArea, area, Game.Player.Position, Config.WalkToCenter, hasCollision))
         {
             Log.Status("Walking to center");
-            Game.Player.MoveTo(Container.Bot.Area.Position);
+            Game.Player.MoveTo(area.Position);
 
             return;
         }
+
+        // Without a loaded area, the default (0,0) must not be used as a wander centre in any mode.
+        if (!hasArea)
+            return;
 
         if (Config.WalkToCenter)
             return;

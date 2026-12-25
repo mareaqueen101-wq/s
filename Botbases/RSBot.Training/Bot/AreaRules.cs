@@ -9,6 +9,13 @@ namespace RSBot.Training.Bot;
 internal static class AreaRules
 {
     /// <summary>
+    ///     Whether an area was loaded. A default area sits at X == 0, the same unconfigured check used by
+    ///     <see cref="TrainingBase.Start" />. Finding 3 (a real area at world X == 0) stays open.
+    /// </summary>
+    /// <param name="area">The training area.</param>
+    public static bool IsConfigured(Area area) => area.Position.X != 0;
+
+    /// <summary>
     ///     How far outside the radius the player may be before the bot walks back to the area.
     /// </summary>
     public const int WalkBackMargin = 50;
@@ -21,7 +28,9 @@ internal static class AreaRules
     /// <param name="player">The player position.</param>
     public static bool ShouldWalkBack(bool hasArea, Area area, Position player)
     {
-        // Current behavior: ignores hasArea. Kept so the tests can show the problem.
+        if (!hasArea)
+            return false;
+
         return area.Position.DistanceTo(player) > area.Radius + WalkBackMargin;
     }
 
@@ -41,7 +50,9 @@ internal static class AreaRules
         bool hasCollision
     )
     {
-        // Current behavior: ignores hasArea. Kept so the tests can show the problem.
+        if (!hasArea)
+            return false;
+
         var distance = player.DistanceTo(area.Position);
         return (distance > area.Radius || (walkToCenter && distance > 3)) && !hasCollision;
     }

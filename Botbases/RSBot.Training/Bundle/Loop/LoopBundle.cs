@@ -168,9 +168,11 @@ internal class LoopBundle : IBundle
 
         if (Config.WalkScript == null || !File.Exists(Config.WalkScript))
         {
-            var areaPos = Container.Bot.Area.Position;
-            if (areaPos.DistanceToPlayer() <= Container.Bot.Area.Radius + 50)
+            var area = Container.Bot.Area;
+            if (!AreaRules.ShouldWalkBack(AreaRules.IsConfigured(area), area, Game.Player.Position))
                 return;
+
+            var areaPos = area.Position;
 
             if (System.DateTime.UtcNow - _lastAutopathAttempt < System.TimeSpan.FromSeconds(30))
                 return;
