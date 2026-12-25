@@ -1,0 +1,82 @@
+# REMEDIATION_PROGRESS
+
+Source: COMPREHENSIVE_AUDIT_AND_REMEDIATION_PLAN.md (audited commit a8db439).
+Branch: `arena/2976d879-s` (no new branch — session rule). Pushes allowed to this branch only (approved).
+Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-3dd4b24` (3dd4b24).
+
+## Approvals in force
+
+- HEAD repaired to origin `a8db439` by mixed reset (done).
+- CI: push to `arena/2976d879-s` allowed. Only `windows-build.yml` is push-triggered (contents:read; build/test/audit + artifact; no release, tag, publish or delete). `release.yml` and `clean_nightlies.yml` are workflow_dispatch/schedule only; `docs.yml` is main-only. No force push, no merges, no manual runs.
+- Test-first: a failing test is confirmed in CI before the fix. Nothing is "Fixed" until CI is green.
+- SEC-02: no signing, no Authenticode enforcement. Updater is notify-only: shows the version and opens the official release page; never downloads or runs a file.
+
+## Status
+
+| ID | Pri | Status | Commits | CI (green run) | Notes |
+|---|---|---|---|---|---|
+| SEC-01 | P0 | **Fixed** | de2c674 (tests), 0126997 (fix) | 51819683947 — 204/204 | DPAPI `OAS2` blob; legacy migration via temp+move; saves refused after a failed load; decrypt failures logged. See downgrade risk below. |
+| SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa (tests), 2b335ff (fix), 4fc976c (test fix) | 51821826163 — 226/226 | Notify-only. No download, no installer execution, `Process.Start` only on a validated official release-page URL. Updater UI is in the app project (no test reference); covered by build + manual check. Signed auto-update: **Deferred**. |
+| DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
+| UX-02 | P3 | not touched | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. |
+| SEC-03 | P1 | pending | — | — | |
+| SIL-02 | P1 | pending | — | — | |
+| SIL-01 | P1 | pending | — | — | |
+| DAT-01 | P1 | pending | — | — | Newtonsoft `JsonConvert` (not System.Text.Json). |
+| DEF-03 | P1 | pending | — | — | |
+| DEF-02 | P1 | pending | — | — | |
+| DEF-01 | P1 | **plan proposed, awaiting approval** (below) | — | — | Not yet edited. |
+| DEF-04 | P1 | pending | — | — | |
+| PERF-01 | P1 | pending | — | — | |
+| TEST-01 | P1 | pending | — | — | Test project now references RSBot.General (SEC-01) and RSBot.Core (ReleaseSelector). |
+| UX-01 / DEF-07 | P2 | pending | — | — | |
+| DEF-05, DEF-06, SIL-03, PERF-02, PERF-03, PERF-04, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending | — | — | Propose smallest fix + test before editing where the audit has no §21 instruction (DAT-03, PERF-02, PERF-03, CODE-01). |
+
+## SEC-02 — what was built (decisions applied)
+
+- Release list: `https://api.github.com/repos/Silkroad-Developer-Community/OasisBot/releases?per_page=100`.
+- Eligible: `draft` and `prerelease` both present and explicitly `false`.
+- Tag: optional leading `v`, then 1–3 numeric components. Anything else (date tags, `-beta`, text) is **skipped and logged** as a warning.
+- Highest version wins (ties: later `published_at`). Array position is ignored.
+- Notify only when strictly newer than the installed assembly version (4-part normalized).
+- Page URL is built from the validated tag, never from the API's `html_url`, and must pass `IsOfficialReleasePage`.
+- Latest stable release on the repo today: **2.10.1** (published 2026-10-11, not a prerelease); previous stable 2.10.0. Installed version is 2.10.1, so the current build is not offered an update.
+- Nightlies (date tags, prerelease=true) are **not announced**. Deferred: nightly notices and same-day build identity.
+
+## Release checklist (must be done before publishing this build)
+
+- [ ] **SEC-01 downgrade risk:** a build older than this one reads `autologin.data` in the new `OAS2` DPAPI format, fails to decode it, shows an empty account list and, when accounts are next saved, **overwrites the protected file with an empty list**. Tell users: do not run an older build after this one without first copying `User\<profile>\autologin.data` aside. Also: DPAPI ties the file to the Windows user account; copying profiles to another user or machine needs the passwords re-entered.
+- [ ] **SEC-02:** releases are still unsigned. The updater only opens the release page; users install manually. Re-verify the page opens to the correct tag after the first stable release.
+- [ ] **SEC-02 limitation:** only the first 100 releases are read. Once more than 100 releases exist, an older stable release could fall outside the list. Revisit (paginate or use `/releases/latest`) before that point.
+- [ ] **Debug only:** `DebugEnvironment` still reads a localhost `update.json`. `scripts/mock_updater.py` marks its release `prerelease: true`, so the mock no longer triggers the prompt. Update the mock (not in scope; needs your OK) or test with a hand-written JSON.
+
+## DEF-01 — re-verified and fix plan (not yet edited)
+
+Re-verified against the code:
+- `GetEntity<T>` (both overloads) and `TryGetEntityIncludingMe` read `_entities` without `_lock`.
+- Both `TryGetEntities<T>` overloads take the lock, then return `entities != null`, which is always true.
+- `Parse()` fires `OnSpawn*` events while holding `_lock` (`SpawnManager.cs` ~241–304).
+
+Callers: 22 call sites outside `SpawnManager` (Training Target/PartyBuffing, Lure, PickupManager, LocalBotIpcHost, SpawnedBionic.GetAttackers, Map view, Party AutoParty, Python API). Many use `if (!TryGetEntities(...)) return …` or `if (TryGetEntities(...)) { foreach … }`.
+
+Plan (proposed):
+1. **Locks:** wrap the `GetEntity` overloads and `TryGetEntityIncludingMe`'s list access in `_lock`. `_lock` is a leaf lock; `Monitor` is reentrant, so `Parse` → `GetEntity` is safe.
+2. **Return value:** do **not** blindly change to "any results". First review all 22 callers. If every caller behaves the same on an empty result (no log, no UI state), switch to `entities.Any()`-equivalent semantics and say so in the XML doc. If any caller depends on "true with empty set", keep the always-true return and fix the docs (the audit's stated fallback).
+3. **Events:** `Parse` collects `(eventName, payload)` pairs inside the lock and fires them after leaving it. No event payload changes.
+4. **Test T6 (DEF-01):** concurrent test — 8 threads for ~5 s doing add (via a test-only internal seam), remove, `GetEntity` and `TryGetEntities` enumeration → no `InvalidOperationException`. Needs `InternalsVisibleTo("RSBot.Core.Tests")` in `RSBot.Core.csproj` (authorized category) and a small `internal` add seam. Also a unit test that events fire after the lock is released.
+5. Commit order: test-first (T6 + event-order test, expected to fail or be flaky-detected in CI), then fix.
+
+Caller review (done, read-only):
+- 19 of 22 callers treat `false` as "nothing to do" (early return, `!TryGet`, or `if (TryGet)` around a foreach). Switching to "non-empty" would be safe for them, but they were not each audited for side effects.
+- **Hard constraint:** `SpawnedBionic.GetAttackers()` (`SpawnedBionic.cs:188-192`) returns `null` when `TryGetEntities` is false. `TransportBundle.cs:192` does `bionic.GetAttackers().Count == 0` with no null check, so changing the return to false-on-empty would throw a NullReferenceException there. `AttackBundle.cs:110,121` and `EntityUpdateStateResponse.cs:46` also consume it. Any change to the return semantics must also change `GetAttackers` to return an empty list, not null.
+- Recommended step 2: keep the always-true return, fix the XML docs, and make `GetAttackers` safe, which is the smallest change with no caller behavior change. Confirm with you before changing the return semantics.
+
+Open question for you: approve step 2 (keep always-true, document, fix `GetAttackers` to never return null), or prefer the non-empty return with per-caller changes?
+
+## Log
+
+- Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
+- Workflow read: only `windows-build.yml` is push-triggered; no release/publish/delete.
+- SEC-01: test-first `de2c674` → CI 51819121716 failed 4 (2 messages seen: marker assertions; other 2 inferred from count). Fix `0126997` → CI 51819683947 green, 204/204.
+- SEC-02: releases checked — stable: 2.10.1 (newest, 2026-10-11) and 2.10.0; all others are prereleases (dated).
+- SEC-02: test-first `a3df2aa` (stub) → CI 51820754742 failed 9 (exactly the 9 behavior tests). Fix `2b335ff` → CI 51821302774 failed 1 (test used exact-type `Assert.Throws`; `JsonReaderException` is a subclass). Test fix `4fc976c` → CI 51821826163 green, 226/226.
