@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Timers;
+using System.Threading;
 using RSBot.Core.Components;
 using RSBot.Core.Network;
 
@@ -93,29 +93,23 @@ public class SpawnedBionic : SpawnedEntity
     internal Func<long> TickSource { get; set; } = () => Environment.TickCount64;
 
     /// <summary>
-    ///     Starts the attacking timer.
+    ///     Tick value until which the entity counts as attacking the player. <see cref="long.MinValue" /> means never.
     /// </summary>
-    /// <param name="duration">The duration.</param>
-    public void StartAttackingTimer(int duration = AttackMemoryMilliseconds)
-    {
-        //Log.Debug("Attacking timer has started.");
-
-        AttackingPlayer = true;
-        /*
-        var timer = new Timer();
-        timer.AutoReset = false;
-        timer.Elapsed += Timer_Elapsed;*/
-    }
+    private long _attackingUntilTick = long.MinValue;
 
     /// <summary>
-    ///     Handles the Elapsed event of the Timer control.
+    ///     Gets a value indicating whether the entity attacked the player within the last
+    ///     <see cref="AttackMemoryMilliseconds" />.
     /// </summary>
-    /// <param name="sender">The source of the event.</param>
-    /// <param name="e">The <see cref="ElapsedEventArgs" /> instance containing the event data.</param>
-    private void Timer_Elapsed(object sender, ElapsedEventArgs e)
+    public bool AttackingPlayer => TickSource() < Interlocked.Read(ref _attackingUntilTick);
+
+    /// <summary>
+    ///     Starts the attacking state. It expires <paramref name="duration" /> milliseconds after the last attack.
+    /// </summary>
+    /// <param name="duration">The duration in milliseconds.</param>
+    public void StartAttackingTimer(int duration = AttackMemoryMilliseconds)
     {
-        Log.Debug("Attacking timer has elapsed.");
-        AttackingPlayer = false;
+        Interlocked.Exchange(ref _attackingUntilTick, TickSource() + duration);
     }
 
     /// <summary>

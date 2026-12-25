@@ -1,4 +1,4 @@
-﻿using RSBot.Core;
+using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Spawn;
@@ -62,8 +62,8 @@ internal class BerzerkBundle : IBundle
 
     /// <summary>
     ///     Whether the character is currently fighting, i.e. a living monster is the selected target.
-    ///     <see cref="Player.InCombat" /> is only set at login and <c>SpawnedBionic.AttackingPlayer</c>
-    ///     is never cleared, so neither can be used to detect combat.
+    ///     <see cref="Player.InCombat" /> is only set at login, and <c>SpawnedBionic.AttackingPlayer</c>
+    ///     expires after a few seconds, so neither is a reliable combat signal on its own.
     /// </summary>
     /// <returns><c>true</c> if a living monster is selected; otherwise, <c>false</c>.</returns>
     private static bool IsInCombat()
