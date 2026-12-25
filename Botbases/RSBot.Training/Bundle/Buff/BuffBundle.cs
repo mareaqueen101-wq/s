@@ -21,7 +21,7 @@ internal class BuffBundle : IBundle
 
         if ((Game.Player.Untouchable || Game.Player.InAction) && !_buffBetweenAttacks)
             return;
-        if ((Game.Player.Untouchable || Game.Player.Berzerking) && _buffBetweenAttacks)
+        if (Game.Player.Untouchable && _buffBetweenAttacks)
             return;
 
         try

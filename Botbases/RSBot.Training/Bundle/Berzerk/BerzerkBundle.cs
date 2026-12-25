@@ -1,5 +1,6 @@
 ﻿using RSBot.Core;
 using RSBot.Core.Components;
+using RSBot.Core.Objects;
 using RSBot.Core.Objects.Spawn;
 
 namespace RSBot.Training.Bundle.Berzerk;
@@ -23,7 +24,7 @@ internal class BerzerkBundle : IBundle
         if (!Game.Player.CanEnterBerzerk || Game.Player.HasActiveVehicle)
             return;
 
-        if (Config.WhenFull)
+        if (Config.WhenFull && IsInCombat())
         {
             Game.Player.EnterBerzerkMode();
 
@@ -57,6 +58,17 @@ internal class BerzerkBundle : IBundle
 
         if (Bundles.Avoidance.AvoidMonster(entity.Rarity))
             Game.Player.EnterBerzerkMode();
+    }
+
+    /// <summary>
+    ///     Whether the character is currently fighting, i.e. a living monster is the selected target.
+    ///     <see cref="Player.InCombat" /> is only set at login and <c>SpawnedBionic.AttackingPlayer</c>
+    ///     is never cleared, so neither can be used to detect combat.
+    /// </summary>
+    /// <returns><c>true</c> if a living monster is selected; otherwise, <c>false</c>.</returns>
+    private static bool IsInCombat()
+    {
+        return Game.SelectedEntity is SpawnedMonster monster && monster.State.LifeState == LifeState.Alive;
     }
 
     /// <summary>
