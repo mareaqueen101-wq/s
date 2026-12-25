@@ -83,10 +83,20 @@ public class SpawnedBionic : SpawnedEntity
     }
 
     /// <summary>
+    ///     How long after an attack an entity still counts as attacking the player, in milliseconds.
+    /// </summary>
+    public const int AttackMemoryMilliseconds = 10_000;
+
+    /// <summary>
+    ///     Clock for the attacking state, in milliseconds. Tests replace it on their own instance.
+    /// </summary>
+    internal Func<long> TickSource { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>
     ///     Starts the attacking timer.
     /// </summary>
     /// <param name="duration">The duration.</param>
-    public void StartAttackingTimer(int duration = 10000)
+    public void StartAttackingTimer(int duration = AttackMemoryMilliseconds)
     {
         //Log.Debug("Attacking timer has started.");
 
