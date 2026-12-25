@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -9,18 +8,22 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.UI;
+using RSBot.Core.Updates;
 using SDUI.Controls;
 
 namespace RSBot.Views;
 
+/// <summary>
+///     Notify-only update prompt. It never downloads or runs an installer; it offers the official release page.
+/// </summary>
 public partial class Updater : UIWindow
 {
     private readonly System.Collections.Generic.Dictionary<(float, FontStyle), Font> _cachedFonts = new();
 
     /// <summary>
-    ///     GitHub update address
+    ///     GitHub release list (drafts and prereleases are filtered by ReleaseSelector)
     /// </summary>
-    private readonly string _githubUrl = "https://api.github.com/repos/Silkroad-Developer-Community/OasisBot/releases";
+    private readonly string _githubUrl = ReleaseSelector.ReleasesApiUrl;
 
     /// <summary>
     ///     Localhost update address (for testing)
@@ -33,16 +36,9 @@ public partial class Updater : UIWindow
     private string _updateUrl => GlobalConfig.Profile.DebugEnvironment ? _localhostUrl : _githubUrl;
 
     /// <summary>
-    ///     Get or sets the web client
+    ///     Official release page of the announced release. Only ever opened, never downloaded.
     /// </summary>
-    private WebClient _webClient;
-
-    /// <summary>
-    /// The download URL for the installer
-    /// </summary>
-    private string _downloadUrl;
-
-    private string _downloadTempPath;
+    private string _releasePageUrl;
 
     public Updater()
     {
@@ -56,25 +52,6 @@ public partial class Updater : UIWindow
     ///     Get current version
     /// </summary>
     private Version _currentVersion => Assembly.GetExecutingAssembly().GetName().Version;
-
-    private static bool IsAllowedDownloadUrl(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return false;
-
-        if (GlobalConfig.Profile.DebugEnvironment)
-        {
-            if (uri.Scheme is "http" or "https" && uri.IsLoopback)
-                return true;
-        }
-
-        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        return uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
-    }
 
     private Font GetOrCreateFont(float emSize, FontStyle fontStyle)
     {
@@ -107,136 +84,9 @@ public partial class Updater : UIWindow
 
     private void OnUpdaterDisposed(object sender, EventArgs e)
     {
-        CleanupWebClient();
         foreach (var font in _cachedFonts.Values)
             font.Dispose();
         _cachedFonts.Clear();
-    }
-
-    private void CleanupWebClient()
-    {
-        if (_webClient == null)
-            return;
-
-        _webClient.DownloadProgressChanged -= _Client_DownloadProgressChanged;
-        _webClient.DownloadFileCompleted -= _Client_DownloadFileCompleted;
-        _webClient.Dispose();
-        _webClient = null;
-    }
-
-    private void _Client_DownloadFileCompleted(object sender, AsyncCompletedEventArgs e)
-    {
-        var tempPath = _downloadTempPath;
-        _downloadTempPath = null;
-        CleanupWebClient();
-
-        if (e.Cancelled || e.Error != null)
-        {
-            if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch { }
-            }
-
-            btnDownload.Enabled = true;
-            var reason = e.Cancelled ? "Download was cancelled." : e.Error.Message;
-            MessageBox.Show(
-                $"Failed to download update: {reason}",
-                "Update Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
-            return;
-        }
-
-        var installerPath = Path.Combine(Kernel.BasePath, "RSBot-Setup-Latest.exe");
-        try
-        {
-            if (string.IsNullOrEmpty(tempPath) || !File.Exists(tempPath) || new FileInfo(tempPath).Length == 0)
-                throw new IOException("Downloaded installer file is missing or empty.");
-
-            File.Move(tempPath, installerPath, overwrite: true);
-            Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
-            Application.Exit();
-        }
-        catch (Exception ex)
-        {
-            if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch { }
-            }
-
-            btnDownload.Enabled = true;
-            MessageBox.Show(
-                $"Failed to launch installer: {ex.Message}\n\nNote: If you are testing with the mock updater, the downloaded file is a dummy and cannot be executed.",
-                "Update Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
-        }
-    }
-
-    private void _Client_DownloadProgressChanged(object sender, DownloadProgressChangedEventArgs e)
-    {
-        try
-        {
-            downloadProgress.Value = Math.Clamp(e.ProgressPercentage, 0, 100);
-            lblDownloadInfo.Text = string.Format(
-                "{0} MB / {1} MB",
-                (e.BytesReceived / 1024d / 1024d).ToString("0.00"),
-                (e.TotalBytesToReceive / 1024d / 1024d).ToString("0.00")
-            );
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(ex.Message, "Error!", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
-    private void btnDownload_Click(object sender, EventArgs e)
-    {
-        if (!IsAllowedDownloadUrl(_downloadUrl))
-        {
-            MessageBox.Show(
-                "Update download URL is invalid or untrusted.",
-                "Update Error",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
-            return;
-        }
-
-        try
-        {
-            btnDownload.Enabled = false;
-            downloadProgress.Visible = true;
-            downloadProgress.Location = new Point(20, 45);
-            cbChangeLog.Checked = false;
-            centerPanel.Visible = false;
-            lblInfo.Text = "Downloading updates ...";
-
-            CleanupWebClient();
-            _webClient = new WebClient();
-            _webClient.Headers.Add("User-Agent", "OasisBot-Updater");
-            _webClient.DownloadProgressChanged += _Client_DownloadProgressChanged;
-            _webClient.DownloadFileCompleted += _Client_DownloadFileCompleted;
-
-            _downloadTempPath = Path.Combine(Kernel.BasePath, $"RSBot-Setup-Latest.{Guid.NewGuid():N}.part");
-            _webClient.DownloadFileAsync(new Uri(_downloadUrl), _downloadTempPath);
-        }
-        catch (Exception ex)
-        {
-            CleanupWebClient();
-            btnDownload.Enabled = true;
-            MessageBox.Show(ex.Message, "Error!", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
     }
 
     private async void cbChangeLog_CheckedChanged(object sender, EventArgs e)
@@ -250,7 +100,39 @@ public partial class Updater : UIWindow
     }
 
     /// <summary>
-    ///     Check for Updates
+    ///     Opens the official release page in the default browser. Nothing is downloaded or executed.
+    /// </summary>
+    private void btnDownload_Click(object sender, EventArgs e)
+    {
+        if (!ReleaseSelector.IsOfficialReleasePage(_releasePageUrl))
+        {
+            MessageBox.Show(
+                "The release page is invalid or untrusted.",
+                "Update Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(_releasePageUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"[Updater] Could not open the release page: {ex.Message}");
+            MessageBox.Show(
+                $"Could not open the release page: {ex.Message}",
+                "Update Error",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+        }
+    }
+
+    /// <summary>
+    ///     Check for Updates. Returns true when a newer stable release exists and the prompt should be shown.
     /// </summary>
     /// <returns><c>true</c> if there is otherwise, <c>false</c>.</returns>
     public async Task<bool> Check()
@@ -275,51 +157,32 @@ public partial class Updater : UIWindow
             using var checkClient = new WebClient();
             checkClient.Headers.Add("User-Agent", "OasisBot-Updater");
             var json = await checkClient.DownloadStringTaskAsync(_updateUrl);
-            var releases = Newtonsoft.Json.JsonConvert.DeserializeObject<dynamic>(json);
 
-            if (releases == null || releases.Count == 0)
+            var selection = ReleaseSelector.Select(json, _currentVersion);
+            foreach (var tag in selection.SkippedTags)
+                Log.Warn($"[Updater] Skipped release tag '{tag}': not a stable version tag.");
+
+            if (!selection.IsUpdateAvailable || !ReleaseSelector.IsOfficialReleasePage(selection.LatestPageUrl))
                 return false;
 
-            var latest = releases[0];
-            var versionString = (string)latest.tag_name;
-            if (string.IsNullOrWhiteSpace(versionString))
-                return false;
+            _releasePageUrl = selection.LatestPageUrl;
 
-            if (versionString.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-                versionString = versionString.Substring(1);
+            var palette = UiThemeManager.Current;
+            lblInfo.Text = $"Version {selection.LatestTag} is available. Open the release page to download it.";
+            btnDownload.Text = "Open release page";
 
-            if (!Version.TryParse(versionString, out var version))
-                return false;
+            Append("Version " + selection.LatestTag, palette.PrimaryAccent, FontStyle.Bold, 13);
+            Append("\n", palette.TextMuted);
 
-            if (version > _currentVersion)
+            if (!string.IsNullOrEmpty(selection.LatestBody))
             {
-                if (latest.assets == null || latest.assets.Count == 0)
-                    return false;
-
-                var candidateUrl = (string)latest.assets[0].browser_download_url;
-                if (!IsAllowedDownloadUrl(candidateUrl))
-                {
-                    Log.Error("Rejected untrusted update download URL.");
-                    return false;
-                }
-
-                _downloadUrl = candidateUrl;
-                var body = (string)latest.body;
-
-                var palette = UiThemeManager.Current;
-                Append("Build " + version, palette.PrimaryAccent, FontStyle.Bold, 13);
-                Append("\n", palette.TextMuted);
-
-                if (!string.IsNullOrEmpty(body))
-                {
-                    foreach (var line in body.Split('\n'))
-                        Append(line + "\n", palette.TextSecondary);
-                }
-
-                rtbUpdateInfo.SelectionStart = 0;
-
-                return true;
+                foreach (var line in selection.LatestBody.Split('\n'))
+                    Append(line + "\n", palette.TextSecondary);
             }
+
+            rtbUpdateInfo.SelectionStart = 0;
+
+            return true;
         }
         catch (Exception ex)
         {
