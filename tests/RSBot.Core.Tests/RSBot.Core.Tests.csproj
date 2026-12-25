@@ -19,5 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Library\RSBot.Core\RSBot.Core.csproj" />
     <ProjectReference Include="..\..\Library\RSBot.FileSystem\RSBot.FileSystem.csproj" />
+    <ProjectReference Include="..\..\Plugins\RSBot.General\RSBot.General.csproj" />
   </ItemGroup>
 </Project>

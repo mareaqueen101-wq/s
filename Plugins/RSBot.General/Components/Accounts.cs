@@ -26,10 +26,16 @@ internal class Accounts
     public static Account Joined { get; set; }
 
     /// <summary>
+    ///     Overrides the data file path. Used by regression tests only; null means the selected profile directory.
+    /// </summary>
+    internal static string FilePathOverride { get; set; }
+
+    /// <summary>
     ///     Get the data file path
     /// </summary>
     private static string _filePath =>
-        Path.Combine(ProfileManager.GetProfileDirectory(ProfileManager.SelectedProfile), "autologin.data");
+        FilePathOverride
+        ?? Path.Combine(ProfileManager.GetProfileDirectory(ProfileManager.SelectedProfile), "autologin.data");
 
     /// <summary>
     ///     Check the saving directory

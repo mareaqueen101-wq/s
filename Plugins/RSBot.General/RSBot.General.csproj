@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="RSBot.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Update="Views\SoundNotificationWindow.cs">
       <SubType>Form</SubType>
     </Compile>
