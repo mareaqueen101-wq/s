@@ -64,7 +64,7 @@ internal class Botbase
     /// </summary>
     internal static bool ShouldUseSpeedDrug(LoopConfig config)
     {
-        return config.UseSpeedDrug;
+        return config?.UseSpeedDrug == true;
     }
 
     /// <summary>

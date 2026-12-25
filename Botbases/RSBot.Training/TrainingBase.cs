@@ -21,7 +21,7 @@ namespace RSBot.Training
         /// </summary>
         internal static Area ResolveArea(Botbase bot)
         {
-            return bot.Area;
+            return bot != null ? bot.Area : default(Area);
         }
 
         /// <summary>
@@ -29,6 +29,10 @@ namespace RSBot.Training
         /// </summary>
         public void Tick()
         {
+            // Container.Bot is created by Register(). Before that, there is nothing to tick.
+            if (Container.Bot == null)
+                return;
+
             if (!Kernel.Bot.Running)
                 return;
 
