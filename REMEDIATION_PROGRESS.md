@@ -9,14 +9,14 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 - HEAD repaired to origin `a8db439` by mixed reset (done).
 - CI: push to `arena/2976d879-s` allowed. Only `windows-build.yml` is push-triggered (contents:read; build/test/audit + artifact; no release, tag, publish or delete). `release.yml` and `clean_nightlies.yml` are workflow_dispatch/schedule only; `docs.yml` is main-only. No force push, no merges, no manual runs.
 - Test-first: a failing test is confirmed in CI before the fix. Nothing is "Fixed" until CI is green.
-- SEC-02: no signing, no Authenticode enforcement. Updater is notify-only: shows the version and opens the official release page; never downloads or runs a file.
+- SEC-02: no signing, no Authenticode enforcement. Updater is notify-only: shows the version and opens a release page of this fork (`mareaqueen101-wq/s`); never downloads or runs a file. Owner/repo is changed in one place (`ReleaseSelector.RepositoryOwner/RepositoryName`). The official project is not used.
 
 ## Status
 
 | ID | Pri | Status | Commits | CI (green run) | Notes |
 |---|---|---|---|---|---|
 | SEC-01 | P0 | **Fixed** | de2c674 (tests), 0126997 (fix) | 51819683947 — 204/204 | DPAPI `OAS2` blob; legacy migration via temp+move; saves refused after a failed load; decrypt failures logged. See downgrade risk below. |
-| SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa (tests), 2b335ff (fix), 4fc976c (test fix) | 51821826163 — 226/226 | Notify-only. No download, no installer execution, `Process.Start` only on a validated official release-page URL. Updater UI is in the app project (no test reference); covered by build + manual check. Signed auto-update: **Deferred**. |
+| SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa, 2b335ff, 4fc976c (official-repo version); 8c05222 (test-first fork), fd04822 (fork fix) | 51821826163 — 226/226 (official); **51825398451 — 237/237 (fork fix, fd04822)** | Notify-only. No download, no installer execution, `Process.Start` only on a trusted fork release URL. Quiet when there is no release. Signed auto-update: **Deferred**. |
 | DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
 | UX-02 | P3 | not touched | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. |
 | SEC-03 | P1 | pending | — | — | |
@@ -34,21 +34,44 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 
 ## SEC-02 — what was built (decisions applied)
 
-- Release list: `https://api.github.com/repos/Silkroad-Developer-Community/OasisBot/releases?per_page=100`.
+- Release list: `https://api.github.com/repos/mareaqueen101-wq/s/releases?per_page=100` (fork; was the official project until fd04822).
 - Eligible: `draft` and `prerelease` both present and explicitly `false`.
 - Tag: optional leading `v`, then 1–3 numeric components. Anything else (date tags, `-beta`, text) is **skipped and logged** as a warning.
 - Highest version wins (ties: later `published_at`). Array position is ignored.
 - Notify only when strictly newer than the installed assembly version (4-part normalized).
-- Page URL is built from the validated tag, never from the API's `html_url`, and must pass `IsOfficialReleasePage`.
+- Page URL is built from the validated tag, never from the API's `html_url`, and must pass `IsTrustedReleasePage`: https, host github.com, port 443, no userinfo, exact prefix `https://github.com/mareaqueen101-wq/s/releases/tag/`, and a plain version tag. Official-project URLs are rejected (tested).
+- No releases, or only drafts and prereleases: no update, no dialog, no error log. `Check()` returns false (tested for the selector; the dialog path is in the app project).
 - Latest stable release on the repo today: **2.10.1** (published 2026-10-11, not a prerelease); previous stable 2.10.0. Installed version is 2.10.1, so the current build is not offered an update.
 - Nightlies (date tags, prerelease=true) are **not announced**. Deferred: nightly notices and same-day build identity.
 
 ## Release checklist (must be done before publishing this build)
 
 - [ ] **SEC-01 downgrade risk:** a build older than this one reads `autologin.data` in the new `OAS2` DPAPI format, fails to decode it, shows an empty account list and, when accounts are next saved, **overwrites the protected file with an empty list**. Tell users: do not run an older build after this one without first copying `User\<profile>\autologin.data` aside. Also: DPAPI ties the file to the Windows user account; copying profiles to another user or machine needs the passwords re-entered.
+- [ ] **Publish stable releases (release.yml dispatch):** set `version` to the plain version, for example `2.10.2`. Do not add a `v`: `scripts/versioner.py` rejects it. **Uncheck `prerelease`**: the form defaults to checked, and a checked box publishes a prerelease that the updater ignores. Dispatch from `main`: the release tag is created on the default branch, so a dispatch from another branch would tag the wrong commit.
+- [ ] **Tag matches the app version:** `versioner.py` writes the same version to `OasisBot.csproj` (`AssemblyVersion` and `InformationalVersion`) and to `scripts/OasisBot.iss`, and the tag is the same input. After publishing, confirm the installed build reports the tag. Do not publish a stable version with a suffix such as `-rc1`: the updater skips non-plain tags and logs a warning.
+- [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; a scheduled run publishes date-tag prereleases, which the updater ignores; and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
+- [x] **No earlier tags (checked):** before the first version tag, `git describe` fails and `..HEAD` is empty. A dispatch with a version used to produce no `commit_log.md`, and the release step fails on a missing `body_path`. Fixed in `generate_changelog.ps1` (empty base uses the whole history; the file is always written). Scheduled runs do nothing until a tag exists, because `has_new_commits` is false. This clears after the first version release. The PowerShell script itself has not been run here (no `pwsh` in the sandbox); only its git commands were tested.
 - [ ] **SEC-02:** releases are still unsigned. The updater only opens the release page; users install manually. Re-verify the page opens to the correct tag after the first stable release.
 - [ ] **SEC-02 limitation:** only the first 100 releases are read. Once more than 100 releases exist, an older stable release could fall outside the list. Revisit (paginate or use `/releases/latest`) before that point.
 - [ ] **Debug only:** `DebugEnvironment` still reads a localhost `update.json`. `scripts/mock_updater.py` marks its release `prerelease: true`, so the mock no longer triggers the prompt. Update the mock (not in scope; needs your OK) or test with a hand-written JSON.
+
+## Branding follow-up (separate task — not changed for SEC-02)
+
+Official-project links left unchanged on purpose. Each needs its own decision:
+- Project metadata: `PackageProjectUrl` and `RepositoryUrl` in 24 `.csproj` files (for example `Library/RSBot.Core/RSBot.Core.csproj:10,12`, `Application/OasisBot/OasisBot.csproj:12-13`).
+- About dialog: `Application/OasisBot/Views/Dialog/AboutDialog.resx:122,124,128`.
+- Installer URL: `scripts/OasisBot.iss:5` (`AppURL`).
+- Docs site: `docs/index.html`, `docs/01.html`, `docs/02.html`, `docs/assets/js/main.js`.
+- README: `README.md:1,7-15,31`.
+- Help links: `Dependencies/Languages/OasisBot/*.rsl` (`NoBotbaseDetectedDesc`, seven languages).
+- Issue template: `.github/ISSUE_TEMPLATE/config.yml:7`.
+
+Deliberately left as-is:
+- Donate button: `Application/OasisBot/Views/Main.cs:125`.
+- Credits and license notices: `README.md:94`, plus any credit text in the About dialog.
+- NavLink data download (different repo, runtime data): `Application/OasisBot/OasisBot.csproj:61`, `Botbases/RSBot.Training/Bot/NavigationManager.cs:17`.
+- SDUI submodule: `.gitmodules:3`.
+- Changelog generator: fixed (see Release checklist), because it is the release pipeline's own request.
 
 ## DEF-01 — re-verified and fix plan (not yet edited)
 

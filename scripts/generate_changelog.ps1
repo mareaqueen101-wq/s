@@ -7,13 +7,20 @@ param(
 # Force UTF-8 encoding for standard output and PowerShell 7+
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
+# The GitHub repository this changelog describes. Change it here only.
+$Repository = "mareaqueen101-wq/s"
+
 Write-Host "Generating changelog since $BaseSha..."
 
-# 1. Get commit list from git locally
-$gitCommand = "git log ""$BaseSha..HEAD"" --pretty=""format:%H|%s"""
-$commitsRaw = Invoke-Expression $gitCommand
+# 1. Get commit list from git locally.
+# With no earlier tag, BaseSha is empty and "..HEAD" would mean "HEAD..HEAD" (no commits),
+# so the whole history is used instead.
+$range = if ([string]::IsNullOrWhiteSpace($BaseSha)) { "HEAD" } else { "$BaseSha..HEAD" }
+$commitsRaw = git log $range --pretty="format:%H|%s"
 if (-not $commitsRaw) {
     Write-Warning "No commits found in the specified range."
+    # Still write the file: the release step reads it as body_path and fails if it is missing.
+    "## List of changes`n- No new commits." | Set-Content -Path $OutputFile -Encoding UTF8
     exit 0
 }
 
@@ -26,7 +33,7 @@ Write-Host "Fetching GitHub metadata..."
 try {
     # We use -L to follow redirects and -q to filter if needed, 
     # but here we just get all commits to map SHAs.
-    $apiJson = gh api "repos/Silkroad-Developer-Community/OasisBot/commits?per_page=100" --paginate
+    $apiJson = gh api "repos/$Repository/commits?per_page=100" --paginate
     $apiCommits = $apiJson | ConvertFrom-Json
 }
 catch {
@@ -51,7 +58,7 @@ foreach ($c in $commits) {
         $authorDisplay = $localName.Trim()
     }
 
-    $log += "- [$($c.Subject)](https://github.com/Silkroad-Developer-Community/OasisBot/commit/$($c.SHA)) - $authorDisplay"
+    $log += "- [$($c.Subject)](https://github.com/$Repository/commit/$($c.SHA)) - $authorDisplay"
 }
 
 # 4. Save with UTF8 encoding
