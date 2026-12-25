@@ -82,7 +82,7 @@ internal class Botbase
             return;
 
         if (
-            Bundles.Loop.Config.UseSpeedDrug
+            Bundles.Loop.Config?.UseSpeedDrug == true
             && Game.Player.State.ActiveBuffs.FindIndex(p => p.Record.Params.Contains(1752396901)) < 0
         )
         {
