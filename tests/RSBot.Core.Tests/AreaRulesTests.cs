@@ -7,7 +7,13 @@ namespace RSBot.Core.Tests;
 // Finding 1: with no training area loaded, the bot must not walk toward the default area at (0,0).
 public class AreaRulesTests
 {
-    private static Area LoadedArea() => new() { Name = "Test", Position = new Position(1000f, 1000f), Radius = 10 };
+    private static Area LoadedArea() =>
+        new()
+        {
+            Name = "Test",
+            Position = new Position(1000f, 1000f),
+            Radius = 10,
+        };
 
     [Fact]
     public void ShouldWalkBack_WithoutLoadedArea_IsFalse()
