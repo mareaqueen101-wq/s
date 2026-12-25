@@ -20,8 +20,4 @@
     </ProjectReference>
     <ProjectReference Include="..\..\SDUI\SDUI\SDUI.csproj" />
   </ItemGroup>
-
-  <ItemGroup>
-    <InternalsVisibleTo Include="RSBot.Core.Tests" />
-  </ItemGroup>
 </Project>

@@ -23,8 +23,8 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | SIL-02 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
 | SIL-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
 | DAT-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix), c94eba8 (test-first, gap closure), bb4b212 (fix) | 51831303499 (247/247); gap closure: red 51832865533 (6 failed as intended), green 51833485600 (254/254, CSharpier passed) | Corrupt JSON: backed up and reset, as before. IO error on read is unreadable, not corrupt: no `.corrupt` backup, and saves are refused. A save after a failed read re-reads the file: `Config<T>` skips that one write; `Accounts` and the manifest merge by key; the character config refuses until a read succeeds. `ApplyProfile` does not fire the save event after a failed save. Newtonsoft `JsonException` caught by type. |
-| DEF-03 | P1 | pending | — | — | |
-| DEF-02 | P1 | pending | — | — | |
+| DEF-03 | P1 | **Blocked — decision needed** | 681301f, 618f17f, 406ddaf (test attempts; all reverted) | none green | Audit premise does not hold for `Area` (a struct). See the DEF-03 / DEF-02 section. |
+| DEF-02 | P1 | **Blocked — decision needed** | as DEF-03 | none green | Only the `Bundles.Loop.Config` null read (`Botbase.cs:85`) is a real null window. See the section. |
 | DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
 | DEF-04 | P1 | pending | — | — | |
 | PERF-01 | P1 | pending | — | — | |
@@ -151,6 +151,35 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 - `Log.Fatal` drops exception-file writes when the lock is skipped. The Warn is still logged.
 - `BotManager.Load` can still run legacy-profile migration into an empty in-memory manifest when the manifest was unreadable. The save is refused, so nothing is overwritten, but the in-memory list is empty until a reload.
 
+## DEF-03 / DEF-02 — blocked (decision needed)
+
+**Premise check (the audit's NRE does not occur as written):**
+- `Area` is a **struct** (`Library/RSBot.Core/Objects/Area.cs:7`), and so is `Position` (`Position.cs:8`). A missing area is the default value, not null. Its `Position.X` is 0 when `XOffset` is 0, and `Start()` already treats X == 0 as "no area": it warns and stops the bot.
+- The real null windows are narrower:
+  1. `TrainingBase.Area`, `Start()`, and `Tick()` before `Register()`, where `Container.Bot` is null (`TrainingBase.cs:17`, `:92`, `:41`). Production always runs `Register()` first, so this is defensive.
+  2. `Botbase.Tick` line 85, `Bundles.Loop.Config.UseSpeedDrug`, before the first `LoopBundle` refresh. `Config` is null until then. This is a real NRE window.
+
+**Proposed minimal fix (not committed):**
+- `Area => Container.Bot != null ? Container.Bot.Area : default(Area)`.
+- `Tick()`: return when `Container.Bot == null`, before any `Game.Player` access.
+- `Tick()`: read `Container.Bot.Area` once per tick for the navigation checks (a struct read, so a concurrent reload cannot be half-applied).
+- `Botbase.Tick`: `Bundles.Loop.Config?.UseSpeedDrug == true`.
+- Locking policy (documented, no code): area and bundle configs are immutable snapshots swapped by reference. `Tick` does not take `Container.Lock`, because bundle invokes can take `ScriptManager` locks and would deadlock.
+
+**Why test-first is not achieved (three attempts, all reverted):**
+- `681301f` (test-first): `Start` and `Tick` tests with a default area. CI run `51835566808`: 2 of 258 failed, both new tests. The `Tick` test failed because the test built a fake `Player`, whose constructor throws NullReferenceException (`new Player(1)` at test line 42). That is a harness failure.
+- `4bacc83` (fix): did not compile. `Area?` is `Nullable<struct>`, so `area.Position` and the implicit conversion failed (CI `51836161815`). Fixed by reverting in `618f17f`.
+- `618f17f` (reworked tests, `Container.Bot == null`): CI `51836735995`: 3 of 259 failed, all three new training tests. The `Tick` failure is the NRE at `Game.Player` (test has no player). The two `Start` failures have an exception I could not identify: the CI annotations were truncated, and the job log blob cannot be fetched.
+- `406ddaf` (probes for `PlayerConfig.Profile`, `Log.WarnLang`, and a fresh `Bot.Stop()`): all three probes **passed**, so none of those steps throws in the test host. CI `failure` came from the probe file's formatting, and the same 3 training tests failed. The `Start` exception is still unexplained.
+- Reverted in the next commit to the pre-DEF-03 state (`321266a` versions of `TrainingBase.cs`, `Botbase.cs`, and the two csproj files). The branch is green again.
+
+**Decision needed (choose one):**
+1. Accept the defensive guards above without a test-first red, and say so in the finding (weaker than the rule).
+2. Allow a small test seam: an `internal` `Start`/`Tick` overload that takes the area and the running state, so tests need no `Kernel`, `Game`, or `Container`. Then the tests are real and red-first.
+3. Defer DEF-03/DEF-02 to a live run with a real game client.
+
+Also: `Botbase.Reload()` keeps the previous `Area` when no area is active (`Botbase.cs:47-51`). That is a stale-area risk after deactivating an area. It is not an NRE. Not changed; flagged.
+
 ## Log
 
 - Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
@@ -161,6 +190,7 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 - SIL-02/SIL-01/DAT-01: test-first `204d008` → CI 51830458508 failed 4 (count-confirmed; one name visible: the contended save). Fix `717bb25` → CI 51831303499 green, 247/247, CSharpier passed.
 - Docs: `58630da` → CI 51831795087 success. `6a6211e` → CI 51830246297 **cancelled** (docs-only; not re-run, reason not confirmed).
 - DAT-01 gap closure (Gap A: ApplyProfile; Gap B: retry after failed read; IO-as-corrupt in character store): red `c94eba8` → CI 51832865533 failed 6 of 254 (intended). Annotations show by name: `ApplyProfile_WhenSaveFails_…`, `Save_AfterFailedRead_…`, and `Save_AfterFailedLoad_…`. The other three are not visible in the truncated annotations and are not confirmed by name. Fix `bb4b212` → CI 51833485600 green, 254/254, CSharpier passed, warnings 798/800 (no new).
+- DEF-03 / DEF-02 attempts (all reverted, see the section): `681301f` test-first CI `51835566808` (2 failed, the Tick one is a fake-player harness failure). `4bacc83` fix CI `51836161815` build failed (Area is a struct). `618f17f` reworked tests CI `51836735995` (3 failed). `406ddaf` probes: all three passed, CI failure from probe formatting. Reverted to `321266a` versions.
 - Release target: test-first `253ab6c` → CI 51834160149 failed 2 of 256 (intended; both `ReleaseWorkflowTests`). Fix `b6170e2` → CI 51834786471 green, 256/256, CSharpier passed, warnings 798/800 (no new). Not dispatched.
 - Release-pipeline verification (read-only): see the section above. `release.yml` not registered on the default branch; tag would point to `main`; version-bump target is the dispatch branch.
 - SEC-02: test-first `a3df2aa` (stub) → CI 51820754742 failed 9 (exactly the 9 behavior tests). Fix `2b335ff` → CI 51821302774 failed 1 (test used exact-type `Assert.Throws`; `JsonReaderException` is a subclass). Test fix `4fc976c` → CI 51821826163 green, 226/226.
