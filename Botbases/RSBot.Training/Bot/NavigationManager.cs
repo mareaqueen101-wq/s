@@ -148,7 +148,7 @@ internal static class NavigationManager
             if (directory != null && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
 
-            ConfigFileLock.WithFileLock(
+            var written = ConfigFileLock.WithFileLock(
                 LinkagePath,
                 () =>
                 {
@@ -159,6 +159,11 @@ internal static class NavigationManager
                     tempPath = null;
                 }
             );
+            if (!written)
+            {
+                Log.Warn("[Navigation] Linkage file is locked by another process; the update was not saved.");
+                return false;
+            }
 
             Log.Notify("Successfully updated local navigation linkage data.");
 

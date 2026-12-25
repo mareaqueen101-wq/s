@@ -41,6 +41,11 @@ public sealed class CharacterConfigStore
     private readonly string _userDirectory;
     private readonly ConcurrentDictionary<string, object> _fileLocks = new(StringComparer.OrdinalIgnoreCase);
 
+    // Set when a file could not be read under the lock. Saves are refused until a read of that file succeeds,
+    // so an unread file is never replaced by an empty one.
+    private volatile bool _manifestUnreadable;
+    private readonly ConcurrentDictionary<string, byte> _unreadableConfigPaths = new(StringComparer.OrdinalIgnoreCase);
+
     public CharacterConfigStore(string configurationsRoot, string userDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configurationsRoot);
@@ -74,9 +79,10 @@ public sealed class CharacterConfigStore
 
         string localWarning = null;
         var result = new BotManagerManifest();
+        var read = false;
         lock (fileLock)
         {
-            ConfigFileLock.WithFileLock(
+            read = ConfigFileLock.WithFileLock(
                 _manifestPath,
                 () =>
                 {
@@ -106,6 +112,12 @@ public sealed class CharacterConfigStore
             );
         }
 
+        _manifestUnreadable = !read;
+        if (!read)
+        {
+            localWarning = "BotManager manifest is locked by another process; changes are not saved until it is read.";
+        }
+
         warning = localWarning;
         return result;
     }
@@ -114,6 +126,12 @@ public sealed class CharacterConfigStore
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
+        if (_manifestUnreadable)
+        {
+            Log.Error($"[BotManager] Manifest save refused: '{_manifestPath}' was not read; not overwriting it.");
+            return;
+        }
+
         manifest.SchemaVersion = BotManagerManifest.CurrentSchemaVersion;
         manifest.ModifiedUtc = DateTime.UtcNow;
         manifest.Characters ??= new List<CharacterProfile>();
@@ -121,7 +139,10 @@ public sealed class CharacterConfigStore
         var fileLock = GetLock(_manifestPath);
         lock (fileLock)
         {
-            WriteJsonAtomic(_manifestPath, manifest);
+            if (!WriteJsonAtomic(_manifestPath, manifest))
+            {
+                Log.Error($"[BotManager] Manifest not written to '{_manifestPath}': the file lock was not acquired.");
+            }
         }
     }
 
@@ -137,10 +158,19 @@ public sealed class CharacterConfigStore
 
             try
             {
-                var json = ConfigFileLock.WithFileLock(
+                var read = ConfigFileLock.TryWithFileLock(
                     path,
-                    () => File.Exists(path) ? ConfigFileLock.ReadAllTextWithRetry(path) : null
+                    () => File.Exists(path) ? ConfigFileLock.ReadAllTextWithRetry(path) : null,
+                    out var json
                 );
+                if (!read)
+                {
+                    _unreadableConfigPaths[path] = 0;
+                    warning = $"Character config '{characterId}' is locked by another process; not saved yet.";
+                    return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+                }
+
+                _unreadableConfigPaths.TryRemove(path, out _);
                 if (string.IsNullOrWhiteSpace(json))
                     return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
 
@@ -173,7 +203,16 @@ public sealed class CharacterConfigStore
         var fileLock = GetLock(path);
         lock (fileLock)
         {
-            WriteJsonAtomic(path, snapshot);
+            if (_unreadableConfigPaths.ContainsKey(path))
+            {
+                Log.Error($"[BotManager] Character config save refused: '{path}' was not read; not overwriting it.");
+                return;
+            }
+
+            if (!WriteJsonAtomic(path, snapshot))
+            {
+                Log.Error($"[BotManager] Character config not written to '{path}': the file lock was not acquired.");
+            }
         }
     }
 
@@ -355,9 +394,9 @@ public sealed class CharacterConfigStore
 
     private object GetLock(string path) => _fileLocks.GetOrAdd(path, _ => new object());
 
-    private static void WriteJsonAtomic<T>(string path, T data)
+    private static bool WriteJsonAtomic<T>(string path, T data)
     {
-        ConfigFileLock.WithFileLock(
+        return ConfigFileLock.WithFileLock(
             path,
             () =>
             {

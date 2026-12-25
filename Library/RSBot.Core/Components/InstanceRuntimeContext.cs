@@ -118,7 +118,12 @@ public static class ConfigFileLock
         return $@"Local\OasisBot_Cfg_{hex}";
     }
 
-    public static void WithFileLock(string path, Action action, int timeoutMs = DefaultTimeoutMs)
+    /// <summary>
+    ///     Runs <paramref name="action" /> while holding the cross-process mutex for <paramref name="path" />.
+    ///     Returns false, and does not run the action, when the mutex cannot be created or is not acquired within
+    ///     <paramref name="timeoutMs" />. Fails closed: a false result means the operation did not happen.
+    /// </summary>
+    public static bool WithFileLock(string path, Action action, int timeoutMs = DefaultTimeoutMs)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(action);
@@ -134,17 +139,23 @@ public static class ConfigFileLock
             }
             catch (AbandonedMutexException)
             {
+                // The previous owner exited while holding the mutex; this process now owns it.
                 acquired = true;
             }
             catch (Exception ex)
             {
-                Log.Debug($"[ConfigFileLock] Mutex unavailable for '{path}': {ex.Message}");
+                Log.Warn($"[ConfigFileLock] Mutex unavailable for '{path}'; skipped: {ex.Message}");
+                return false;
             }
 
-            if (mutex != null && !acquired)
-                Log.Debug($"[ConfigFileLock] Lock timeout for '{path}'; proceeding safely.");
+            if (!acquired)
+            {
+                Log.Warn($"[ConfigFileLock] Lock timeout for '{path}'; skipped to avoid a cross-process race.");
+                return false;
+            }
 
             action();
+            return true;
         }
         finally
         {
@@ -161,12 +172,28 @@ public static class ConfigFileLock
         }
     }
 
-    public static T WithFileLock<T>(string path, Func<T> func, int timeoutMs = DefaultTimeoutMs)
+    /// <summary>
+    ///     Runs <paramref name="func" /> under the file lock. Returns false, with <paramref name="result" /> left as
+    ///     default, when the lock was not obtained, so a skipped read is never mistaken for an empty file.
+    /// </summary>
+    public static bool TryWithFileLock<T>(string path, Func<T> func, out T result, int timeoutMs = DefaultTimeoutMs)
     {
         ArgumentNullException.ThrowIfNull(func);
-        T result = default;
-        Action action = () => result = func();
-        WithFileLock(path, action, timeoutMs);
+
+        var value = default(T);
+        Action action = () => value = func();
+        var ran = WithFileLock(path, action, timeoutMs);
+        result = value;
+        return ran;
+    }
+
+    /// <summary>
+    ///     Runs <paramref name="func" /> under the file lock and returns its result, or default(T) when the lock was
+    ///     not obtained. Use <see cref="TryWithFileLock{T}" /> when that case must be told apart from a real result.
+    /// </summary>
+    public static T WithFileLock<T>(string path, Func<T> func, int timeoutMs = DefaultTimeoutMs)
+    {
+        TryWithFileLock(path, func, out var result, timeoutMs);
         return result;
     }
 

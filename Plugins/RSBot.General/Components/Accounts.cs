@@ -77,10 +77,17 @@ internal class Accounts
                 return;
             }
 
-            var buffer = ConfigFileLock.WithFileLock(
+            var readLocked = ConfigFileLock.TryWithFileLock(
                 _filePath,
-                () => File.Exists(_filePath) ? ConfigFileLock.ReadAllBytesWithRetry(_filePath) : Array.Empty<byte>()
+                () => File.Exists(_filePath) ? ConfigFileLock.ReadAllBytesWithRetry(_filePath) : Array.Empty<byte>(),
+                out var buffer
             );
+            if (!readLocked)
+            {
+                Log.Error($"[Accounts] Could not read '{_filePath}' (locked by another process); saving is disabled.");
+                return;
+            }
+
             if (buffer.Length == 0)
             {
                 _loadSucceeded = true;
@@ -140,7 +147,7 @@ internal class Accounts
             var protectedBlob = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
             var buffer = FormatMarker.Concat(protectedBlob).ToArray();
 
-            ConfigFileLock.WithFileLock(
+            var written = ConfigFileLock.WithFileLock(
                 _filePath,
                 () =>
                 {
@@ -155,6 +162,10 @@ internal class Accounts
                     tempPath = null;
                 }
             );
+            if (!written)
+            {
+                Log.Error($"[Accounts] Accounts not saved to '{_filePath}': the file lock was not acquired.");
+            }
         }
         catch (Exception ex)
         {

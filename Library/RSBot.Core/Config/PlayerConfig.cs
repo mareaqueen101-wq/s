@@ -52,7 +52,11 @@ public static class PlayerConfig
         if (_config == null)
             return;
 
-        _config.Save();
+        if (!_config.Save())
+        {
+            Log.Error("[Player] Settings could NOT be saved (see the previous error).");
+            return; // Nothing was persisted, so do not announce success or fire OnSavePlayerConfig.
+        }
 
         Log.Notify("[Player] have been saved!");
         EventManager.FireEvent("OnSavePlayerConfig");
