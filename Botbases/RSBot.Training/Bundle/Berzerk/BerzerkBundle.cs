@@ -1,3 +1,4 @@
+using System;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects;
@@ -15,6 +16,9 @@ internal class BerzerkBundle : IBundle
     /// </value>
     public BerzerkConfig Config { get; set; }
 
+    // Limits berserk entry requests to one per cooldown, so an unanswered request cannot stall or flood the bot loop.
+    private readonly BerzerkRequestGate _entryGate = new(() => Environment.TickCount64);
+
     /// <summary>
     ///     Invokes this instance.
     /// </summary>
@@ -26,7 +30,7 @@ internal class BerzerkBundle : IBundle
 
         if (Config.WhenFull && IsInCombat())
         {
-            Game.Player.EnterBerzerkMode();
+            RequestBerzerkMode();
 
             return;
         }
@@ -36,7 +40,7 @@ internal class BerzerkBundle : IBundle
             var mobAmount = SpawnManager.Count<SpawnedMonster>(m => m.AttackingPlayer && m.DistanceToPlayer < 20);
             if (mobAmount >= Config.SurroundingMonsterAmount)
             {
-                Game.Player.EnterBerzerkMode();
+                RequestBerzerkMode();
                 return;
             }
         }
@@ -45,7 +49,7 @@ internal class BerzerkBundle : IBundle
         {
             if (Game.SelectedEntity is SpawnedMonster e && Bundles.Avoidance.UseBerserkOnMonster(e.Rarity))
             {
-                Game.Player.EnterBerzerkMode();
+                RequestBerzerkMode();
                 return;
             }
         }
@@ -57,7 +61,15 @@ internal class BerzerkBundle : IBundle
             return;
 
         if (Bundles.Avoidance.AvoidMonster(entity.Rarity))
-            Game.Player.EnterBerzerkMode();
+            RequestBerzerkMode();
+    }
+
+    /// <summary>
+    ///     Requests berserk mode through the cooldown gate. It never waits for the server reply.
+    /// </summary>
+    private void RequestBerzerkMode()
+    {
+        _entryGate.TryRequest(() => Game.Player.EnterBerzerkModeAsync());
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Event;
 using RSBot.Core.Network;
@@ -1062,7 +1063,26 @@ public class Player : SpawnedBionic
     }
 
     /// <summary>
-    ///     Enters the berzerk mode.
+    ///     Requests berserk mode without blocking. The returned task completes when the server answers or when the
+    ///     wait times out, and the caller does not need to wait for it.
+    /// </summary>
+    /// <param name="timeoutMilliseconds">How long to wait for the server answer.</param>
+    public Task EnterBerzerkModeAsync(int timeoutMilliseconds = 500)
+    {
+        if (!CanEnterBerzerk)
+            return Task.CompletedTask;
+
+        var packet = new Packet(0x70A7);
+        packet.WriteByte(0x1); //Enter HWAN
+
+        var callback = new AwaitCallback(null, 0xB0A7);
+        PacketManager.SendPacket(packet, PacketDestination.Server, callback);
+        return callback.AwaitResponseAsync(timeoutMilliseconds);
+    }
+
+    /// <summary>
+    ///     Enters the berzerk mode and blocks the caller for up to 500 ms.
+    ///     The bot loop uses <see cref="EnterBerzerkModeAsync" /> instead.
     /// </summary>
     public void EnterBerzerkMode()
     {

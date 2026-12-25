@@ -1,5 +1,7 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using RSBot.Core;
 
 namespace RSBot.Training.Bundle.Berzerk;
 
@@ -15,6 +17,9 @@ internal sealed class BerzerkRequestGate
     public const int CooldownMilliseconds = 1_000;
 
     private readonly Func<long> _clock;
+
+    // Clock value of the last request. long.MinValue means no request has been sent yet.
+    private long _lastRequest = long.MinValue;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BerzerkRequestGate" /> class.
@@ -32,9 +37,31 @@ internal sealed class BerzerkRequestGate
     /// <returns><c>true</c> if a request was sent; otherwise, <c>false</c>.</returns>
     public bool TryRequest(Func<Task> send)
     {
-        // Current behavior, kept so the tests can show the problem: waits for the reply and has no cooldown.
-        _ = _clock();
-        send().Wait(500);
+        var now = _clock();
+        if (_lastRequest != long.MinValue && now - _lastRequest < CooldownMilliseconds)
+            return false;
+
+        // The cooldown starts with the attempt, so a failing request is not retried on the next tick.
+        _lastRequest = now;
+
+        Task request;
+        try
+        {
+            request = send();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"[Berserk] Entry request could not be sent: {ex.Message}");
+            return false;
+        }
+
+        // The bot loop does not wait for the reply. A failed reply is only logged.
+        request.ContinueWith(
+            t => Log.Debug($"[Berserk] Entry request failed: {t.Exception?.GetBaseException().Message}"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
         return true;
     }
 }
