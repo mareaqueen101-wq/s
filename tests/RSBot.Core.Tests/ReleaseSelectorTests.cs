@@ -148,7 +148,8 @@ public class ReleaseSelectorTests
     [Fact]
     public void Select_InvalidJson_Throws()
     {
-        Assert.Throws<JsonException>(() =>
+        // JsonReaderException derives from JsonException; accept the family, not the exact type.
+        Assert.ThrowsAny<JsonException>(() =>
         {
             ReleaseSelector.Select("{not json", Installed);
         });
