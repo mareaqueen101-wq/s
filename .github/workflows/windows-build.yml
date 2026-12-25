@@ -314,6 +314,19 @@ jobs:
           if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
           Write-Host "::notice title=Core Tests::$esc"
 
+      # Keeps the complete Core test output (stdout and stderr) for failed-test names, even when tests fail.
+      - name: Upload Core test output
+        id: upload_test_output
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-test-output
+          path: |
+            ${{ runner.temp }}/core-tests.log
+            ${{ runner.temp }}/core-tests.err
+          if-no-files-found: warn
+          retention-days: 14
+
       # Stage 7 — Security (dependency vulnerability audit across all managed .csproj files)
       - name: Audit NuGet packages for known vulnerabilities
         id: security
