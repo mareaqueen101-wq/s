@@ -26,8 +26,12 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | DEF-03 | P1 | **Fixed (guards); audit NRE not reproduced** | seam `335a9f7` (red, CI `51838666662`: 4 of 262 failed); fix `730a15f` (CI `51839131009`: 262/262) | 262/262 | `Area` is a struct, so the 'null Area' case is the default value. The real window is `Container.Bot` before `Register()`. See the DEF-03 / DEF-02 section. |
 | DEF-02 | P1 | **Fixed (guard)** | same commits as DEF-03 | 262/262 | Real window: `Bundles.Loop.Config` is null until `LoopBundle.Refresh()`. Guarded by `ShouldUseSpeedDrug`. |
 | DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
-| DEF-04 | P1 | pending | — | — | |
-| PERF-01 | P1 | pending | — | — | |
+| DEF-04 | P1 | **Fixed** (10 s window; no clearing on death or target change) | f915b0f (seam + red test), eda16be (failed: CS0102), aa8f101 (fix) | 51843002391 — 267/267 | `AttackingPlayer` expires 10 s after the last hit. See the DEF-04 section and the live-client checklist. |
+| PERF-01 | P1 | **Fixed** | e23fe1f (red), 391c228 (fix) | red 51843512793 (3 of 271 failed, named); **51844121345 — 271/271** | 1 s cooldown, non-blocking `EnterBerzerkModeAsync`, sync `EnterBerzerkMode` kept. See the PERF-01 section. |
+| Finding 1 (walk toward (0,0) with no area loaded) | P1 | **Fixed**; live check pending | cd37c76 (seam, red), e7b841d (CSharpier fix to red test), 6958574 (fix) | red 51844747574 (3 of 277; benchmark flake plus 2 named); e7b841d 51845232528 (2 failed, both intended); **51845893739 — 277/277** | Resolved before release, per the open-finding rule. Code-level only; the live client must confirm. See the Finding 1 section. |
+| Finding 2 (`Start` before `OnEnterGame`) | P2 | open | — | — | Record only. |
+| Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
+| Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
 | TEST-01 | P1 | pending | — | — | Test project now references RSBot.General (SEC-01) and RSBot.Core (ReleaseSelector). |
 | UX-01 / DEF-07 | P2 | pending | — | — | |
 | DEF-05, DEF-06, SIL-03, PERF-02, PERF-03, PERF-04, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending | — | — | Propose smallest fix + test before editing where the audit has no §21 instruction (DAT-03, PERF-02, PERF-03, CODE-01). |
@@ -182,7 +186,85 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 
 **Not done (out of scope):** the single-snapshot read of `Container.Bot.Area` in `Tick`.
 
+## DEF-04 — fixed (10 s attack memory)
+
+**Commits:** seam and red test `f915b0f` (CI `51841931722`: 2 of 267 failed). Build failure `eda16be` (CS0102: the old `AttackingPlayer { get; private set; }` was still present). Fix `aa8f101` (CI `51843002391`: 267/267).
+
+**Red, named from the stack frames:** `SpawnedBionicAttackingTests.AttackingPlayer_AfterMemoryWindow_IsFalse` (intended). The benchmark `MultiCharPhase3Tests.ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` also failed in that run (N=1 avg ping 358.66 ms against `< 250`). It is not part of this change. See "Benchmark flake" below.
+
+**Old behaviour (3dd4b24):** `StartAttackingTimer` set `AttackingPlayer = true`. The timer that should clear it was commented out, so the flag stayed true for the rest of the session.
+
+**New behaviour:** `AttackingPlayer` is `TickSource() < _attackingUntilTick`. `StartAttackingTimer(duration = AttackMemoryMilliseconds)` sets the expiry, where `AttackMemoryMilliseconds = 10_000`. `TickSource` is internal and settable, defaulting to `Environment.TickCount64`. The dead timer code is gone. The `BerzerkBundle` doc is updated.
+
+**Decision: no clearing on death or target change.** The request marked this optional. Clearing on death needs a hook in `EntityUpdateStateResponse`. Clearing on target change needs a hook in `TargetBundle`. Both widen the change, so I did not add them. The 10 s bound is the mitigation. The cost is that after a death the flag can stay true for up to 10 s. Check this on the live client.
+
+**Consumers checked:**
+- `BerzerkBundle.cs:40`: counts monsters with `AttackingPlayer` within 20 for the surrounded count. The count can include monsters for up to 10 s after their last hit.
+- `MovementBundle.cs:37`: the movement block while attacked. This is now bounded at 10 s. Before, it was permanent.
+- `TargetBundle.cs:144, 162, 189, 207`: target priority and avoidance. These use the same bound.
+- Lure `TargetBundle.cs:17`: skips monsters with the flag set. Bounded at 10 s.
+- `GetAttackers` (`SpawnedBionic.cs:188`): uses `TargetId`, not the flag. Not affected.
+
+## PERF-01 — fixed (non-blocking berserk entry)
+
+**Commits:** red `e23fe1f` (CI `51843512793`: 3 of 271 failed). Fix `391c228` (CI `51844121345`: 271/271).
+
+**Red, named from the stack frames:** `BerzerkRequestGateTests.TryRequest_WithoutReply_DoesNotBlock` (510 ms, intended), `TryRequest_WithinCooldown_SendsOnce` (intended), and `TryRequest_WhenRequestFails_DoesNotThrow` (intended). The control `TryRequest_AfterCooldown_SendsAgain` passed in both runs, as expected.
+
+**What changed:** `BerzerkRequestGate.TryRequest` allows one request per 1 s cooldown (`CooldownMilliseconds`). The cooldown starts with the attempt, so a failed request is not retried on the next tick. It does not wait on the reply. Faults are logged through `ContinueWith`, and a synchronous throw is caught. `Player.EnterBerzerkModeAsync(timeoutMilliseconds = 500)` uses `AwaitCallback(null, 0xB0A7)` and `AwaitResponseAsync`. `BerzerkBundle` checks `Berzerking` on the next tick.
+
+**Sync `EnterBerzerkMode`:** kept. Its only caller is now the async path, so the grep was run before this change. The bundle no longer calls it directly.
+
+**Not verified:** the packet bytes and the `AwaitCallback` constructor were compared against `Player.cs` and `AwaitCallback.cs` by reading only. The live client must confirm that the server answers `0xB0A7`.
+
+## Finding 1 — fixed (no walk toward (0,0) when no area is loaded)
+
+**Commits:** seam with unchanged behaviour `cd37c76` (CI `51844747574`, see below). Formatting fix in the test `e7b841d` (CI `51845232528`: 2 failed, both intended). Fix `6958574` (CI `51845893739`: 277/277).
+
+**Red, named from the stack frames (`e7b841d`):** `AreaRulesTests.ShouldWalkBack_WithoutLoadedArea_IsFalse` (line 22) and `AreaRulesTests.ShouldWalkToCenter_WithoutLoadedArea_IsFalse` (line 30). The other four `AreaRulesTests` pass as controls. The `cd37c76` run also had the benchmark flake (3 failed in total).
+
+**Paths confirmed by reading the code.** A default `Area` is at (0,0) with radius 0.
+1. `LoopBundle.CheckForWalkbackScript` (walk back), with the `CanUseDirectFallback` path toward `areaPos`.
+2. `MovementBundle.Invoke`, walk-to-centre. Called from `Botbase.Tick` in both modes (`Botbase.cs:144`).
+3. `MovementBundle.Invoke`, the random wander around the area. With radius 0 it still picks a point near (0,0).
+
+Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns early in assistant mode, so no area check happens there.
+
+**What changed:** `AreaRules.IsConfigured(area)` returns `area.Position.X != 0`, the same check `Start()` uses. `ShouldWalkBack` and `ShouldWalkToCenter` return false without an area. `MovementBundle` returns before the wander step when there is no area. The party-follow branch is unchanged.
+
+**Not proven:** the bundle wiring has no unit test, because `Player` cannot be built in tests (see `681301f`). The fix is confirmed at the rule level and by code reading. The live client must confirm that the bot does not walk toward the origin.
+
+**Finding 3 interaction:** a real area at world X == 0 is still treated as unconfigured. This is the same as before, and finding 3 stays open.
+
+## Benchmark flake (not fixed)
+
+`MultiCharPhase3Tests.ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` asserts average ping `< 250 ms` over five rounds. It is in the `GlobalConfigIsolation` collection, and unrelated test classes still run in parallel with it.
+
+**Observed:** N=1 average ping 358.66 ms (`f915b0f`, failed), 114.40 ms (`391c228`, passed), 308.33 ms (`cd37c76`, failed), 0.87 ms (`6958574`, passed). The failing N=1 run had p95 1014 ms, which is one slow ping out of five. N=4 and N=12 average about 2 ms. N=1 is the first case measured.
+
+**Hypothesis (unproven):** a cold-start outlier on the first case, or CPU contention from parallel test classes. No change made.
+
+**Options, for the user to choose:** (a) a test-only warm-up ping that is excluded from the samples. This keeps the threshold and the steady-state measurement. (b) Move it to a non-parallel collection. This needs an assembly setting, so it requires the `.csproj` or `xunit.runner.json` confirmation. (c) Raise the threshold. This weakens the test, so it needs approval.
+
+## Live-client checklist (DEF-04, PERF-01, finding 1, DEF-03)
+
+Run on a live client, with the bot in a training area, unless noted.
+
+1. **Attack memory (10 s):** after a monster hits you, the bot should keep the fight priority and the movement block for about 10 s, then return to normal. It should not stay locked after that. Check that a monster that stopped attacking no longer blocks movement after 10 s.
+2. **Death:** after death, a monster that hit you in the last 10 s may still count as attacking for up to 10 s after resurrection. Check that the bot does not stall for long after it comes back.
+3. **Berserk entry:** with berserk enabled and enough monsters around, the bot should enter berserk, at most once per second while it is being requested. Check that the bot does not freeze on the entry request, even when the server does not reply (the earlier code blocked for up to 500 ms per tick).
+4. **Buffs during berserk:** with `CastBuffsBetweenAttacks` on, buffs should still be cast between attacks while berserk is active.
+5. **Finding 1, no area:** with assistant mode on and no training area loaded, the bot must not walk toward the world origin. Watch the status bar for "Walking to center" or a random walk. Expected: no movement until an area is set.
+6. **DEF-03, start before the area is ready:** before the character has entered the game, pressing Start should stop the bot with the message "configure the training area" and not throw an exception. The message is different from before, and the bot still stops. Earlier it threw an NRE inside `RunAsync`, which logged `Log.Fatal`.
+7. **DEF-02, speed drug:** with a loop config not yet loaded, the bot should keep running its other bundles on the first ticks, instead of aborting each tick.
+8. **Finding 2:** Start before entering the game, with an area already saved, may still stop the bot with "configure the training area". This is pre-existing and not fixed.
+
+
 ## Log
+- DEF-04: seam and red `f915b0f` (CI `51841931722`: 2 of 267 failed, named: `AttackingPlayer_AfterMemoryWindow_IsFalse` and the benchmark flake). Build failure `eda16be` (CS0102). Fix `aa8f101` → CI `51843002391`, 267/267.
+- PERF-01: red `e23fe1f` → CI `51843512793`, 3 of 271 failed (named: `TryRequest_WithoutReply_DoesNotBlock`, `TryRequest_WithinCooldown_SendsOnce`, `TryRequest_WhenRequestFails_DoesNotThrow`). Fix `391c228` → CI `51844121345`, 271/271.
+- Finding 1: seam `cd37c76` → CI `51844747574`, 3 of 277 failed (2 intended AreaRules reds plus the benchmark flake). CSharpier fix to the test `e7b841d` → CI `51845232528`, 2 failed (both intended by name). Fix `6958574` → CI `51845893739`, 277/277.
+- Benchmark flake, see its section. Not fixed; options await a decision.
 - DEF-03 / DEF-02 seam: `335a9f7` (red, CI `51838666662`: 4 of 262 failed; named: ResolveArea null, Tick null). Fix `730a15f` (CI `51839131009`: 262/262, formatting passed). Replaces the earlier blocked decision. Option chosen by the user: test seam, with limits.
 
 - Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
