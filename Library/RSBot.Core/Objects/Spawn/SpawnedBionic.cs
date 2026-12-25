@@ -30,14 +30,6 @@ public class SpawnedBionic : SpawnedEntity
     public double DistanceToPlayer => Game.Player.Movement.Source.DistanceTo(Movement.Source);
 
     /// <summary>
-    ///     Gets a value indicating whether [attacking player].
-    /// </summary>
-    /// <value>
-    ///     <c>true</c> if [attacking player]; otherwise, <c>false</c>.
-    /// </value>
-    public bool AttackingPlayer { get; private set; }
-
-    /// <summary>
     ///     Gets or sets a value indicating whether this instance has health.
     /// </summary>
     /// <value>
