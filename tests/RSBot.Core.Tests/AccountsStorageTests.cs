@@ -42,6 +42,27 @@ public class AccountsStorageTests : IDisposable
         Directory.Delete(_directory, recursive: true);
     }
 
+    [Fact]
+    public void Save_AfterFailedLoad_RetriesLoadAndKeepsAccountsAddedMeanwhile()
+    {
+        Accounts.Load();
+        Accounts.SavedAccounts = SampleAccounts("fake-pw-1");
+        Accounts.Save();
+
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Accounts.Load();
+        }
+
+        Accounts.SavedAccounts.Add(new Account { Username = "fake-added", Password = "fake-pw-2" });
+        Accounts.Save();
+
+        Accounts.Load();
+        var names = Accounts.SavedAccounts.Select(account => account.Username).ToList();
+        Assert.Contains("fake-user", names);
+        Assert.Contains("fake-added", names);
+    }
+
     private static List<Account> SampleAccounts(string password)
     {
         return new List<Account>

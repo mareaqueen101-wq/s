@@ -14,6 +14,7 @@ public class ConfigPersistenceTests : IDisposable
 {
     private readonly string _tempDir;
     private int _errorLogs;
+    private int _playerSaveEvents;
 
     public ConfigPersistenceTests()
     {
@@ -95,6 +96,76 @@ public class ConfigPersistenceTests : IDisposable
 
         cfg.Load();
         Assert.Equal("saved", cfg.Data.Name);
+    }
+
+    [Fact]
+    public void Save_AfterFailedRead_ReloadsOnRetryAndWritesOnNextCall()
+    {
+        var path = Path.Combine(_tempDir, "retry.json");
+        File.WriteAllText(path, "{\"Name\":\"saved\",\"Retries\":9,\"Mode\":\"Standard\"}");
+        var cfg = new Config<ConfigTests.SampleConfig>(path);
+        cfg.Load();
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            cfg.Load();
+        }
+
+        // The first save after a failed read retries the load from disk and reports that nothing was written.
+        Assert.False(cfg.Save());
+        Assert.Equal("saved", cfg.Data.Name);
+
+        // The next save writes normally, so a brief lock cannot block saving until restart.
+        cfg.Data.Name = "edited";
+        Assert.True(cfg.Save());
+        Assert.Contains("\"edited\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Save_WhenLoadWasSkippedByLock_ReadsFileFirstAndNeverWritesDefaults()
+    {
+        var path = Path.Combine(_tempDir, "skipped-load.json");
+        File.WriteAllText(path, "{\"Name\":\"saved\",\"Retries\":9,\"Mode\":\"Standard\"}");
+        var cfg = new Config<ConfigTests.SampleConfig>(path);
+
+        using (new HeldMutex(ConfigFileLock.BuildMutexName(path)))
+        {
+            cfg.Load();
+        }
+
+        Assert.False(cfg.Save());
+        Assert.Equal("saved", cfg.Data.Name);
+        Assert.Contains("\"saved\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void ApplyProfile_WhenSaveFails_DoesNotFireSavePlayerConfigEvent()
+    {
+        // Writes under the real profile directory (ProfileManager); the file is removed in finally.
+        var charName = "ApplyFail_" + Guid.NewGuid().ToString("N")[..8];
+        var previousServer = Game.JoinedServer;
+        Game.JoinedServer = "ApplyFailServer";
+        var playerPath = PlayerConfig.GetConfigPath(charName);
+        Action onPlayerSave = () => Interlocked.Increment(ref _playerSaveEvents);
+
+        PlayerConfig.Load(charName);
+        EventManager.SubscribeEvent("OnSavePlayerConfig", onPlayerSave);
+        try
+        {
+            using (new FileStream(playerPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                PlayerConfig.ApplyProfile(new PlayerConfig.PlayerConfigProfile { LastWhisper = "applied" }, charName);
+            }
+
+            Assert.Equal(0, _playerSaveEvents);
+        }
+        finally
+        {
+            EventManager.UnsubscribeEvent("OnSavePlayerConfig", onPlayerSave);
+            Game.JoinedServer = previousServer;
+            if (File.Exists(playerPath))
+                File.Delete(playerPath);
+        }
     }
 
     // Holds a named mutex on its own thread until disposed, to simulate another process.
