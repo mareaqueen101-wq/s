@@ -8,6 +8,7 @@ namespace RSBot.Core.Tests;
 
 // DAT-01 (character store): a file that cannot be read is not corrupt. It must not be backed up or replaced,
 // saves must be refused until a read succeeds, and the next read or save must retry.
+[Collection("GlobalConfigIsolation")]
 public class CharacterConfigStoreRetryTests : IDisposable
 {
     private const string CharacterId = "a1b2c3";

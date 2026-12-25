@@ -13,6 +13,7 @@ using Xunit;
 
 namespace RSBot.Core.Tests;
 
+[Collection("GlobalConfigIsolation")]
 public sealed class MultiCharTests : IDisposable
 {
     private readonly string _tempRoot;

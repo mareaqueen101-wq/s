@@ -9,6 +9,9 @@ namespace RSBot.Core.Tests;
 // DEF-03 / DEF-02: the training botbase must not dereference the container bot before Register() creates it, and
 // must not throw when there is no active area. Tests set only the container's bot and the kernel's bot: Register()
 // is not used because it starts a background timer, and a fake Player cannot be constructed in tests.
+// Start() reads the static PlayerConfig.Profile. Other classes swap that static (PlayerConfig.Load/ApplyProfile),
+// so this class shares the serial GlobalConfigIsolation group instead of running in parallel with them.
+[Collection("GlobalConfigIsolation")]
 public class TrainingNullWindowTests : System.IDisposable
 {
     private readonly RSBot.Core.Bot _previousBot = Kernel.Bot;

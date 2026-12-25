@@ -10,6 +10,7 @@ using Xunit;
 
 namespace RSBot.Core.Tests;
 
+[Collection("GlobalConfigIsolation")]
 public class ConfigTests : IDisposable
 {
     private readonly string _tempDir;

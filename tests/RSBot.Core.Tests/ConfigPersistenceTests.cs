@@ -10,6 +10,7 @@ namespace RSBot.Core.Tests;
 // SIL-01: a failed config save must be reported as an error, not as success.
 // SIL-02: a cross-process lock timeout must skip the write, never run it unlocked.
 // DAT-01: an unreadable config must keep the last good data and must not be overwritten with defaults.
+[Collection("GlobalConfigIsolation")]
 public class ConfigPersistenceTests : IDisposable
 {
     private readonly string _tempDir;
