@@ -14,7 +14,7 @@ using SDUI.Controls;
 namespace RSBot.Views;
 
 /// <summary>
-///     Notify-only update prompt. It never downloads or runs an installer; it offers the official release page.
+///     Notify-only update prompt. It never downloads or runs an installer; it offers this repository's release page.
 /// </summary>
 public partial class Updater : UIWindow
 {
@@ -36,7 +36,7 @@ public partial class Updater : UIWindow
     private string _updateUrl => GlobalConfig.Profile.DebugEnvironment ? _localhostUrl : _githubUrl;
 
     /// <summary>
-    ///     Official release page of the announced release. Only ever opened, never downloaded.
+    ///     Release page of the announced release. Only ever opened, never downloaded.
     /// </summary>
     private string _releasePageUrl;
 
@@ -100,11 +100,11 @@ public partial class Updater : UIWindow
     }
 
     /// <summary>
-    ///     Opens the official release page in the default browser. Nothing is downloaded or executed.
+    ///     Opens the release page in the default browser. Nothing is downloaded or executed.
     /// </summary>
     private void btnDownload_Click(object sender, EventArgs e)
     {
-        if (!ReleaseSelector.IsOfficialReleasePage(_releasePageUrl))
+        if (!ReleaseSelector.IsTrustedReleasePage(_releasePageUrl))
         {
             MessageBox.Show(
                 "The release page is invalid or untrusted.",
@@ -162,7 +162,7 @@ public partial class Updater : UIWindow
             foreach (var tag in selection.SkippedTags)
                 Log.Warn($"[Updater] Skipped release tag '{tag}': not a stable version tag.");
 
-            if (!selection.IsUpdateAvailable || !ReleaseSelector.IsOfficialReleasePage(selection.LatestPageUrl))
+            if (!selection.IsUpdateAvailable || !ReleaseSelector.IsTrustedReleasePage(selection.LatestPageUrl))
                 return false;
 
             _releasePageUrl = selection.LatestPageUrl;

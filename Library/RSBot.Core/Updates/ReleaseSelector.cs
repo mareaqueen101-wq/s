@@ -21,17 +21,25 @@ public sealed record ReleaseSelection(
 /// <summary>
 ///     Chooses the release to announce. Pure logic: no network, no UI, no file access.
 ///     Only stable (non-draft, non-prerelease) releases with a plain version tag are considered; the highest
-///     version wins, regardless of array position or publish date. The result only ever points at an official
-///     release page; nothing is downloaded or executed.
+///     version wins, regardless of array position or publish date. The result only ever points at a release page
+///     of <see cref="RepositoryOwner" />/<see cref="RepositoryName" />; nothing is downloaded or executed.
 /// </summary>
 public static class ReleaseSelector
 {
-    /// <summary>GitHub release list for this project (drafts and prereleases are filtered out).</summary>
-    public const string ReleasesApiUrl =
-        "https://api.github.com/repos/Silkroad-Developer-Community/OasisBot/releases?per_page=100";
+    /// <summary>GitHub owner of the repository the updater reads releases from. Change it here only.</summary>
+    public const string RepositoryOwner = "mareaqueen101-wq";
 
-    /// <summary>Base of the official release page. The updater only ever opens pages under this prefix.</summary>
-    public const string ReleasePageBaseUrl = "https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/";
+    /// <summary>GitHub repository name the updater reads releases from. Change it here only.</summary>
+    public const string RepositoryName = "s";
+
+    private const string RepositoryWebBase = "https://github.com/" + RepositoryOwner + "/" + RepositoryName;
+
+    /// <summary>GitHub release list for this repository (drafts and prereleases are filtered out).</summary>
+    public const string ReleasesApiUrl =
+        "https://api.github.com/repos/" + RepositoryOwner + "/" + RepositoryName + "/releases?per_page=100";
+
+    /// <summary>Base of this repository's release tag pages. The updater only opens pages under this prefix.</summary>
+    public const string ReleasePageBaseUrl = RepositoryWebBase + "/releases/tag/";
 
     // A plain version tag: 1-3 numeric components, optionally prefixed with "v". Date tags and suffixes do not match.
     private static readonly Regex VersionTagPattern = new(@"^\d+\.\d+(\.\d+){0,2}$", RegexOptions.CultureInvariant);
@@ -108,19 +116,26 @@ public static class ReleaseSelector
     }
 
     /// <summary>
-    ///     Returns true only for an https page under the official repository's release tag pages.
-    ///     Download links, other repositories and lookalike hosts are rejected.
+    ///     Returns true only for an https page on github.com under this repository's release tag pages.
+    ///     Other repositories (including the official project), downloads, other schemes, credentials,
+    ///     non-default ports, queries and path tricks are rejected.
     /// </summary>
-    public static bool IsOfficialReleasePage(string url)
+    public static bool IsTrustedReleasePage(string url)
     {
-        if (string.IsNullOrWhiteSpace(url) || !url.StartsWith(ReleasePageBaseUrl, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        if (uri.Scheme != Uri.UriSchemeHttps || uri.Port != 443 || !string.IsNullOrEmpty(uri.UserInfo))
+            return false;
+
+        if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!url.StartsWith(ReleasePageBaseUrl, StringComparison.Ordinal))
             return false;
 
         return SafePageTagPattern.IsMatch(url[ReleasePageBaseUrl.Length..]);
     }
-
-    // TEMPORARY test-first stub: delegates to the old official-only check until the fork change lands.
-    public static bool IsTrustedReleasePage(string url) => IsOfficialReleasePage(url);
 
     private static Version Normalize(Version version)
     {
