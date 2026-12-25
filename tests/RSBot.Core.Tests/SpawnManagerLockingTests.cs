@@ -155,16 +155,20 @@ public class SpawnManagerLockingTests : IDisposable
 
     private static void AssertReadWaitsForLock(Action read)
     {
+        var started = new ManualResetEventSlim(false);
         var finished = new ManualResetEventSlim(false);
 
         lock (SpawnManager.LockForTesting)
         {
             _ = Task.Run(() =>
             {
+                started.Set();
                 read();
                 finished.Set();
             });
 
+            // Only a reader that has started and still not finished proves it waits for the lock.
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)), "the reader thread never started");
             Assert.False(
                 finished.Wait(TimeSpan.FromMilliseconds(300)),
                 "the read completed while another thread held the SpawnManager lock"
