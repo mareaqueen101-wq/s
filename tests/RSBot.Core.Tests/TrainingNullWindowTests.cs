@@ -5,42 +5,51 @@ using Xunit;
 
 namespace RSBot.Core.Tests;
 
-// DEF-03 / DEF-02: the training botbase must not dereference a missing training area. Start() warns and stops;
-// Tick() returns. The tests set only the container's bot (Register() is not used because it starts a background timer).
+// DEF-03 / DEF-02: the training botbase must not dereference the container bot before Register() creates it, and
+// must not throw when there is no active area. Tests set only the container's bot and the kernel's bot: Register()
+// is not used because it starts a background timer, and a fake Player cannot be constructed in tests.
 public class TrainingNullWindowTests : System.IDisposable
 {
     private readonly RSBot.Core.Bot _previousBot = Kernel.Bot;
-    private readonly Player _previousPlayer = Game.Player;
     private readonly RSBot.Training.Bot.Botbase _previousContainerBot = RSBot.Training.Container.Bot;
 
     public void Dispose()
     {
         Kernel.Bot = _previousBot;
-        Game.Player = _previousPlayer;
         RSBot.Training.Container.Bot = _previousContainerBot;
     }
 
     [Fact]
-    public void Start_WithoutActiveArea_WarnsAndReturnsWithoutThrowing()
+    public void Start_BeforeRegister_DoesNotThrow()
     {
-        // No active training area: the container's bot exists but its Area stays null.
+        RSBot.Training.Container.Bot = null;
+        var training = new TrainingBase();
+        Kernel.Bot = new RSBot.Core.Bot();
+        Kernel.Bot.SetBotbase(training);
+
+        Assert.Null(Record.Exception(() => training.Start()));
+    }
+
+    [Fact]
+    public void Start_WithoutActiveArea_DoesNotThrow()
+    {
+        // The container bot exists but no training area was loaded: the area is the default value.
         RSBot.Training.Container.Bot = new RSBot.Training.Bot.Botbase();
         var training = new TrainingBase();
         Kernel.Bot = new RSBot.Core.Bot();
         Kernel.Bot.SetBotbase(training);
 
-        training.Start();
+        Assert.Null(Record.Exception(() => training.Start()));
     }
 
     [Fact]
-    public void Tick_WithoutActiveArea_ReturnsWithoutThrowing()
+    public void Tick_BeforeRegister_ReturnsWithoutThrowing()
     {
-        RSBot.Training.Container.Bot = new RSBot.Training.Bot.Botbase();
+        RSBot.Training.Container.Bot = null;
         var training = new TrainingBase();
         Kernel.Bot = new RSBot.Core.Bot { Running = true };
         Kernel.Bot.SetBotbase(training);
-        Game.Player = new Player(1);
 
-        training.Tick();
+        Assert.Null(Record.Exception(() => training.Tick()));
     }
 }
