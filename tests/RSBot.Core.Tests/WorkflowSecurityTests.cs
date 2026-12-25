@@ -17,11 +17,7 @@ public class WorkflowSecurityTests
     {
         var workflow = ReadWorkflow("clean_nightlies.yml");
 
-        var uses = workflow
-            .Split('\n')
-            .Select(line => line.Trim())
-            .Where(line => line.StartsWith("uses:"))
-            .ToList();
+        var uses = workflow.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("uses:")).ToList();
 
         Assert.Single(uses);
         Assert.StartsWith($"uses: jay2610/delete-older-releases@{DeleteOlderReleasesCommit}", uses[0]);
@@ -35,7 +31,8 @@ public class WorkflowSecurityTests
         var permissions = new Regex(@"(?m)^\s+permissions:\s*\n\s+contents:\s*write\s*$");
         Assert.True(
             permissions.IsMatch(workflow),
-            "clean_nightlies.yml must declare an explicit permissions block with contents: write.");
+            "clean_nightlies.yml must declare an explicit permissions block with contents: write."
+        );
     }
 
     private static string ReadWorkflow(string fileName)

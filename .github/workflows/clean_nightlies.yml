@@ -6,9 +6,11 @@ on:
 jobs:
   cleanup-prereleases:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Delete all but last 2 prereleases
-        uses: jay2610/delete-older-releases@1.0.0
+        uses: jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0
         with:
           repo: ${{ github.repository }}
           keep_latest: 2
