@@ -23,8 +23,8 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | SIL-02 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
 | SIL-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
 | DAT-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix), c94eba8 (test-first, gap closure), bb4b212 (fix) | 51831303499 (247/247); gap closure: red 51832865533 (6 failed as intended), green 51833485600 (254/254, CSharpier passed) | Corrupt JSON: backed up and reset, as before. IO error on read is unreadable, not corrupt: no `.corrupt` backup, and saves are refused. A save after a failed read re-reads the file: `Config<T>` skips that one write; `Accounts` and the manifest merge by key; the character config refuses until a read succeeds. `ApplyProfile` does not fire the save event after a failed save. Newtonsoft `JsonException` caught by type. |
-| DEF-03 | P1 | **Blocked — decision needed** | 681301f, 618f17f, 406ddaf (test attempts; all reverted) | none green | Audit premise does not hold for `Area` (a struct). See the DEF-03 / DEF-02 section. |
-| DEF-02 | P1 | **Blocked — decision needed** | as DEF-03 | none green | Only the `Bundles.Loop.Config` null read (`Botbase.cs:85`) is a real null window. See the section. |
+| DEF-03 | P1 | **Fixed (guards); audit NRE not reproduced** | seam `335a9f7` (red, CI `51838666662`: 4 of 262 failed); fix `730a15f` (CI `51839131009`: 262/262) | 262/262 | `Area` is a struct, so the 'null Area' case is the default value. The real window is `Container.Bot` before `Register()`. See the DEF-03 / DEF-02 section. |
+| DEF-02 | P1 | **Fixed (guard)** | same commits as DEF-03 | 262/262 | Real window: `Bundles.Loop.Config` is null until `LoopBundle.Refresh()`. Guarded by `ShouldUseSpeedDrug`. |
 | DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
 | DEF-04 | P1 | pending | — | — | |
 | PERF-01 | P1 | pending | — | — | |
@@ -151,36 +151,39 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 - `Log.Fatal` drops exception-file writes when the lock is skipped. The Warn is still logged.
 - `BotManager.Load` can still run legacy-profile migration into an empty in-memory manifest when the manifest was unreadable. The save is refused, so nothing is overwritten, but the in-memory list is empty until a reload.
 
-## DEF-03 / DEF-02 — blocked (decision needed)
+## DEF-03 / DEF-02 — fixed (guards behind test seams)
 
-**Premise check (the audit's NRE does not occur as written):**
-- `Area` is a **struct** (`Library/RSBot.Core/Objects/Area.cs:7`), and so is `Position` (`Position.cs:8`). A missing area is the default value, not null. Its `Position.X` is 0 when `XOffset` is 0, and `Start()` already treats X == 0 as "no area": it warns and stops the bot.
-- The real null windows are narrower:
-  1. `TrainingBase.Area`, `Start()`, and `Tick()` before `Register()`, where `Container.Bot` is null (`TrainingBase.cs:17`, `:92`, `:41`). Production always runs `Register()` first, so this is defensive.
-  2. `Botbase.Tick` line 85, `Bundles.Loop.Config.UseSpeedDrug`, before the first `LoopBundle` refresh. `Config` is null until then. This is a real NRE window.
+**Commits:** seam with current behavior and red tests `335a9f7` (CI `51838666662`: 262 total, 4 failed, build and CSharpier passed). Fix `730a15f` (CI `51839131009`: 262 total, 0 failed, formatting passed).
 
-**Proposed minimal fix (not committed):**
-- `Area => Container.Bot != null ? Container.Bot.Area : default(Area)`.
-- `Tick()`: return when `Container.Bot == null`, before any `Game.Player` access.
-- `Tick()`: read `Container.Bot.Area` once per tick for the navigation checks (a struct read, so a concurrent reload cannot be half-applied).
-- `Botbase.Tick`: `Bundles.Loop.Config?.UseSpeedDrug == true`.
-- Locking policy (documented, no code): area and bundle configs are immutable snapshots swapped by reference. `Tick` does not take `Container.Lock`, because bundle invokes can take `ScriptManager` locks and would deadlock.
+**Red (`335a9f7`), 4 of 262 failed:**
+- Named: `ResolveArea_WithoutBot_ReturnsDefaultArea` (NRE in `TrainingBase.ResolveArea`, TrainingBase.cs:24).
+- Named: `Tick_BeforeRegister_ReturnsWithoutThrowing` (NRE at TrainingBase.cs:35, a `Game.Player` read before any container check).
+- Not named: the other two failing tests. The platform cut the annotation text. The count matches the expected set (`Start_BeforeRegister` and `ShouldUseSpeedDrug_WithoutLoopConfig`), but the names are unconfirmed.
+- The `Tick` red is for a different reason than the container window: the test host has no `Game.Player`, and the test cannot build one. The test shows only that `Tick` reads `Game.Player` before it checks the container.
 
-**Why test-first is not achieved (three attempts, all reverted):**
-- `681301f` (test-first): `Start` and `Tick` tests with a default area. CI run `51835566808`: 2 of 258 failed, both new tests. The `Tick` test failed because the test built a fake `Player`, whose constructor throws NullReferenceException (`new Player(1)` at test line 42). That is a harness failure.
-- `4bacc83` (fix): did not compile. `Area?` is `Nullable<struct>`, so `area.Position` and the implicit conversion failed (CI `51836161815`). Fixed by reverting in `618f17f`.
-- `618f17f` (reworked tests, `Container.Bot == null`): CI `51836735995`: 3 of 259 failed, all three new training tests. The `Tick` failure is the NRE at `Game.Player` (test has no player). The two `Start` failures have an exception I could not identify: the CI annotations were truncated, and the job log blob cannot be fetched.
-- `406ddaf` (probes for `PlayerConfig.Profile`, `Log.WarnLang`, and a fresh `Bot.Stop()`): all three probes **passed**, so none of those steps throws in the test host. CI `failure` came from the probe file's formatting, and the same 3 training tests failed. The `Start` exception is still unexplained.
-- Reverted in the next commit to the pre-DEF-03 state (`321266a` versions of `TrainingBase.cs`, `Botbase.cs`, and the two csproj files). The branch is green again.
+**Green (`730a15f`):** all 262 pass, including `Start_WithoutActiveArea_DoesNotThrow`. That test failed in `618f17f` for a reason I could not identify. I did not confirm the cause of that earlier failure. It now passes.
 
-**Decision needed (choose one):**
-1. Accept the defensive guards above without a test-first red, and say so in the finding (weaker than the rule).
-2. Allow a small test seam: an `internal` `Start`/`Tick` overload that takes the area and the running state, so tests need no `Kernel`, `Game`, or `Container`. Then the tests are real and red-first.
-3. Defer DEF-03/DEF-02 to a live run with a real game client.
+**What changed (`730a15f`):**
+- `TrainingBase.ResolveArea(bot)` returns `default(Area)` when `bot` is null. `Area` and `Start()` use it.
+- `TrainingBase.Tick()` returns first when `Container.Bot` is null, before any `Game.Player` read. Before this, a `Tick` during the window between `Running` and `Register()` threw each tick, and the `Tick` try/catch logged it with `Log.Fatal`.
+- `Botbase.ShouldUseSpeedDrug(config)` returns `config?.UseSpeedDrug == true`. `Bundles.Loop.Config` is set only by `LoopBundle.Refresh()`, which runs from `Bundles.Reload()`.
 
-Also: `Botbase.Reload()` keeps the previous `Area` when no area is active (`Botbase.cs:47-51`). That is a stale-area risk after deactivating an area. It is not an NRE. Not changed; flagged.
+**Behaviour changes to know about:**
+- Before `Register()`, `Start()` now logs "configure the training area" and stops the bot. Before, it threw an NRE inside `RunAsync`, which logged `Log.Fatal` and ended the worker. The bot still stops, but the message is different.
+- While `Loop.Config` is null, `Botbase.Tick` now runs its other bundles (protection, buff, loot, target, attack, movement). Before, the speed-drug NRE aborted the whole tick every time, so no bundle ran. Other `Loop.Config` reads are already null-safe. Note this for the retest.
+
+**Audit claim "Area is null" (DEF-03): not reproduced.** `Area` and `Position` are structs. A missing area is `default(Area)`, where `Position.X` is 0. `Start()` already treats X == 0 as "not configured".
+
+**Separate findings (not fixed, need a decision):**
+1. `Start()` checks the area only when assistant mode is off. If assistant mode is turned on, the bot starts with no area loaded, and assistant mode is later turned off mid-run, `Tick` runs non-assistant navigation with a default area. `LoopBundle.CheckForWalkbackScript` then sends `CanUseDirectFallback` toward (0,0) if path planning fails. I did not reproduce this. It needs a live test.
+2. `Start()` runs in `RunAsync` before `OnEnterGame` reloads the area. Pressing Start before the character enters the game, with an area already saved, can stop the bot with "configure the training area". This is possible from the code. Not verified in the UI. Pre-existing; this fix does not change it.
+3. `Position.X` returns 0 whenever `XOffset == 0`, whatever the region. An area at world X exactly 0 is treated as unconfigured. This is an edge case; not verified.
+4. `Botbase.Reload()` keeps the previous area when the active area is removed (`Botbase.cs:47-51`), so the bot still walks to the old area. Pre-existing.
+
+**Not done (out of scope):** the single-snapshot read of `Container.Bot.Area` in `Tick`.
 
 ## Log
+- DEF-03 / DEF-02 seam: `335a9f7` (red, CI `51838666662`: 4 of 262 failed; named: ResolveArea null, Tick null). Fix `730a15f` (CI `51839131009`: 262/262, formatting passed). Replaces the earlier blocked decision. Option chosen by the user: test seam, with limits.
 
 - Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
 - Workflow read: only `windows-build.yml` is push-triggered; no release/publish/delete.
