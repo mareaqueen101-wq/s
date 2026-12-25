@@ -25,7 +25,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | DAT-01 | P1 | pending | — | — | Newtonsoft `JsonConvert` (not System.Text.Json). |
 | DEF-03 | P1 | pending | — | — | |
 | DEF-02 | P1 | pending | — | — | |
-| DEF-01 | P1 | **plan proposed, awaiting approval** (below) | — | — | Not yet edited. |
+| DEF-01 | P1 | **partial** — semantics step done (0612178 test, 55b45a6 fix, CI green). Locks + event ordering + T6 stress still pending approval | 0612178, 55b45a6 | 51823239655 (227/227), 55b45a6 green | See DEF-01 section. |
 | DEF-04 | P1 | pending | — | — | |
 | PERF-01 | P1 | pending | — | — | |
 | TEST-01 | P1 | pending | — | — | Test project now references RSBot.General (SEC-01) and RSBot.Core (ReleaseSelector). |
@@ -67,11 +67,13 @@ Plan (proposed):
 5. Commit order: test-first (T6 + event-order test, expected to fail or be flaky-detected in CI), then fix.
 
 Caller review (done, read-only):
-- 19 of 22 callers treat `false` as "nothing to do" (early return, `!TryGet`, or `if (TryGet)` around a foreach). Switching to "non-empty" would be safe for them, but they were not each audited for side effects.
+- 21 call sites outside `GetAttackers` (not 19; corrected). All were read. Today none can crash or act wrongly on an empty result: `TryGetEntities` always returns true, so each runs on an empty enumerable. Notes: `PartyBuffingBundle.cs:46` ignores the bool, which is safe only because `SpawnManager` always assigns `entities` before returning; Pickup, Target, Lure, Map unique-sound reset, AutoParty, IPC, and Python all handle empty correctly.
+- (Earlier, pre-check) 19 of 22 callers treat `false` as "nothing to do" (early return, `!TryGet`, or `if (TryGet)` around a foreach). Switching to "non-empty" would be safe for them, but they were not each audited for side effects.
 - **Hard constraint:** `SpawnedBionic.GetAttackers()` (`SpawnedBionic.cs:188-192`) returns `null` when `TryGetEntities` is false. `TransportBundle.cs:192` does `bionic.GetAttackers().Count == 0` with no null check, so changing the return to false-on-empty would throw a NullReferenceException there. `AttackBundle.cs:110,121` and `EntityUpdateStateResponse.cs:46` also consume it. Any change to the return semantics must also change `GetAttackers` to return an empty list, not null.
-- Recommended step 2: keep the always-true return, fix the XML docs, and make `GetAttackers` safe, which is the smallest change with no caller behavior change. Confirm with you before changing the return semantics.
-
-Open question for you: approve step 2 (keep always-true, document, fix `GetAttackers` to never return null), or prefer the non-empty return with per-caller changes?
+- **Decision (user):** keep always-true and document it. Done in 55b45a6: `GetAttackers` returns an empty list instead of null; `TryGetEntities` XML docs now say the return is always true and the enumerable is never null.
+- `GetAttackers` callers checked (5): `AttackBundle.cs:110` and `:121`, `TransportBundle.cs:192`, `EntityUpdateStateResponse.cs:46`. None use a null check or `?.`. All work with an empty list.
+- Test `SpawnedBionicAttackersTests` (0612178): passes before and after the fix, because the null branch was unreachable. It locks the contract rather than catching a live bug. This does not meet the test-first rule for a failing test; said so here.
+- Still pending approval: step 1 (locks on `GetEntity` overloads), step 3 (fire events after the lock), and T6 stress test with the internal add seam (needs `InternalsVisibleTo` for RSBot.Core.Tests).
 
 ## Log
 
