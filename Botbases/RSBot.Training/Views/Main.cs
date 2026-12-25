@@ -317,24 +317,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             return;
         }
 
-        var area = PlayerConfig.IsScopeActive ? null : Kernel.Bot?.Botbase?.Area;
+        var area = Kernel.Bot?.Botbase?.Area;
 
         if (area == null)
         {
-            // Configure Character dialog or no running botbase: reflect the saved
-            // configuration instead of dereferencing live runtime state that may not exist.
-            // Appending a script command is a runtime operation of a running bot and is
-            // skipped in that case.
+            // No running botbase: reflect the saved configuration instead of dereferencing
+            // live runtime state that may not exist. Appending a script command is a
+            // runtime operation of a running bot and is skipped in that case.
             var configured = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
             if (configured == null)
-            {
-                // This character has no configured area yet: clear instead of leaving a
-                // previous character's coordinates on screen - Apply would save them into
-                // this character's profile.
-                if (PlayerConfig.IsScopeActive)
-                    ClearTrainingAreaFields();
                 return;
-            }
 
             txtXCoord.Text = configured.X.ToString("0.0");
             txtYCoord.Text = configured.Y.ToString("0.0");
@@ -410,45 +402,21 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     /// <param name="sender">The source of the event.</param>
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
-    private async void btnGetCurrent_Click(object sender, EventArgs e)
+    private void btnGetCurrent_Click(object sender, EventArgs e)
     {
         ushort region;
         float xOffset;
         float yOffset;
         float zOffset;
 
-        if (PlayerConfig.IsScopeActive)
-        {
-            // Configure Character dialog: the position must come from the configured
-            // character's own live session, never from a different logged-in character.
-            // Re-query first so the position reflects where the character is NOW rather
-            // than where it was when the dialog opened.
-            var live = await LiveDataHub.RefreshSnapshotAsync();
-            if (IsDisposed || Disposing)
-                return;
+        if (Game.Player == null)
+            return;
 
-            if (live is not { HasLiveSession: true })
-            {
-                Log.Warn("No live session for this character: cannot read its current position.");
-                return;
-            }
-
-            region = live.RegionId;
-            xOffset = live.PosXOffset;
-            yOffset = live.PosYOffset;
-            zOffset = live.PosZ;
-        }
-        else
-        {
-            if (Game.Player == null)
-                return;
-
-            var pos = Game.Player.Position;
-            region = pos.Region.Id;
-            xOffset = pos.XOffset;
-            yOffset = pos.YOffset;
-            zOffset = pos.ZOffset;
-        }
+        var pos = Game.Player.Position;
+        region = pos.Region.Id;
+        xOffset = pos.XOffset;
+        yOffset = pos.YOffset;
+        zOffset = pos.ZOffset;
 
         var currentArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
         if (currentArea == null)
@@ -641,36 +609,14 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             return;
         }
 
-        if (PlayerConfig.IsScopeActive)
+        var liveArea = Kernel.Bot?.Botbase?.Area;
+        if (liveArea != null)
         {
-            // Configure Character dialog: show the configured active area of the isolated
-            // copy instead of the live bot's runtime area.
-            var activeArea = PlayerConfig.Profile.Training.Areas.Find(a => a.IsActive);
-            if (activeArea != null)
-            {
-                txtXCoord.Text = activeArea.X.ToString("0.0");
-                txtYCoord.Text = activeArea.Y.ToString("0.0");
-                txtRadius.Text = activeArea.Radius.ToString();
-                txtRegion.Text = activeArea.Region.ToString();
-            }
-            else
-            {
-                // No area configured for this character yet: never show a previous
-                // character's coordinates (Apply would save them into this profile).
-                ClearTrainingAreaFields();
-            }
-        }
-        else
-        {
-            var area = Kernel.Bot?.Botbase?.Area;
-            if (area != null)
-            {
-                //Training Area
-                txtXCoord.Text = area.Value.Position.X.ToString("0.0");
-                txtYCoord.Text = area.Value.Position.Y.ToString("0.0");
-                txtRadius.Text = area.Value.Radius.ToString();
-                txtRegion.Text = area.Value.Position.Region.Id.ToString();
-            }
+            //Training Area
+            txtXCoord.Text = liveArea.Value.Position.X.ToString("0.0");
+            txtYCoord.Text = liveArea.Value.Position.Y.ToString("0.0");
+            txtRadius.Text = liveArea.Value.Radius.ToString();
+            txtRegion.Text = liveArea.Value.Position.Region.Id.ToString();
         }
 
         //Walkback
@@ -679,19 +625,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Clears the training area coordinate fields so a character without a configured
-    ///     area never displays (or saves through Apply) another character's coordinates.
-    /// </summary>
-    private void ClearTrainingAreaFields()
-    {
-        txtXCoord.Text = string.Empty;
-        txtYCoord.Text = string.Empty;
-        txtRadius.Text = string.Empty;
-        txtRegion.Text = string.Empty;
-    }
-
-    /// <summary>
-    ///     Re-reads the training configuration into this view (Configure Character dialog).
+    ///     Re-reads the training configuration into this view.
     /// </summary>
     public void ReloadFromConfiguration()
     {
@@ -705,11 +639,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         LoadAvoidance();
         OnLoadCharacter();
 
-        // "Get current position" needs a real position: the configured character's live
-        // session while scoped, otherwise the locally logged-in character.
-        btnGetCurrent.Enabled = PlayerConfig.IsScopeActive
-            ? LiveDataHub.Current is { HasLiveSession: true }
-            : Game.Player != null;
+        btnGetCurrent.Enabled = Game.Player != null;
     }
 
     private void buttonSelectTrainingArea_Click(object sender, EventArgs e)

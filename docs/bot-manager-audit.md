@@ -10,9 +10,9 @@
   `Configurations/Characters/<id>.json` (single source of truth for managed characters).
 - `BotManager` owns one `BotInstance` per profile; each instance is backed by either
   `LocalBotRuntime` (AttachCurrent) or `ProcessBotRuntime` (child OasisBot.exe + Named Pipe IPC).
-- The configuration window (`CharacterConfigDialog`, opened from `BotManagerForm`) edits a
-  deep clone of the isolated `CharacterConfiguration` and hands it back via
-  `ResultConfiguration`; `BotManagerForm` persists it through `BotManager.SaveConfiguration`.
+- The former configuration window (`CharacterConfigDialog`, opened from `BotManagerForm`) has
+  been removed along with its Configure button; `BotManager.SaveConfigurationAsync` remains the
+  programmatic persistence entry point (used by batch flows and covered by tests).
 - Persistence writes three places: isolated JSON, the legacy `User/<Profile>/<Server>_<Char>.json`
   mirror (what child processes load), and — for the currently logged-in character — the live
   `PlayerConfig` of this process.
@@ -42,10 +42,9 @@
 - **Fix:** Added `BotManager.SaveConfigurationAsync()` returning a `CharacterConfigSaveOutcome`
   (persist result + `ReloadAttempted`/`ReloadSucceeded` + `AppliedToLiveSession`). The sync
   `SaveConfiguration` keeps its exact previous behaviour for batch callers, now sharing the same
-  `PersistConfiguration` core. `BotManagerForm.ConfigureSelectedCharacter` runs the save through
-  `RunBusyAsync`, disables the action buttons while saving, and reports one of three honest
-  outcomes: applied to running instance / applied to live session / applies on next start — and a
-  real error dialog when the push to the running instance fails.
+  `PersistConfiguration` core. Saves report one of three honest outcomes: applied to running
+  instance / applied to live session / applies on next start — and a real error dialog when the
+  push to the running instance fails.
 
 ### 3. Training "Areas" editor could resurrect, drop, or cross-overwrite areas on Save
 - **Root cause:** Three conflicting writers for `TrainingConfig.Areas`:

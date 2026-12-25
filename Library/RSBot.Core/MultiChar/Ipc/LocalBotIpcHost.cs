@@ -112,46 +112,6 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
     public IpcLiveGameDataPayload GetLiveGameData() => CaptureLiveGameData();
 
     /// <summary>
-    /// Requests one page of the party matching list from the live session via the
-    /// plugin-registered provider (see <see cref="IpcCommandProviders.PartyMatchingList" />).
-    /// </summary>
-    public IpcPartyMatchingPayload GetPartyMatchingList(byte page) => CapturePartyMatchingList(page);
-
-    /// <summary>
-    /// Moves this process's own live character to a map position (click-to-move forwarded
-    /// from a Configure Character dialog editing this instance's character).
-    /// </summary>
-    public IpcAckPayload MoveTo(IpcMoveToPayload target) => TryMoveLocal(target);
-
-    /// <summary>
-    /// Moves this process's own live character to the given map position. Shared by the IPC
-    /// command handler and the in-process runtime; honest failure when no session is active.
-    /// </summary>
-    public static IpcAckPayload TryMoveLocal(IpcMoveToPayload target)
-    {
-        var player = Game.Player;
-        if (target == null || !Game.Ready || player == null)
-            return new IpcAckPayload { Success = false, Message = "No live character session to move." };
-
-        try
-        {
-            var destination = new Objects.Position(
-                new Objects.Region(target.RegionId),
-                target.XOffset,
-                target.YOffset,
-                target.ZOffset
-            );
-            return player.MoveTo(destination, false)
-                ? new IpcAckPayload { Success = true, Message = "Move requested." }
-                : new IpcAckPayload { Success = false, Message = "The live session rejected the move." };
-        }
-        catch (Exception ex)
-        {
-            return new IpcAckPayload { Success = false, Message = ex.Message };
-        }
-    }
-
-    /// <summary>
     /// Captures real learned skills, active position, party members, and inventory items from the
     /// live OasisBot session. Returns an honest offline payload when no game session is active.
     /// </summary>
@@ -543,42 +503,6 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
         catch
         {
             return 0;
-        }
-    }
-
-    /// <summary>
-    /// Captures one page of the party matching list from the live session through the
-    /// plugin-registered provider. Returns an honest failure when no provider is
-    /// registered (plugin not loaded) or no live session exists.
-    /// </summary>
-    public static IpcPartyMatchingPayload CapturePartyMatchingList(byte page)
-    {
-        var provider = IpcCommandProviders.PartyMatchingList;
-        if (provider == null)
-        {
-            return new IpcPartyMatchingPayload
-            {
-                Success = false,
-                Message = "Party matching provider is not available.",
-            };
-        }
-
-        try
-        {
-            var captured = provider(page);
-            if (captured != null)
-                return captured;
-
-            return new IpcPartyMatchingPayload
-            {
-                Success = false,
-                Message = "Party matching provider returned no data.",
-            };
-        }
-        catch (Exception ex)
-        {
-            Log.Debug($"[IPC] Party matching capture failed: {ex.Message}");
-            return new IpcPartyMatchingPayload { Success = false, Message = ex.Message };
         }
     }
 

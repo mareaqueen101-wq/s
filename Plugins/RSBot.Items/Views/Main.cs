@@ -693,23 +693,15 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 checkAllEquips.Checked = PlayerConfig.Profile.Pickup.PickupAnyEquips;
                 checkEverything.Checked = PlayerConfig.Profile.Pickup.PickupEverything;
 
-                // The Configure Character dialog edits an isolated copy: only refresh the
-                // runtime shopping/pickup managers when editing the live configuration.
-                if (!PlayerConfig.IsScopeActive)
-                {
-                    ShoppingManager.Enabled = checkEnable.Checked;
-                    ShoppingManager.RepairGear = checkRepairGear.Checked;
-                    ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-                    ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
-                }
+                ShoppingManager.Enabled = checkEnable.Checked;
+                ShoppingManager.RepairGear = checkRepairGear.Checked;
+                ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
+                ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
 
                 LoadShoppingList();
 
-                if (!PlayerConfig.IsScopeActive)
-                {
-                    ShoppingManager.LoadFilters();
-                    PickupManager.LoadFilter();
-                }
+                ShoppingManager.LoadFilters();
+                PickupManager.LoadFilter();
             }
             finally
             {
@@ -848,21 +840,15 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (_loadingSettings)
             return;
 
-        // The profile is always written (it is the isolated copy while the Configure
-        // Character dialog holds a scope on this thread). The shared runtime managers
-        // belong to this process's live session — only update them outside a scope.
         PlayerConfig.Profile.Shopping.RepairGear = checkRepairGear.Checked;
         PlayerConfig.Profile.Shopping.Enabled = checkEnable.Checked;
         PlayerConfig.Profile.Shopping.StorePetItems = checkStoreItemsFromPet.Checked;
         PlayerConfig.Profile.Shopping.SellPetItems = checkSellItemsFromPet.Checked;
 
-        if (!PlayerConfig.IsScopeActive)
-        {
-            ShoppingManager.RepairGear = checkRepairGear.Checked;
-            ShoppingManager.Enabled = checkEnable.Checked;
-            ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
-            ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
-        }
+        ShoppingManager.RepairGear = checkRepairGear.Checked;
+        ShoppingManager.Enabled = checkEnable.Checked;
+        ShoppingManager.StorePetItems = checkStoreItemsFromPet.Checked;
+        ShoppingManager.SellPetItems = checkSellItemsFromPet.Checked;
 
         PlayerConfig.Save();
     }

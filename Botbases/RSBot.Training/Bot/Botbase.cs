@@ -42,12 +42,6 @@ internal class Botbase
     /// </summary>
     public void Reload()
     {
-        // A Configure Character dialog editing a different character resolves Profile to
-        // that character's working copy on the UI thread; never push it into this
-        // process's live botbase.
-        if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
-            return;
-
         var currentArea = PlayerConfig.Profile.Training.Areas.Find(p => p.IsActive);
 
         if (currentArea == null)

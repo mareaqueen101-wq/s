@@ -52,25 +52,4 @@ public interface IBotInstanceRuntime : IDisposable
             }
         );
 
-    /// <summary>
-    /// Requests one page of the party matching list from the runtime's live session.
-    /// Returns an honest failure payload when the query is not supported.
-    /// </summary>
-    Task<Ipc.IpcPartyMatchingPayload> RequestPartyMatchingListAsync(byte page, CancellationToken token) =>
-        Task.FromResult(
-            new Ipc.IpcPartyMatchingPayload
-            {
-                Success = false,
-                Message = "Party matching query is not supported by this runtime.",
-            }
-        );
-
-    /// <summary>
-    /// Moves the runtime's live character to a map position (click-to-move from the Configure
-    /// Character dialog). Returns an honest failure when the move is not supported.
-    /// </summary>
-    Task<Ipc.IpcAckPayload> MoveToAsync(Ipc.IpcMoveToPayload target, CancellationToken token) =>
-        Task.FromResult(
-            new Ipc.IpcAckPayload { Success = false, Message = "Move-to is not supported by this runtime." }
-        );
 }

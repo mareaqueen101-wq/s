@@ -125,12 +125,6 @@ namespace RSBot.Skills
         /// </summary>
         public static void ApplyAttackSkills()
         {
-            // While the Configure Character dialog is editing an isolated copy on this thread,
-            // only the configuration is updated (by SaveSkills); the live bot's runtime skill
-            // tables must not be rebuilt from the editing copy.
-            if (PlayerConfig.IsScopeActive)
-                return;
-
             foreach (var collection in SkillManager.Skills.Values)
                 collection.Clear();
 
@@ -187,9 +181,6 @@ namespace RSBot.Skills
         /// </summary>
         public static void ApplyBuffSkills()
         {
-            if (PlayerConfig.IsScopeActive)
-                return;
-
             SkillManager.Buffs.Clear();
 
             Game.Player.TryGetAbilitySkills(out var abilitySkills);
@@ -309,8 +300,7 @@ namespace RSBot.Skills
 
         public static void SetImbueSkill(SkillInfo imbue)
         {
-            if (!PlayerConfig.IsScopeActive)
-                SkillManager.ImbueSkill = imbue;
+            SkillManager.ImbueSkill = imbue;
 
             PlayerConfig.Profile.Skills.ImbueSkillId = imbue == null ? 0 : imbue.Id;
             PlayerConfig.Save();
@@ -318,8 +308,7 @@ namespace RSBot.Skills
 
         public static void SetResurrectionSkill(SkillInfo skill)
         {
-            if (!PlayerConfig.IsScopeActive)
-                SkillManager.ResurrectionSkill = skill;
+            SkillManager.ResurrectionSkill = skill;
 
             PlayerConfig.Profile.Skills.ResurrectionSkillId = skill == null ? 0 : skill.Id;
             PlayerConfig.Save();
@@ -336,8 +325,7 @@ namespace RSBot.Skills
             PlayerConfig.Profile.Skills.TeleportSkillId = skillId;
             PlayerConfig.Save();
 
-            if (!PlayerConfig.IsScopeActive)
-                SkillManager.TeleportSkill = Game.Player.Skills.GetSkillInfoById(skillId);
+            SkillManager.TeleportSkill = Game.Player.Skills.GetSkillInfoById(skillId);
         }
     }
 }

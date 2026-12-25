@@ -231,29 +231,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             var pending = _pendingPartyListRequest;
             var samePage = pending?.Page == page;
 
-            // Scoped path: while a Configure Character dialog is open, the list is served
-            // from the edited character's own instance (its live session), not from the
-            // manager process — which may have no session at all in headless mode.
-            var scopedRequester = PlayerConfig.IsScopeActive ? LiveDataHub.PartyMatchingRequester : null;
-            if (scopedRequester != null)
-            {
-                if (!forceRefresh && samePage)
-                    return;
-
-                var scopedRequest = (
-                    Page: page,
-                    RetryRejectedPage: retryRejectedPage || (samePage && pending.Value.RetryRejectedPage)
-                );
-                var scopedVersion = ++_partyListRequestVersion;
-                _pendingPartyListRequest = scopedRequest;
-                btnPrev.Enabled = false;
-                btnNext.Enabled = false;
-
-                if (!_partyListRequestInProgress)
-                    _ = LoadPartyListFromLiveDataAsync(scopedRequest, scopedVersion, scopedRequester);
-                return;
-            }
-
             if (!Game.Ready || (!forceRefresh && samePage))
                 return;
 
@@ -268,64 +245,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             if (!_partyListRequestInProgress)
                 _ = LoadPartyListAsync(request, version);
-        });
-    }
-
-    /// <summary>
-    ///     Loads one party matching list page through the scoped instance requester and shows
-    ///     it with the same rendering path as the live-session list. Failures leave the list
-    ///     in its honest state with a log line — nothing is fabricated.
-    /// </summary>
-    private async Task LoadPartyListFromLiveDataAsync(
-        (byte Page, bool RetryRejectedPage) request,
-        int version,
-        Func<byte, Task<IpcPartyMatchingPayload>> requester
-    )
-    {
-        _partyListRequestInProgress = true;
-        IpcPartyMatchingPayload payload = null;
-        try
-        {
-            payload = await requester(request.Page).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex);
-        }
-
-        RunOnUiThread(() =>
-        {
-            _partyListRequestInProgress = false;
-            if (
-                version != _partyListRequestVersion
-                && _pendingPartyListRequest is { } pending
-                && LiveDataHub.PartyMatchingRequester is { } resumeRequester
-            )
-            {
-                _ = LoadPartyListFromLiveDataAsync(pending, _partyListRequestVersion, resumeRequester);
-                return;
-            }
-
-            try
-            {
-                if (version == _partyListRequestVersion && payload is { Success: true })
-                {
-                    ShowPartyList(PartyPlugin.FromPayload(payload));
-                }
-                else if (
-                    version == _partyListRequestVersion
-                    && payload != null
-                    && !string.IsNullOrEmpty(payload.Message)
-                )
-                {
-                    Log.Debug($"Party matching list unavailable: {payload.Message}");
-                }
-            }
-            finally
-            {
-                _pendingPartyListRequest = null;
-                RefreshPartyListNavigation();
-            }
         });
     }
 
@@ -525,30 +444,15 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Loads the party-buff skills of the character this view belongs to: the local
-    ///     session outside an editing scope (and for the attached character's own dialog),
-    ///     the configured character's live-data snapshot while another character is edited,
-    ///     and an honest empty list when neither source belongs to that character.
+    ///     Loads the party-buff skills of the locally logged-in character; shows an honest
+    ///     empty list when this process has no session.
     /// </summary>
     private void LoadPartyBuffSkills()
     {
         Log.Notify("Refreshing party buff skills");
 
-        var live = LiveDataHub.Current;
-        var useLiveData =
-            PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession && live is { HasLiveSession: true };
-
-        if (useLiveData)
+        if (Game.Player == null)
         {
-            PopulatePartyBuffSkillsFromSnapshot(live);
-            return;
-        }
-
-        if (!LiveDataHub.CanUseLocalSession || Game.Player == null)
-        {
-            // Honest offline state: the local session belongs to another character or does
-            // not exist, and no snapshot of the edited character is published - show an
-            // empty list instead of another character's skill book.
             ClearPartyBuffSkills();
             return;
         }
@@ -631,94 +535,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Rebuilds the party-buff skill list from the configured character's own live-data
-    ///     snapshot: which skills the character knows comes from the payload, while the
-    ///     reference-derived filters (party target, additional buff groups, params) resolve
-    ///     against this process's local skill database - the same data the instance uses.
-    /// </summary>
-    private void PopulatePartyBuffSkillsFromSnapshot(IpcLiveGameDataPayload live)
-    {
-        // Rebuild from scratch: every refresh (dialog load, Query Live Data, add/remove
-        // buff) must replace the list, never stack another copy of it.
-        listPartyBuffSkills.BeginUpdate();
-        listPartyBuffSkills.Items.Clear();
-        listPartyBuffSkills.Groups.Clear();
-
-        var matched = new List<(IpcSkillInfo Known, SkillInfo Skill)>();
-
-        foreach (var known in live.KnownSkills)
-        {
-            var skill = new SkillInfo(known.Id, true);
-            var record = skill.Record;
-            if (record == null)
-                continue;
-
-            var isPartyBuff = record.TargetGroup_Party && !record.TargetEtc_SelectDeadBody;
-            if (!isPartyBuff && !PartyBuffAdditionalSkillGroups.Contains(record.Basic_Group))
-                continue;
-
-            if (skill.IsPassive)
-                continue;
-
-            // Low level is computed on the instance against the edited character's own
-            // mastery levels; SkillInfo.IsLowLevel() would read the local session instead.
-            if (checkHideLowerLevelSkills.Checked && known.IsLowLevel)
-                continue;
-
-            matched.Add((known, skill));
-        }
-
-        foreach (var masteryGroup in matched.GroupBy(p => p.Known.MasteryId))
-        {
-            var group = new ListViewGroup(ResolveMasteryHeader(masteryGroup.First().Known)) { Tag = masteryGroup.Key };
-            listPartyBuffSkills.Groups.Add(group);
-        }
-
-        foreach (var (known, skill) in matched)
-        {
-            var record = skill.Record;
-
-            var limit = 0;
-            var paramIndex = record.Params.FindIndex(p => p == 1819175795);
-
-            if (paramIndex != -1)
-                limit = record.Params[paramIndex + 3];
-
-            var count = _buffings.Count(p => p.Group == _selectedBuffingGroup.Text && p.Buffs.Any(v => v == skill.Id));
-
-            var displayName = record.GetRealName();
-            if (string.IsNullOrEmpty(displayName) || displayName == skill.Id.ToString())
-                displayName = known.Name;
-
-            var item = new ListViewItem(displayName);
-            item.Tag = skill;
-
-            var subItem = item.SubItems.Add(limit != 0 ? $"{limit - count}" : "No limit");
-            item.UseItemStyleForSubItems = false;
-
-            if (limit == 0)
-                subItem.ForeColor = UiThemeManager.Current.Success;
-            else
-                subItem.ForeColor = UiThemeManager.Current.Error;
-
-            subItem.Font = UiDesignTokens.GetFont(UiFontRole.BodyBold);
-
-            foreach (
-                var group in listPartyBuffSkills
-                    .Groups.Cast<ListViewGroup>()
-                    .Where(group => Convert.ToInt32(group.Tag) == record.ReqCommon_Mastery1)
-            )
-                item.Group = group;
-
-            listPartyBuffSkills.Items.Add(item);
-
-            item.LoadSkillImageAsync();
-        }
-
-        listPartyBuffSkills.EndUpdate();
-    }
-
-    /// <summary>
     ///     Resolves a payload mastery group's header from local reference data (translated
     ///     name), falling back to the snapshot's captured name; mirrors the live path's
     ///     "Name (lv. N)" format.
@@ -744,29 +560,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private void RefreshParty()
     {
         using var scope = UiDiagnostics.MeasureScope("Party.Refresh");
-
-        // The party roster is live-session data of this process's own character: while the
-        // dialog edits a different character it stays honestly empty (the snapshot carries
-        // no roster over IPC) instead of showing the other character's party.
-        if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
-        {
-            listParty.BeginUpdate();
-            try
-            {
-                listParty.Items.Clear();
-            }
-            finally
-            {
-                listParty.EndUpdate();
-            }
-
-            menuBanish.Enabled = false;
-            lblLeader.Text = LanguageManager.GetLang("NotInParty");
-            btnLeaveParty.Enabled = false;
-            menuLeave.Enabled = false;
-            RefreshMatchingControls();
-            return;
-        }
 
         var party = Game.Party;
         var members = party?.Members;
@@ -815,24 +608,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var party = Game.Party;
         var hasParty = party?.IsInParty == true;
 
-        // Party matching write operations are live-session operations of the character
-        // being edited: without that session (or while editing a different character) the
-        // controls stay disabled instead of acting on the wrong character's runtime state.
-        var liveSession = Game.Ready && LiveDataHub.CanUseLocalSession;
-
-        // The list and its pagination can additionally be served from the edited character's
-        // instance while a Configure Character dialog is open (scoped party matching query).
-        var matchingListAvailable =
-            liveSession || (PlayerConfig.IsScopeActive && LiveDataHub.PartyMatchingRequester != null);
+        var liveSession = Game.Ready;
 
         btnPartyMatchForm.Enabled = liveSession && !hasEntry && !hasParty;
         btnJoinFormedParty.Enabled = liveSession && !hasEntry && !hasParty;
         btnPartyMatchChangeEntry.Enabled = liveSession && hasEntry;
         btnPartyMatchDeleteEntry.Enabled = liveSession && hasEntry;
-        btnPartyRefresh.Enabled = matchingListAvailable;
-        btnPartySearch.Enabled = matchingListAvailable;
+        btnPartyRefresh.Enabled = liveSession;
+        btnPartySearch.Enabled = liveSession;
         btnLeaveParty.Enabled = liveSession && hasParty;
-        if (!matchingListAvailable)
+        if (!liveSession)
         {
             btnPrev.Enabled = false;
             btnNext.Enabled = false;
@@ -981,9 +766,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnLeaveParty_Click(object sender, EventArgs e)
     {
-        if (!LiveDataHub.CanUseLocalSession)
-            return;
-
         PartyManager.LeaveParty();
     }
 
@@ -1009,9 +791,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void menuBanish_Click(object sender, EventArgs e)
     {
-        if (!LiveDataHub.CanUseLocalSession)
-            return;
-
         if (listParty.SelectedItems.Count == 1)
             PartyManager.BanishMemberFromParty(listParty.SelectedItems[0].Text);
     }
@@ -1083,7 +862,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="System.EventArgs" /> instance containing the event data.</param>
     private void btnJoinFormedParty_Click(object sender, EventArgs e)
     {
-        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
+        if (!Game.Ready)
             return;
 
         if (lvPartyMatching.SelectedItems.Count != 1)
@@ -1125,7 +904,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void btnPartyMatchForm_Click(object sender, EventArgs e)
     {
-        if (!Game.Ready || !LiveDataHub.CanUseLocalSession)
+        if (!Game.Ready)
             return;
 
         var senderName = (sender as Button).Name;
@@ -1152,9 +931,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void btnPartyMatchDeleteEntry_Click(object sender, EventArgs e)
     {
-        if (!LiveDataHub.CanUseLocalSession)
-            return;
-
         PartyManager.DeletePartyMatchingEntry();
     }
 

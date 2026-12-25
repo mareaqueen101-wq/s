@@ -14,12 +14,6 @@ namespace RSBot.Core.MultiChar.Ipc;
 public static class IpcCommandProviders
 {
     /// <summary>
-    ///     Captures one page of the party matching list from the instance's live
-    ///     session (server request 0x706C). Registered by RSBot.Party.
-    /// </summary>
-    public static Func<byte, IpcPartyMatchingPayload> PartyMatchingList { get; set; }
-
-    /// <summary>
     ///     Captures the current statistics calculator values from the instance's
     ///     session. Registered by RSBot.Statistics.
     /// </summary>

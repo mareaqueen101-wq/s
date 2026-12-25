@@ -52,7 +52,6 @@ public sealed class BotManagerForm : UIWindow
     private readonly System.Windows.Forms.Button _btnPauseResume = new();
     private readonly System.Windows.Forms.Button _btnRestart = new();
     private readonly System.Windows.Forms.Button _btnEdit = new();
-    private readonly System.Windows.Forms.Button _btnConfig = new();
     private readonly System.Windows.Forms.Button _btnApplyConfigSelected = new();
     private readonly System.Windows.Forms.Button _btnRemove = new();
     private readonly System.Windows.Forms.Button _btnClearLogs = new();
@@ -181,7 +180,6 @@ public sealed class BotManagerForm : UIWindow
         ConfigureButton(_btnPauseResume, "Pause", 78, async (_, _) => await RunTogglePauseSelectedBatchAsync());
         ConfigureButton(_btnRestart, "Restart", 76, async (_, _) => await RunRestartSelectedBatchAsync());
         ConfigureButton(_btnEdit, "Edit Details", 94, (_, _) => EditSelectedCharacter());
-        ConfigureButton(_btnConfig, "Configure", 86, (_, _) => ConfigureSelectedCharacter());
         ConfigureButton(_btnApplyConfigSelected, "Copy Cfg -> Sel", 108, OnCopyConfigSelectedClick);
         ConfigureButton(_btnRemove, "Remove", 78, async (_, _) => await RemoveSelectedCharacterAsync());
 
@@ -190,7 +188,6 @@ public sealed class BotManagerForm : UIWindow
         instanceFlow.Controls.Add(_btnPauseResume);
         instanceFlow.Controls.Add(_btnRestart);
         instanceFlow.Controls.Add(_btnEdit);
-        instanceFlow.Controls.Add(_btnConfig);
         instanceFlow.Controls.Add(_btnApplyConfigSelected);
         instanceFlow.Controls.Add(_btnRemove);
         _instanceBar.Controls.Add(instanceFlow);
@@ -211,7 +208,6 @@ public sealed class BotManagerForm : UIWindow
         _listCharacters.DrawItem += OnDrawItemIgnore;
         _listCharacters.DrawSubItem += OnDrawSubItem;
         _listCharacters.SelectedIndexChanged += (_, _) => OnSelectionChanged();
-        _listCharacters.DoubleClick += (_, _) => ConfigureSelectedCharacter();
 
         _listCharacters.Columns.Add("Character", 112);
         _listCharacters.Columns.Add("Server", 82);
@@ -552,7 +548,6 @@ public sealed class BotManagerForm : UIWindow
         _btnPauseResume.Text = anyCanResume && !anyCanPause ? "Resume" : "Pause";
         _btnRestart.Enabled = hasSelection;
         _btnEdit.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length == 1;
-        _btnConfig.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length == 1;
         _btnApplyConfigSelected.Enabled = primarySnap != null && !_isBusy && selectedSnaps.Length > 1;
         _btnRemove.Enabled = hasSelection;
         _btnClearLogs.Enabled = primarySnap != null && !_isBusy;
@@ -671,77 +666,6 @@ public sealed class BotManagerForm : UIWindow
         {
             ShowError("Update Character Failed", ex.Message);
         }
-    }
-
-    private async void ConfigureSelectedCharacter()
-    {
-        // Guard the DoubleClick path too: RunBusyAsync silently no-ops while busy, which would
-        // otherwise let a save appear to succeed without being persisted.
-        if (_manager == null || string.IsNullOrEmpty(_selectedId) || _isBusy)
-            return;
-
-        var profile = _manager.GetProfile(_selectedId);
-        if (profile == null)
-            return;
-
-        CharacterConfiguration editedConfig;
-        try
-        {
-            var config = _manager.GetConfiguration(_selectedId);
-            Task<RSBot.Core.MultiChar.Ipc.IpcLiveGameDataPayload> QueryLive() =>
-                _manager.GetLiveGameDataAsync(profile.Id);
-            Task<RSBot.Core.MultiChar.Ipc.IpcPartyMatchingPayload> QueryPartyMatching(byte page) =>
-                _manager.RequestPartyMatchingListAsync(profile.Id, page);
-            async Task<bool> MoveTo(RSBot.Core.MultiChar.Ipc.IpcMoveToPayload target) =>
-                (await _manager.MoveToAsync(profile.Id, target)).Success;
-            using var dialog = new CharacterConfigDialog(profile, config, QueryLive, QueryPartyMatching, MoveTo)
-            {
-                Icon = Icon,
-            };
-            if (dialog.ShowDialog(this) != DialogResult.OK)
-                return;
-
-            editedConfig = dialog.ResultConfiguration;
-        }
-        catch (Exception ex)
-        {
-            ShowError("Open Configuration Failed", ex.Message);
-            return;
-        }
-
-        await RunBusyAsync(async () =>
-        {
-            CharacterConfigSaveOutcome outcome;
-            try
-            {
-                outcome = await _manager.SaveConfigurationAsync(profile.Id, editedConfig);
-            }
-            catch (Exception ex)
-            {
-                ShowError("Save Configuration Failed", ex.Message);
-                return;
-            }
-
-            if (!outcome.Success)
-            {
-                ShowError(
-                    "Apply Configuration Failed",
-                    $"Saved, but pushing the configuration to the running instance failed:\n{outcome.ErrorMessage}"
-                );
-                return;
-            }
-
-            if (outcome.ReloadAttempted && outcome.ReloadSucceeded)
-                SetFeedback(
-                    $"Saved configuration for '{profile.CharacterName}' and applied it to the running instance."
-                );
-            else if (outcome.AppliedToLiveSession)
-                SetFeedback($"Saved and applied configuration for '{profile.CharacterName}' to the live session.");
-            else
-                SetFeedback(
-                    $"Saved configuration for '{profile.CharacterName}'. It applies the next time the instance starts."
-                );
-        });
     }
 
     private void ImportCurrentCharacter()
@@ -1187,7 +1111,6 @@ public sealed class BotManagerForm : UIWindow
         StyleSemanticButton(_btnStop, palette.Danger, Color.White, Color.Transparent);
         StyleSemanticButton(_btnPauseResume, palette.Warning, Color.Black, Color.Transparent);
         StyleSemanticButton(_btnRemove, palette.Danger, Color.White, Color.Transparent);
-        StyleSemanticButton(_btnConfig, palette.PrimaryAccent, Color.White, Color.Transparent);
 
         StyleNeutralButton(_btnRefresh, palette);
         StyleNeutralButton(_btnImportCurrent, palette);

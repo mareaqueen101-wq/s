@@ -33,11 +33,6 @@ public partial class Main : DoubleBufferedControl
         if (!Enum.TryParse<ChatType>(sender.Tag.ToString(), out var chatType))
             return;
 
-        // Sending is a live-session operation of this process's own character; never send
-        // from a dialog that is editing a different character.
-        if (!LiveDataHub.CanUseLocalSession)
-            return;
-
         ChatManager.Send(chatType, sender.Text, txtRecievePrivate.Text);
     }
 

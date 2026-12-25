@@ -40,8 +40,6 @@ public static class IpcCommandTypes
     public const string ResumeBot = "resume_bot";
     public const string ReloadConfig = "reload_config";
     public const string GetLiveData = "get_live_data";
-    public const string GetPartyMatching = "get_party_matching";
-    public const string MoveTo = "move_to";
     public const string Shutdown = "shutdown";
     public const string StatusUpdate = "status_update";
     public const string LogEntry = "log_entry";
@@ -326,56 +324,6 @@ public sealed class IpcStatisticInfo
 }
 
 /// <summary>
-///     One entry of the server's party matching list.
-/// </summary>
-public sealed class IpcPartyEntryInfo
-{
-    public uint Id { get; set; }
-    public string Leader { get; set; } = string.Empty;
-    public string Title { get; set; } = string.Empty;
-    public string Race { get; set; } = string.Empty;
-    public string Purpose { get; set; } = string.Empty;
-    public int MemberCount { get; set; }
-    public int MinLevel { get; set; }
-    public int MaxLevel { get; set; }
-
-    /// <summary>
-    ///     Max member count of the party settings (computed on the instance, because the
-    ///     settings' own MaxMember derives from packet-only state).
-    /// </summary>
-    public int MaxMember { get; set; }
-
-    /// <summary>
-    ///     Party settings as displayed text (computed on the instance via ToString()).
-    /// </summary>
-    public string SettingsText { get; set; } = string.Empty;
-}
-
-/// <summary>
-///     Response payload for the get_party_matching command: one page of the server's
-///     party matching list as seen by the instance's live session.
-/// </summary>
-public sealed class IpcPartyMatchingPayload
-{
-    public bool Success { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public byte Page { get; set; }
-    public byte PageCount { get; set; }
-    public int PartyCount { get; set; }
-    public System.Collections.Generic.List<IpcPartyEntryInfo> Parties { get; set; } = new();
-}
-
-/// <summary>
-///     Envelope returned by an instance for the get_party_matching command.
-/// </summary>
-public sealed class IpcPartyMatchingResponse
-{
-    public bool Success { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public IpcPartyMatchingPayload Data { get; set; }
-}
-
-/// <summary>
 /// Map marker categories mirrored from the live spawn render path so the Map tab can filter
 /// and draw snapshot entities exactly like it draws this process's own spawns.
 /// </summary>
@@ -400,17 +348,6 @@ public sealed class IpcMapEntityInfo
     public string Name { get; set; } = string.Empty;
     public string TypeLabel { get; set; } = string.Empty;
     public byte Level { get; set; }
-    public ushort RegionId { get; set; }
-    public float XOffset { get; set; }
-    public float YOffset { get; set; }
-    public float ZOffset { get; set; }
-}
-
-/// <summary>
-/// Target of a map click-to-move forwarded to the edited character's own instance.
-/// </summary>
-public sealed class IpcMoveToPayload
-{
     public ushort RegionId { get; set; }
     public float XOffset { get; set; }
     public float YOffset { get; set; }

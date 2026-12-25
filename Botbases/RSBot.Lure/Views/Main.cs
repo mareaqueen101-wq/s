@@ -53,11 +53,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         LoadConfig();
 
-        // "Set center" captures a real position: the configured character's live session
-        // while scoped, otherwise the locally logged-in character.
-        btnSetCenter.Enabled = PlayerConfig.IsScopeActive
-            ? LiveDataHub.Current is { HasLiveSession: true }
-            : Game.Player != null;
+        btnSetCenter.Enabled = Game.Player != null;
     }
 
     private void OnLoadCharacter()
@@ -153,34 +149,10 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void btnSetCenter_Click(object sender, EventArgs e)
     {
-        Position position;
+        if (Game.Player == null)
+            return;
 
-        if (PlayerConfig.IsScopeActive)
-        {
-            // Configure Character dialog: the position must come from the configured
-            // character's own live session, never from a different logged-in character.
-            var live = LiveDataHub.Current;
-            if (live is not { HasLiveSession: true })
-            {
-                Log.Warn("No live session for this character: cannot read its current position.");
-                return;
-            }
-
-            position = new Position
-            {
-                Region = new Region(live.RegionId),
-                XOffset = live.PosXOffset,
-                YOffset = live.PosYOffset,
-                ZOffset = live.PosZ,
-            };
-        }
-        else
-        {
-            if (Game.Player == null)
-                return;
-
-            position = Game.Player.Position;
-        }
+        var position = Game.Player.Position;
 
         LureConfig.Area = new Area
         {

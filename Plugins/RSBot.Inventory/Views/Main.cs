@@ -81,11 +81,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     {
         this.SafeUi(() =>
         {
-            // Live row updates belong to this process's own session; never push them into
-            // a dialog that is editing a different character.
-            if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
-                return;
-
             if (Game.Player?.Inventory == null)
                 return;
 
@@ -126,17 +121,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (!Visible)
                 return;
 
-            var live = LiveDataHub.Current;
-            var snapshotMissing = live is not { HasLiveSession: true };
-            var editedOtherCharacter = Game.Player != null && live != null && live.CharacterName != Game.Player.Name;
-            var useLiveData = PlayerConfig.IsScopeActive && (snapshotMissing || editedOtherCharacter);
-
-            if (useLiveData || Game.Player?.Inventory == null)
+            if (Game.Player?.Inventory == null)
             {
-                // Headless manager, or the dialog edits a different character than the one
-                // logged into this process: fill the normal inventory tab from the edited
-                // character's live-data snapshot when one is published, otherwise show an
-                // honest empty state. Other categories have no IPC source.
+                // No local session: fill the normal inventory tab from the live-data
+                // snapshot when one is published, otherwise show an honest empty state.
+                // Other categories have no IPC source.
                 PopulateInventoryFromLiveData();
                 return;
             }
@@ -328,7 +317,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     private void PopulateInventoryFromLiveData()
     {
         var live = LiveDataHub.Current;
-        var hasLive = PlayerConfig.IsScopeActive && live is { HasLiveSession: true };
+        var hasLive = live is { HasLiveSession: true };
 
         btnSort.Enabled = false;
 

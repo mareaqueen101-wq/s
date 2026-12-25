@@ -13,9 +13,5 @@ public interface IBotIpcCommandHandler
     IpcAckPayload ReloadConfig();
     IpcLiveGameDataPayload GetLiveGameData() =>
         new() { HasLiveSession = false, DataSourceMessage = "Live game data handler is not available." };
-    IpcPartyMatchingPayload GetPartyMatchingList(byte page) =>
-        new() { Success = false, Message = "Party matching handler is not available." };
-    IpcAckPayload MoveTo(IpcMoveToPayload target) =>
-        new() { Success = false, Message = "Move-to handler is not available." };
     void RequestShutdown();
 }

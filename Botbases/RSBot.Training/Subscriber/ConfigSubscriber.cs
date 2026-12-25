@@ -24,11 +24,6 @@ internal class ConfigSubscriber
         if (Container.Lock == null || Container.Bot == null)
             return;
 
-        // A Configure Character dialog saving another character must not reload this
-        // process's live bot and bundles from that character's working copy.
-        if (PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession)
-            return;
-
         lock (Container.Lock)
         {
             //Reload the botbase config

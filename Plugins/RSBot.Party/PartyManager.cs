@@ -60,25 +60,19 @@ namespace RSBot.Party
         }
 
         /// <summary>
-        ///     Rebuilds the shared runtime auto-party config from the profile, unless a
-        ///     Configure Character editing scope is active on this thread: the shared
-        ///     runtime belongs to this process's live session, not to the isolated copy
-        ///     the dialog is editing.
+        ///     Rebuilds the shared runtime auto-party config from the profile.
         /// </summary>
         private static void RefreshAutoPartyRuntime()
         {
-            if (!PlayerConfig.IsScopeActive)
-                Bundle.Container.AutoParty.Refresh();
+            Bundle.Container.AutoParty.Refresh();
         }
 
         /// <summary>
-        ///     Rebuilds all shared runtime bundles from the profile (same scope rule as
-        ///     <see cref="RefreshAutoPartyRuntime" />).
+        ///     Rebuilds all shared runtime bundles from the profile.
         /// </summary>
         private static void RefreshBundleRuntime()
         {
-            if (!PlayerConfig.IsScopeActive)
-                Bundle.Container.Refresh();
+            Bundle.Container.Refresh();
         }
 
         public static string[] GetBuffingGroups()

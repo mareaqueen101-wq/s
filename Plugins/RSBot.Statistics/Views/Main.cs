@@ -223,35 +223,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void UpdateStatistics()
     {
-        // Scoped dialog: prefer the edited character's session values from the live-data
-        // snapshot. Without a snapshot — or when the local session belongs to a different
-        // character — the local calculators would show the other character's live values,
-        // so rows without a snapshot value show an honest unavailable state instead.
-        var scoped = PlayerConfig.IsScopeActive;
-        var live = scoped ? LiveDataHub.Current?.Statistics : null;
-        var useLocal = !scoped || LiveDataHub.CanUseLocalSession;
-
         foreach (ListViewItem item in lvStatistics.Items)
         {
             var calculator = item?.Tag as IStatisticCalculator;
             if (calculator == null)
                 continue;
-
-            if (live != null)
-            {
-                var match = live.Find(s => s.Name == calculator.Name);
-                if (match != null)
-                {
-                    item.SubItems[1].Text = string.Format(calculator.ValueFormat, match.Value);
-                    continue;
-                }
-            }
-
-            if (!useLocal)
-            {
-                item.SubItems[1].Text = "—";
-                continue;
-            }
 
             item.SubItems[1].Text = string.Format(calculator.ValueFormat, calculator.GetValue());
         }
@@ -315,9 +291,9 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Re-reads the statistics filter configuration into this view (Configure Character
-    ///     dialog). Runtime statistics themselves are session data, not configuration, so they
-    ///     are intentionally not reset or populated here.
+    ///     Re-reads the statistics filter configuration into this view. Runtime statistics
+    ///     themselves are session data, not configuration, so they are intentionally not
+    ///     reset or populated here.
     /// </summary>
     public void ReloadFromConfiguration()
     {

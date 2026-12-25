@@ -265,35 +265,6 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
-    public async Task LiveDataHub_RefreshSnapshotAsync_UsesRefresher_AndKeepsLastSnapshotWithoutOne()
-    {
-        // While a Configure Character dialog is open, position reads re-query the edited
-        // character's session so "Get current position" reflects where it is now; without
-        // a dialog (no refresher) the last known snapshot is kept, never fabricated.
-        var previousCurrent = LiveDataHub.Current;
-        var previousRefresher = LiveDataHub.SnapshotRefresher;
-
-        try
-        {
-            LiveDataHub.Current = null;
-            LiveDataHub.SnapshotRefresher = null;
-            Assert.Null(await LiveDataHub.RefreshSnapshotAsync());
-
-            var fresh = new IpcLiveGameDataPayload { HasLiveSession = true, CharacterName = "Moriaa" };
-            LiveDataHub.SnapshotRefresher = () => Task.FromResult(fresh);
-
-            var result = await LiveDataHub.RefreshSnapshotAsync();
-            Assert.Same(fresh, result);
-            Assert.Same(fresh, LiveDataHub.Current);
-        }
-        finally
-        {
-            LiveDataHub.Current = previousCurrent;
-            LiveDataHub.SnapshotRefresher = previousRefresher;
-        }
-    }
-
-    [Fact]
     public async Task Ipc_ServerAndClient_FireDisconnectedOnce_And_UpdateUtcHeartbeat()
     {
         var pipeName = IpcPipeName.Create("p4-disc");
@@ -687,125 +658,35 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
-    public void IpcPartyMatchingPayload_PageAndEntries_RoundTripThroughJson()
-    {
-        // The scoped Party tab renders exactly these fields (leader, title, level range,
-        // member count, settings text) when the manager process has no session of its own.
-        var payload = new IpcPartyMatchingPayload
-        {
-            Success = true,
-            Page = 2,
-            PageCount = 5,
-            PartyCount = 1,
-            Parties =
-            {
-                new IpcPartyEntryInfo
-                {
-                    Id = 42,
-                    Leader = "Leader",
-                    Title = "Farm party",
-                    Race = "Human",
-                    Purpose = "Leveling",
-                    MemberCount = 3,
-                    MinLevel = 40,
-                    MaxLevel = 55,
-                    MaxMember = 8,
-                    SettingsText = "Exp Auto Share",
-                },
-            },
-        };
-
-        var json = Newtonsoft.Json.JsonConvert.SerializeObject(payload);
-        var roundTripped = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcPartyMatchingPayload>(json);
-
-        Assert.NotNull(roundTripped);
-        Assert.True(roundTripped.Success);
-        Assert.Equal((byte)2, roundTripped.Page);
-        Assert.Equal((byte)5, roundTripped.PageCount);
-        Assert.Equal(1, roundTripped.PartyCount);
-
-        var entry = Assert.Single(roundTripped.Parties);
-        Assert.Equal(42u, entry.Id);
-        Assert.Equal("Leader", entry.Leader);
-        Assert.Equal("Farm party", entry.Title);
-        Assert.Equal(40, entry.MinLevel);
-        Assert.Equal(55, entry.MaxLevel);
-        Assert.Equal(8, entry.MaxMember);
-        Assert.Equal("Exp Auto Share", entry.SettingsText);
-    }
-
-    [Fact]
-    public void IpcMessage_GetPartyMatching_CarriesPageAndResponseEnvelope()
-    {
-        // The manager asks for a specific page and the instance answers in the same
-        // envelope style as get_live_data; both directions must round-trip.
-        var command = IpcMessage.CreateCommand(IpcCommandTypes.GetPartyMatching, new { page = 3 });
-        Assert.Equal(IpcCommandTypes.GetPartyMatching, command.Type);
-        Assert.Equal(3, (int)command.Payload["page"]);
-
-        var response = IpcMessage.CreateResponse(
-            command.Id,
-            IpcCommandTypes.GetPartyMatching,
-            new IpcPartyMatchingResponse
-            {
-                Success = true,
-                Message = "ok",
-                Data = new IpcPartyMatchingPayload { Success = true, Page = 3 },
-            }
-        );
-
-        var envelope = response.ReadPayload<IpcPartyMatchingResponse>();
-        Assert.NotNull(envelope);
-        Assert.True(envelope.Success);
-        Assert.NotNull(envelope.Data);
-        Assert.True(envelope.Data.Success);
-        Assert.Equal((byte)3, envelope.Data.Page);
-    }
-
-    [Fact]
-    public void IpcCommandProviders_WithoutRegistration_ReturnHonestFailures()
+    public void IpcCommandProviders_WithoutRegistration_ReturnHonestEmptyResults()
     {
         // When no plugin registered a provider (as in this test host), captures must not
         // fabricate data and must not throw.
-        var previousParty = IpcCommandProviders.PartyMatchingList;
         var previousStatistics = IpcCommandProviders.Statistics;
-        IpcCommandProviders.PartyMatchingList = null;
         IpcCommandProviders.Statistics = null;
         try
         {
-            var party = LocalBotIpcHost.CapturePartyMatchingList(0);
-            Assert.False(party.Success);
-            Assert.False(string.IsNullOrEmpty(party.Message));
-
             var statistics = LocalBotIpcHost.CaptureStatistics();
             Assert.NotNull(statistics);
             Assert.Empty(statistics);
         }
         finally
         {
-            IpcCommandProviders.PartyMatchingList = previousParty;
             IpcCommandProviders.Statistics = previousStatistics;
         }
     }
 
     [Fact]
-    public void IpcCommandProviders_WhenProviderThrows_CaptureReturnsHonestFailure()
+    public void IpcCommandProviders_WhenProviderThrows_CaptureReturnsHonestEmptyResults()
     {
-        var previousParty = IpcCommandProviders.PartyMatchingList;
         var previousStatistics = IpcCommandProviders.Statistics;
-        IpcCommandProviders.PartyMatchingList = _ => throw new InvalidOperationException("provider failure");
         IpcCommandProviders.Statistics = () => throw new InvalidOperationException("provider failure");
         try
         {
-            var party = LocalBotIpcHost.CapturePartyMatchingList(1);
-            Assert.False(party.Success);
-            Assert.Contains("provider failure", party.Message);
-
             Assert.Empty(LocalBotIpcHost.CaptureStatistics());
         }
         finally
         {
-            IpcCommandProviders.PartyMatchingList = previousParty;
             IpcCommandProviders.Statistics = previousStatistics;
         }
     }

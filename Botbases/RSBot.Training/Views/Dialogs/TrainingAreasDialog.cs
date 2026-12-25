@@ -78,12 +78,7 @@ public partial class TrainingAreasDialog : UIWindowBase
 
     private void TrainingAreas_Load(object sender, EventArgs e)
     {
-        // Creating an area from the current position requires a real position: the configured
-        // character's live session while hosted in Configure Character, otherwise the
-        // locally logged-in character.
-        createToolStripMenuItem.Enabled = PlayerConfig.IsScopeActive
-            ? LiveDataHub.Current is { HasLiveSession: true }
-            : Game.Player != null;
+        createToolStripMenuItem.Enabled = Game.Player != null;
 
         var trainingConfig = PlayerConfig.Profile.Training;
 
@@ -193,32 +188,15 @@ public partial class TrainingAreasDialog : UIWindowBase
     }
 
     /// <summary>
-    ///     Resolves the current position: the configured character's live snapshot (re-queried
-    ///     on demand so it reflects where the character is now) while hosted in Configure
-    ///     Character, otherwise the locally logged-in character. Null when no position source
-    ///     is available.
+    ///     Resolves the current position of the locally logged-in character. Null when no
+    ///     position source is available.
     /// </summary>
-    private static async Task<Position?> ResolveCurrentPositionAsync()
+    private static Task<Position?> ResolveCurrentPositionAsync()
     {
-        if (PlayerConfig.IsScopeActive)
-        {
-            var live = await LiveDataHub.RefreshSnapshotAsync();
-            if (live is not { HasLiveSession: true })
-                return null;
-
-            return new Position
-            {
-                Region = new Region(live.RegionId),
-                XOffset = live.PosXOffset,
-                YOffset = live.PosYOffset,
-                ZOffset = live.PosZ,
-            };
-        }
-
         if (Game.Player == null)
-            return null;
+            return Task.FromResult<Position?>(null);
 
-        return Game.Player.Position;
+        return Task.FromResult<Position?>(Game.Player.Position);
     }
 
     private void removeSelectedAreaToolStripMenuItem_Click(object sender, EventArgs e)

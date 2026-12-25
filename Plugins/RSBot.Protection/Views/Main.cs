@@ -566,54 +566,24 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
         var config = PlayerConfig.Profile.Protection;
 
-        if (LiveDataHub.CanUseLocalSession)
+        if (Game.Player?.Skills?.KnownSkills == null)
         {
-            if (Game.Player?.Skills?.KnownSkills == null)
-            {
-                _skillSettingsLoaded = true;
-                return;
-            }
-
-            foreach (var skill in Game.Player.Skills.KnownSkills)
-            {
-                if (!skill.Enabled)
-                    continue;
-
-                if (skill.IsPassive)
-                    continue;
-
-                if (skill.Record.Target_Required && !skill.Record.TargetGroup_Self)
-                    continue;
-
-                AddProtectionSkill(skill, config);
-            }
+            _skillSettingsLoaded = true;
+            return;
         }
-        else
+
+        foreach (var skill in Game.Player.Skills.KnownSkills)
         {
-            // Editing another character (or no session): resolve its skill book from the
-            // live-data snapshot through local reference data — never from the other
-            // character's session.
-            var live = LiveDataHub.Current;
-            if (live is not { HasLiveSession: true })
-            {
-                _skillSettingsLoaded = true;
-                return;
-            }
+            if (!skill.Enabled)
+                continue;
 
-            foreach (var info in live.KnownSkills)
-            {
-                var record = Game.ReferenceManager?.GetRefSkill(info.Id);
-                if (record == null)
-                    continue;
+            if (skill.IsPassive)
+                continue;
 
-                if (info.IsPassive)
-                    continue;
+            if (skill.Record.Target_Required && !skill.Record.TargetGroup_Self)
+                continue;
 
-                if (record.Target_Required && !record.TargetGroup_Self)
-                    continue;
-
-                AddProtectionSkill(new SkillInfo(info.Id, true), config);
-            }
+            AddProtectionSkill(skill, config);
         }
 
         _skillSettingsLoaded = true;
@@ -747,7 +717,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         LoadSettings();
         _settingsLoaded = true;
 
-        buttonRun.Enabled = LiveDataHub.CanUseLocalSession;
+        buttonRun.Enabled = true;
 
         RefreshSkills();
         RepairHammerHandler.RefreshSnapshot();
@@ -805,11 +775,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             return;
         }
 
-        // Allocating stat points is a live-session operation of this process's own
-        // character; never run it from a dialog that is editing a different character.
-        if (!LiveDataHub.CanUseLocalSession)
-            return;
-
         StatPointsHandler.CancellationRequested = false;
         var stepSize = numIncInt.Value + numIncStr.Value;
 
@@ -845,7 +810,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         LoadSettings();
         _settingsLoaded = true;
 
-        buttonRun.Enabled = LiveDataHub.CanUseLocalSession;
+        buttonRun.Enabled = true;
     }
 
     #region Fields

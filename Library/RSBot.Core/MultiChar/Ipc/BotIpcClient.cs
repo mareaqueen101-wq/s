@@ -253,41 +253,6 @@ public sealed class BotIpcClient : IDisposable
                         // Pipe may already have closed.
                     }
                     return;
-                case IpcCommandTypes.GetPartyMatching:
-                    var requestedPage = (byte)(request.Payload?["page"]?.ToObject<byte>() ?? 0);
-                    var partyData = _handler.GetPartyMatchingList(requestedPage);
-                    var partyResponse = IpcMessage.CreateResponse(
-                        request.Id,
-                        IpcCommandTypes.GetPartyMatching,
-                        new IpcPartyMatchingResponse
-                        {
-                            Success = partyData != null && partyData.Success,
-                            Message = partyData?.Message ?? string.Empty,
-                            Data = partyData,
-                        }
-                    );
-                    try
-                    {
-                        await WriteMessageAsync(partyResponse, token).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Pipe may already have closed.
-                    }
-                    return;
-                case IpcCommandTypes.MoveTo:
-                    var moveTarget = request.Payload?.ToObject<IpcMoveToPayload>();
-                    var moveAck = _handler.MoveTo(moveTarget);
-                    var moveResponse = IpcMessage.CreateResponse(request.Id, IpcCommandTypes.MoveTo, moveAck);
-                    try
-                    {
-                        await WriteMessageAsync(moveResponse, token).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        // Pipe may already have closed.
-                    }
-                    return;
                 case IpcCommandTypes.Shutdown:
                     ack = new IpcAckPayload
                     {

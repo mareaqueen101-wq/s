@@ -15,81 +15,9 @@ public static class PlayerConfig
     private static Config<PlayerConfigProfile> _config;
 
     /// <summary>
-    ///     Thread-bound working copy of a configuration editing session (the Configure Character
-    ///     dialog). While a scope is active on the calling thread, <see cref="Profile" /> resolves
-    ///     to the working copy and <see cref="Save" /> becomes a no-op so the original view code
-    ///     edits the isolated copy instead of the live session configuration. Threads without a
-    ///     scope (network/bot threads) keep resolving the live configuration, so the running bot
-    ///     is unaffected by an open editing session on the UI thread.
+    ///     Gets the active character configuration.
     /// </summary>
-    [ThreadStatic]
-    private static PlayerConfigProfile _scope;
-
-    /// <summary>
-    ///     Gets a value indicating whether a configuration editing scope is active on the
-    ///     calling thread.
-    /// </summary>
-    public static bool IsScopeActive => _scope != null;
-
-    public static PlayerConfigProfile Profile => _scope ?? _config?.Data ?? new();
-
-    /// <summary>
-    ///     Starts an isolated configuration editing scope on the calling thread. The returned
-    ///     scope must be ended (disposed) before the dialog closes; the working copy then holds
-    ///     the edits to persist or discard.
-    /// </summary>
-    /// <param name="workingCopy">The isolated copy the views will read and write.</param>
-    public static PlayerConfigScope BeginScope(PlayerConfigProfile workingCopy)
-    {
-        if (workingCopy == null)
-            throw new ArgumentNullException(nameof(workingCopy));
-
-        if (_scope != null)
-            throw new InvalidOperationException("A configuration editing scope is already active on this thread.");
-
-        _scope = workingCopy;
-        return new PlayerConfigScope(workingCopy);
-    }
-
-    /// <summary>
-    ///     Ends the editing scope previously started with <see cref="BeginScope" />. No-op when
-    ///     the scope was already ended or belongs to another working copy.
-    /// </summary>
-    public static void EndScope(PlayerConfigProfile workingCopy)
-    {
-        if (_scope != null && ReferenceEquals(_scope, workingCopy))
-            _scope = null;
-    }
-
-    /// <summary>
-    ///     Handle for an active configuration editing scope. Ending the scope (or disposing it)
-    ///     restores <see cref="Profile" /> to the live configuration on this thread.
-    /// </summary>
-    public sealed class PlayerConfigScope : IDisposable
-    {
-        internal PlayerConfigScope(PlayerConfigProfile workingCopy)
-        {
-            WorkingCopy = workingCopy;
-        }
-
-        /// <summary>
-        ///     Gets the isolated working copy the editing session mutates.
-        /// </summary>
-        public PlayerConfigProfile WorkingCopy { get; }
-
-        /// <summary>
-        ///     Ends the editing scope.
-        /// </summary>
-        public void End()
-        {
-            EndScope(WorkingCopy);
-        }
-
-        public void Dispose()
-        {
-            End();
-        }
-    }
+    public static PlayerConfigProfile Profile => _config?.Data ?? new();
 
     /// <summary>
     ///     Gets the configuration file path for the character on the joined server.
@@ -124,9 +52,6 @@ public static class PlayerConfig
         if (_config == null)
             return;
 
-        if (_scope != null)
-            return;
-
         _config.Save();
 
         Log.Notify("[Player] have been saved!");
@@ -148,9 +73,6 @@ public static class PlayerConfig
     public static void SaveSilent(int lockTimeoutMs)
     {
         if (_config == null)
-            return;
-
-        if (_scope != null)
             return;
 
         _config.Save(lockTimeoutMs);

@@ -400,8 +400,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (selectedTeleportSkill == skill.Record.ID)
             {
                 comboTeleportSkill.SelectedIndex = index;
-                if (!PlayerConfig.IsScopeActive)
-                    SkillManager.TeleportSkill = skill;
+                SkillManager.TeleportSkill = skill;
             }
         }
 
@@ -410,8 +409,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     /// <summary>
     ///     Resolves a configured skill id for display when the owning character's skill book
-    ///     is unavailable, using the live-data snapshot published by the Configure Character
-    ///     dialog. Returns nulls when no snapshot data is available for the id.
+    ///     is unavailable, using the published live-data snapshot when one exists. Returns
+    ///     nulls when no snapshot data is available for the id.
     /// </summary>
     private static (string Name, string LevelText, string IconFile) GetLiveSkillDisplay(uint skillId)
     {
@@ -830,30 +829,11 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             comboMonsterType.SelectedIndex = 0;
 
-            var live = LiveDataHub.Current;
-
-            // The configured character's own snapshot wins over the manager process's session
-            // (they may be different characters). The manager's session is only used when it
-            // belongs to the character being edited.
-            var useLiveData =
-                PlayerConfig.IsScopeActive && !LiveDataHub.CanUseLocalSession && live is { HasLiveSession: true };
-
-            if (useLiveData)
+            if (Game.Player == null)
             {
-                PopulateSkillsFromLiveData(live);
-                LoadAttacks(comboMonsterType.SelectedIndex);
-                LoadBuffs();
-                ResetSkillSelectors();
-                return;
-            }
-
-            if (!LiveDataHub.CanUseLocalSession || Game.Player == null)
-            {
-                // Honest offline state: no skill book of the edited character to resolve
-                // names/images from (the local session belongs to another character, or
-                // none exists). Configured attack/buff skills stay visible (resolved
-                // through reference data or the dialog's snapshot, then raw IDs) so they
-                // are never lost.
+                // Honest offline state: no skill book to resolve names/images from.
+                // Configured attack/buff skills stay visible (resolved through reference
+                // data, then raw IDs) so they are never lost.
                 listSkills.Items.Clear();
                 listSkills.Groups.Clear();
                 listActiveBuffs.Items.Clear();
@@ -867,88 +847,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             listActiveBuffs.Items.Clear();
             SetSkillSelectorsEnabled(true);
         });
-    }
-
-    /// <summary>
-    ///     Rebuilds the skill source list from the configured character's live-data snapshot.
-    ///     Requires local skill reference data (a previous login in this process) to render
-    ///     names, levels, groups and icons; without it the list stays empty rather than
-    ///     showing entries that cannot be resolved or acted on.
-    /// </summary>
-    private void PopulateSkillsFromLiveData(IpcLiveGameDataPayload live)
-    {
-        listSkills.BeginUpdate();
-        listSkills.Items.Clear();
-        listSkills.Groups.Clear();
-
-        try
-        {
-            // Group headers come straight from the payload (translated mastery name and the
-            // character's mastery level on the instance), so no local skill database is needed
-            // to render the configured character's skill book.
-            foreach (var masteryGroup in live.KnownSkills.GroupBy(s => s.MasteryId))
-            {
-                var first = masteryGroup.First();
-                string header;
-                if (first.MasteryId == 1000)
-                    header = "Ability";
-                else
-                {
-                    var masteryName = ResolveMasteryName(first);
-                    if (string.IsNullOrEmpty(masteryName))
-                        header = "Mastery #" + first.MasteryId;
-                    else if (first.MasteryLevel > 0)
-                        header = masteryName + " (lv. " + first.MasteryLevel + ")";
-                    else
-                        header = masteryName;
-                }
-
-                listSkills.Groups.Add(new ListViewGroup(header) { Tag = masteryGroup.Key });
-            }
-
-            foreach (var known in live.KnownSkills)
-            {
-                if (known.IsPassive || known.IsImbue)
-                    continue;
-
-                if (checkHideLowerLevelSkills.Checked && known.IsLowLevel)
-                    continue;
-
-                var displayName = ResolveSkillName(known);
-                if (string.IsNullOrEmpty(displayName))
-                    continue;
-
-                var item = new ListViewItem(displayName)
-                {
-                    Tag = new OfflineSkillReference
-                    {
-                        Id = known.Id,
-                        IsAttack = known.IsAttack,
-                        TargetsEnemy = known.TargetsEnemy,
-                    },
-                };
-                item.SubItems.Add(known.Level > 0 ? "lv. " + known.Level : string.Empty);
-
-                foreach (
-                    var group in listSkills.Groups.Cast<ListViewGroup>().Where(g => (uint)g.Tag == known.MasteryId)
-                )
-                    item.Group = group;
-
-                var isAbilitySkill = known.MasteryId == 1000;
-                if (isAbilitySkill)
-                    listSkills.Items.Add(item);
-                else if (known.IsAttack && checkShowAttacks.Checked)
-                    listSkills.Items.Add(item);
-                else if (!known.IsAttack && checkShowBuffs.Checked)
-                    listSkills.Items.Add(item);
-
-                item.LoadSkillIconFromMedia(known.IconFile);
-            }
-        }
-        finally
-        {
-            listSkills.EndUpdate();
-        }
     }
 
     /// <summary>

@@ -318,30 +318,13 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     }
 
     /// <summary>
-    ///     Resolves the position the map renders around: the live player's movement source
-    ///     when this process has a session, otherwise the edited character's position from
-    ///     the live-data snapshot published by the Configure Character dialog.
+    ///     Resolves the position the map renders around: the live player's movement source.
     /// </summary>
     private static bool TryGetCurrentPosition(out Position position)
     {
-        // The local session may only serve this view when it belongs to the character being
-        // edited; otherwise the edited character's snapshot is the only honest source.
-        if (LiveDataHub.CanUseLocalSession && Game.Player != null)
+        if (Game.Player != null)
         {
             position = Game.Player.Movement.Source;
-            return true;
-        }
-
-        var live = LiveDataHub.Current;
-        if (PlayerConfig.IsScopeActive && live is { HasLiveSession: true })
-        {
-            position = new Position
-            {
-                Region = new Region(live.RegionId),
-                XOffset = live.PosXOffset,
-                YOffset = live.PosYOffset,
-                ZOffset = live.PosZ,
-            };
             return true;
         }
 
@@ -471,15 +454,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
     /// </summary>
     private void PopulateMapAndGrid(Graphics graphics)
     {
-        // Spawn data belongs to this process's own session: while the dialog edits a
-        // different character, the grid and entity markers are served from the live-data
-        // snapshot (captured over IPC) instead of this process's spawns.
-        if (!LiveDataHub.CanUseLocalSession)
-        {
-            PopulateMapAndGridFromSnapshot(graphics);
-            return;
-        }
-
         int topIndex = lvMonster.TopItem?.Index ?? 0;
         int selectedIndex = lvMonster.SelectedIndices.Count > 0 ? lvMonster.SelectedIndices[0] : -1;
 
@@ -622,113 +596,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
                 lvMonster.Items[selectedIndex].Selected = true;
         }
     }
-
-    /// <summary>
-    ///     Fills the grid and entity markers from the edited character's live-data snapshot
-    ///     while this process has no session of its own (Configure dialog in a headless
-    ///     manager). Filter and marker choices mirror the live spawn loops above.
-    /// </summary>
-    private void PopulateMapAndGridFromSnapshot(Graphics graphics)
-    {
-        var live = LiveDataHub.Current;
-
-        int topIndex = lvMonster.TopItem?.Index ?? 0;
-        int selectedIndex = lvMonster.SelectedIndices.Count > 0 ? lvMonster.SelectedIndices[0] : -1;
-
-        lvMonster.BeginUpdate();
-        lvMonster.Items.Clear();
-
-        try
-        {
-            if (!PlayerConfig.IsScopeActive || live is not { HasLiveSession: true })
-                return;
-
-            // Rows mirror the live map path, which lists every spawn regardless of range;
-            // markers keep the live 150-unit range check against this character's own
-            // snapshot position (this process has no local player to measure from).
-            var snapshotPlayer = new Position
-            {
-                Region = new Region(live.RegionId),
-                XOffset = live.PosXOffset,
-                YOffset = live.PosYOffset,
-                ZOffset = live.PosZ,
-            };
-
-            var view = comboViewType.SelectedIndex;
-            var entities = live.MapEntities;
-            if (entities == null)
-                return;
-
-            foreach (var entity in entities)
-            {
-                try
-                {
-                    if (!IsSnapshotKindVisible(view, entity.Kind))
-                        continue;
-
-                    var position = new Position(
-                        new Region(entity.RegionId),
-                        entity.XOffset,
-                        entity.YOffset,
-                        entity.ZOffset
-                    );
-                    AddGridItem(entity.Name, entity.TypeLabel, entity.Level, position);
-
-                    if (snapshotPlayer.DistanceTo(position) <= 150f)
-                        DrawPointAt(graphics, position, SnapshotMarkerIndex(entity.Kind));
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug($"[Map] Snapshot entity skipped: {ex.Message}");
-                }
-            }
-        }
-        finally
-        {
-            lvMonster.EndUpdate();
-
-            if (lvMonster.Items.Count > 0)
-            {
-                if (topIndex < lvMonster.Items.Count)
-                    lvMonster.TopItem = lvMonster.Items[topIndex];
-
-                if (selectedIndex >= 0 && selectedIndex < lvMonster.Items.Count)
-                    lvMonster.Items[selectedIndex].Selected = true;
-            }
-        }
-    }
-
-    /// <summary>
-    ///     Maps the combo view filter (Monsters/Players/Party/NPCs/COS/Portals/All) onto the
-    ///     snapshot entity kinds, mirroring the live render loops.
-    /// </summary>
-    private static bool IsSnapshotKindVisible(int view, IpcMapEntityKind kind) =>
-        view switch
-        {
-            0 => kind is IpcMapEntityKind.Monster or IpcMapEntityKind.Unique,
-            1 => kind == IpcMapEntityKind.Player,
-            2 => kind == IpcMapEntityKind.Party,
-            3 => kind == IpcMapEntityKind.Npc,
-            4 => kind == IpcMapEntityKind.Cos,
-            5 => kind == IpcMapEntityKind.Portal,
-            _ => true,
-        };
-
-    /// <summary>
-    ///     Maps a snapshot entity kind onto the shared minimap marker index used by the live
-    ///     render path.
-    /// </summary>
-    private static int SnapshotMarkerIndex(IpcMapEntityKind kind) =>
-        kind switch
-        {
-            IpcMapEntityKind.Monster => 4,
-            IpcMapEntityKind.Unique => 5,
-            IpcMapEntityKind.Player => 3,
-            IpcMapEntityKind.Npc => 2,
-            IpcMapEntityKind.Cos => 1,
-            IpcMapEntityKind.Party => 6,
-            _ => 7,
-        };
 
     private Image LoadSectorImage(string sectorImgName)
     {
@@ -949,7 +816,6 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             if (
                 Kernel.EnableCollisionDetection
-                && LiveDataHub.CanUseLocalSession
                 && Game.Player != null
                 && Game.Player.Position.TryGetNavMeshTransform(out var playerTransform)
             )
@@ -993,39 +859,16 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
     private void mapCanvas_MouseClick(object sender, MouseEventArgs e)
     {
-        if (LiveDataHub.CanUseLocalSession)
-        {
-            if (!Game.Ready || Game.Player == null)
-                return;
-
-            var position = Game.Player.Movement.Source;
-            position.XOffset =
-                Game.Player.Movement.Source.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
-            position.YOffset =
-                Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
-
-            Game.Player.MoveTo(position, false);
-            return;
-        }
-
-        // Headless manager: forward the click to the edited character's own instance so the
-        // move happens on the session that owns the character being configured.
-        if (!PlayerConfig.IsScopeActive || LiveDataHub.MoveToRequester == null || !_hasRenderPosition)
+        if (!Game.Ready || Game.Player == null)
             return;
 
-        var target = _renderPosition;
-        target.XOffset = _renderPosition.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
-        target.YOffset = _renderPosition.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
+        var position = Game.Player.Movement.Source;
+        position.XOffset =
+            Game.Player.Movement.Source.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
+        position.YOffset =
+            Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
 
-        _ = LiveDataHub.MoveToRequester(
-            new IpcMoveToPayload
-            {
-                RegionId = _renderPosition.Region.Id,
-                XOffset = target.XOffset,
-                YOffset = target.YOffset,
-                ZOffset = _renderPosition.ZOffset,
-            }
-        );
+        Game.Player.MoveTo(position, false);
     }
 
     private void checkEnableCollisions_CheckedChanged(object sender, EventArgs e)
@@ -1033,24 +876,21 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (_loadingSettings)
             return;
 
-        // Persisted per character; the process-global toggle only follows outside an
-        // editing scope so configuring one character never changes another's live behavior.
         PlayerConfig.Profile.EnableCollisionDetection = checkEnableCollisions.Checked;
         PlayerConfig.Save();
 
-        if (!PlayerConfig.IsScopeActive)
-            Kernel.EnableCollisionDetection = checkEnableCollisions.Checked;
+        Kernel.EnableCollisionDetection = checkEnableCollisions.Checked;
     }
 
     /// <summary>
-    ///     Re-reads the map configuration into this view (Configure Character dialog).
+    ///     Re-reads the map configuration into this view.
     /// </summary>
     public void ReloadFromConfiguration()
     {
         Main_Load(this, EventArgs.Empty);
 
-        // Re-render immediately with the edited character's position when visible (the
-        // 150 ms timer would otherwise show the previous frame until its next tick).
+        // Re-render immediately when visible (the 150 ms timer would otherwise show the
+        // previous frame until its next tick).
         if (Visible)
             trmInterval_Tick(this, EventArgs.Empty);
     }
@@ -1068,11 +908,8 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             _autoSelectUnqiue = PlayerConfig.Profile.AutoSelectUniqueOnMap;
             checkBoxAutoSelectUniques.Checked = _autoSelectUnqiue;
 
-            // Per-character collision preference; falls back to the process-global setting
-            // when this character never overrode it in the Configure Character dialog.
-            checkEnableCollisions.Checked = PlayerConfig.IsScopeActive
-                ? PlayerConfig.Profile.EnableCollisionDetection ?? Kernel.EnableCollisionDetection
-                : Kernel.EnableCollisionDetection;
+            checkEnableCollisions.Checked =
+                PlayerConfig.Profile.EnableCollisionDetection ?? Kernel.EnableCollisionDetection;
         }
         finally
         {
@@ -1080,7 +917,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         }
 
         checkBoxAutoSelectUniques.Enabled = Game.Player != null;
-        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null;
         LayoutSidePanel();
     }
 
@@ -1109,7 +946,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         _autoSelectUnqiue = PlayerConfig.Profile.AutoSelectUniqueOnMap;
 
         checkBoxAutoSelectUniques.Enabled = true;
-        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null;
     }
 
     /// <summary>
@@ -1121,7 +958,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         PlayerConfig.Save();
         _autoSelectUnqiue = checkBoxAutoSelectUniques.Checked;
 
-        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null && LiveDataHub.CanUseLocalSession;
+        timerUniqueChecker.Enabled = _autoSelectUnqiue && Game.Player != null;
     }
 
     /// <summary>
