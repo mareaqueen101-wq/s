@@ -19,7 +19,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa, 2b335ff, 4fc976c (official-repo version); 8c05222 (test-first fork), fd04822 (fork fix) | 51821826163 — 226/226 (official); **51825398451 — 237/237 (fork fix, fd04822)** | Notify-only. No download, no installer execution, `Process.Start` only on a trusted fork release URL. Quiet when there is no release. Signed auto-update: **Deferred**. |
 | DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
 | UX-02 | P3 | not touched | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. |
-| SEC-03 | P1 | pending | — | — | |
+| SEC-03 | P1 | **Fixed** | f33b33c (test-first), 484374a (fix) | 51829029972 (test-first: 2 red as intended, plus CSharpier red on my formatting); **51829731818 — 244/244 green, CSharpier passed (484374a)** | `clean_nightlies.yml` pinned to `jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0` (tag 1.0.0, verified commit). Job-level `permissions: contents: write`. Not run. See SEC-03 section. |
 | SIL-02 | P1 | pending | — | — | |
 | SIL-01 | P1 | pending | — | — | |
 | DAT-01 | P1 | pending | — | — | Newtonsoft `JsonConvert` (not System.Text.Json). |
@@ -47,9 +47,10 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 ## Release checklist (must be done before publishing this build)
 
 - [ ] **SEC-01 downgrade risk:** a build older than this one reads `autologin.data` in the new `OAS2` DPAPI format, fails to decode it, shows an empty account list and, when accounts are next saved, **overwrites the protected file with an empty list**. Tell users: do not run an older build after this one without first copying `User\<profile>\autologin.data` aside. Also: DPAPI ties the file to the Windows user account; copying profiles to another user or machine needs the passwords re-entered.
-- [ ] **Publish stable releases (release.yml dispatch):** set `version` to the plain version, for example `2.10.2`. Do not add a `v`: `scripts/versioner.py` rejects it. **Uncheck `prerelease`**: the form defaults to checked, and a checked box publishes a prerelease that the updater ignores. Dispatch from `main`: the release tag is created on the default branch, so a dispatch from another branch would tag the wrong commit.
+- [ ] **Publish stable releases (release.yml dispatch) — BLOCKED, see Release-pipeline verification below.** Set `version` to the plain version, for example `2.10.2`. Do not add a `v`: `scripts/versioner.py` rejects it. **Uncheck `prerelease`**: the form defaults to checked, and a checked box publishes a prerelease that the updater ignores. **Correction (verified):** dispatching from `main` is wrong. It would push the version bump to `main` and build `main`, which has no source code. Dispatch from the working branch instead, and only after the decisions below are made.
+- [ ] **Tag matches the built commit — NOT YET TRUE (verified):** `release.yml` does not set `target_commitish`, so the tag is created at the default branch tip (`main`, `7896215`), not at the commit that was built. See Release-pipeline verification.
 - [ ] **Tag matches the app version:** `versioner.py` writes the same version to `OasisBot.csproj` (`AssemblyVersion` and `InformationalVersion`) and to `scripts/OasisBot.iss`, and the tag is the same input. After publishing, confirm the installed build reports the tag. Do not publish a stable version with a suffix such as `-rc1`: the updater skips non-plain tags and logs a warning.
-- [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; a scheduled run publishes date-tag prereleases, which the updater ignores; and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
+- [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; the schedule (every 3 days) would publish date-tag prereleases, but only from the default branch; and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
 - [x] **No earlier tags (checked):** before the first version tag, `git describe` fails and `..HEAD` is empty. A dispatch with a version used to produce no `commit_log.md`, and the release step fails on a missing `body_path`. Fixed in `generate_changelog.ps1` (empty base uses the whole history; the file is always written). Scheduled runs do nothing until a tag exists, because `has_new_commits` is false. This clears after the first version release. The PowerShell script itself has not been run here (no `pwsh` in the sandbox); only its git commands were tested.
 - [ ] **SEC-02:** releases are still unsigned. The updater only opens the release page; users install manually. Re-verify the page opens to the correct tag after the first stable release.
 - [ ] **SEC-02 limitation:** only the first 100 releases are read. Once more than 100 releases exist, an older stable release could fall outside the list. Revisit (paginate or use `/releases/latest`) before that point.
@@ -107,10 +108,36 @@ Caller review (done, read-only):
 - Test `SpawnedBionicAttackersTests` (0612178): passes before and after the fix, because the null branch was unreachable. It locks the contract rather than catching a live bug. This does not meet the test-first rule for a failing test; said so here.
 - Still pending approval: step 1 (locks on `GetEntity` overloads), step 3 (fire events after the lock), and T6 stress test with the internal add seam (needs `InternalsVisibleTo` for RSBot.Core.Tests).
 
+## Release-pipeline verification (SEC-03 step, 2026-12-25)
+
+Checked with read-only API calls and the docs. Nothing was dispatched, merged, or pushed to `main`.
+
+- **Default branch `main`:** one commit, `7896215` ("Initial commit"), containing only `README.md`. No `.github/workflows`, no source. The working branch `arena/2976d879-s` is a descendant of `main` (167 commits ahead, 0 behind, verified after unshallowing).
+- **Registered workflows:** the API lists only `Temporary CSharpier Format` and `Windows Build & Validation`. `release.yml`, `clean_nightlies.yml`, `docs.yml`, and `pull_request.yml` return 404. Per GitHub docs, `workflow_dispatch` and `schedule` only trigger when the file exists on the default branch, and scheduled workflows run only on the default branch. **So `release.yml` cannot be dispatched today, and its schedule cannot run.**
+- **Dispatch from `main` (wrong):** `git-auto-commit-action` (v5) pushes to the current branch by default, so the version bump would land on `main`, and the build would use `main`'s README-only tree.
+- **Dispatch from `arena/2976d879-s`:** the version bump is pushed to that branch (no `branch:` input). The build runs after the bump step, so the built commit is the bumped commit, not the dispatch SHA.
+- **Release tag (wrong):** `softprops/action-gh-release` at `3bb12739` sends no `target_commitish` when the input is unset. GitHub's REST docs say that when it is omitted, the release uses "the latest commit on the default branch". So the tag would point at `main` (`7896215`), not at the built commit. Tag and built commit would differ on every release.
+- **Fix needed (not made; needs your approval):** in `release.yml`, after the version step, read the post-bump commit (`git rev-parse HEAD`) and pass it as `target_commitish`. Do not use `github.sha`: it is the pre-bump SHA. Also decide where the release is dispatched from, since the workflow has to be on `main` first.
+
+**Decisions needed from you before the checklist is final:**
+1. Accept the `release.yml` change above (tag the built commit), and approve the `target_commitish` edit.
+2. Decide how `release.yml` reaches `main`, since it is not there today. Options: merge the working branch into `main` (you said not without asking), or add only the workflow file to `main`. Either choice affects scheduled runs, which then need the default branch to contain source.
+
+## SEC-03 — what was done
+
+- `clean_nightlies.yml` is `workflow_dispatch` only. Its single step uses `jay2610/delete-older-releases@1.0.0`, which resolves to the lightweight tag `727a6f4…` (commit `727a6f47fc7e3cf1b88e817882b71d259b305098`, verified signature, Jay Patel, 2022-12-09). Pinned to that full SHA with `# 1.0.0`. The pinned code is what was read.
+- Explicit job-level `permissions: contents: write`. Test: `tests/RSBot.Core.Tests/WorkflowSecurityTests.cs` (2 tests, reads the real file).
+- **What it can delete (from the action's source at the pinned tag):** only GitHub **releases** (not tags, because `delete_tags` is unset) that are not drafts, whose stored `target_commitish` equals `master` (`INPUT_TARGET_BRANCH` unset, so the default is `"master"`), and whose `prerelease` is `true` (`delete_type: prerelease`). It keeps the newest 2 matches and deletes the rest. It reads only the first 100 releases.
+- **Could it delete a stable release?** No. A stable release has `prerelease: false`, and the filter requires `true`.
+- **Would it delete anything on this fork today?** Probably not. This fork's default branch is `main`, and `release.yml` creates releases with `target_commitish` = the default branch (`main`), not `master`. So no release matches. The action is inert until a `master` target exists. If you want it to act on this repo's nightlies, set `target_branch: main` in a separate change, and ask first.
+- **Not run.** No dispatch. No release is published or deleted.
+
 ## Log
 
 - Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
 - Workflow read: only `windows-build.yml` is push-triggered; no release/publish/delete.
 - SEC-01: test-first `de2c674` → CI 51819121716 failed 4 (2 messages seen: marker assertions; other 2 inferred from count). Fix `0126997` → CI 51819683947 green, 204/204.
 - SEC-02: releases checked — stable: 2.10.1 (newest, 2026-10-11) and 2.10.0; all others are prereleases (dated).
+- SEC-03: test-first `f33b33c` → CI 51829029972 failed (both new tests red as intended; CSharpier red on my formatting, not the tests). Fix `484374a` → CI 51829731818 green, 244/244, CSharpier passed.
+- Release-pipeline verification (read-only): see the section above. `release.yml` not registered on the default branch; tag would point to `main`; version-bump target is the dispatch branch.
 - SEC-02: test-first `a3df2aa` (stub) → CI 51820754742 failed 9 (exactly the 9 behavior tests). Fix `2b335ff` → CI 51821302774 failed 1 (test used exact-type `Assert.Throws`; `JsonReaderException` is a subclass). Test fix `4fc976c` → CI 51821826163 green, 226/226.
