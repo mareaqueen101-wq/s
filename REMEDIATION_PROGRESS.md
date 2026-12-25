@@ -20,9 +20,9 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
 | UX-02 | P3 | not touched | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. |
 | SEC-03 | P1 | **Fixed** | f33b33c (test-first), 484374a (fix) | 51829029972 (test-first: 2 red as intended, plus CSharpier red on my formatting); **51829731818 — 244/244 green, CSharpier passed (484374a)** | `clean_nightlies.yml` pinned to `jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0` (tag 1.0.0, verified commit). Job-level `permissions: contents: write`. Not run. See SEC-03 section. |
-| SIL-02 | P1 | pending | — | — | |
-| SIL-01 | P1 | pending | — | — | |
-| DAT-01 | P1 | pending | — | — | Newtonsoft `JsonConvert` (not System.Text.Json). |
+| SIL-02 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
+| SIL-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
+| DAT-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | Corrupt JSON: backed up and reset, as before. IO or lock failure keeps current data and refuses saves until a load reads the file. Newtonsoft `JsonException` caught by type. |
 | DEF-03 | P1 | pending | — | — | |
 | DEF-02 | P1 | pending | — | — | |
 | DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
@@ -132,6 +132,22 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 - **Would it delete anything on this fork today?** Probably not. This fork's default branch is `main`, and `release.yml` creates releases with `target_commitish` = the default branch (`main`), not `master`. So no release matches. The action is inert until a `master` target exists. If you want it to act on this repo's nightlies, set `target_branch: main` in a separate change, and ask first.
 - **Not run.** No dispatch. No release is published or deleted.
 
+## SIL-02 / SIL-01 / DAT-01 — what changed
+
+- `ConfigFileLock.WithFileLock` returns `bool`. On timeout or mutex-creation failure the action is skipped (fail closed) and a Warn is logged. The log path does not take the lock, so it cannot recurse.
+- `TryWithFileLock<T>(…, out T result)` tells a skipped read from a real result. `WithFileLock<T>` keeps its shape for `DeleteConfiguration`, where default `false` means "not deleted".
+- `Config<T>`: `Save()` returns `true` only when the lock was taken and `SaveInternal` returned `true`. `SaveInternal` logs failures at Error. `_loadFailed` is set when a load cannot read the file (IO, access, or lock skip). Saves are refused while it is set, until a load reads the file. Corrupt JSON (`Newtonsoft.JsonException`) keeps the previous backup-and-reset behavior.
+- `PlayerConfig.Save` and `GlobalConfig.Save` do not show the success message or fire the save event when the write fails.
+- `Accounts`: a skipped read disables saving (`_loadSucceeded` stays false). A skipped write is logged. `NavigationManager`: a skipped write returns false, with no success message. `CharacterConfigStore`: an unreadable manifest or character config is marked, and saves are refused until a read succeeds.
+- **Test changed on purpose:** `ConfigTests.Save_WithBoundedLockTimeout_ProceedsAtomicallyWhenMutexHeld` asserted that a save proceeds while another process holds the mutex. That is the SIL-02 bug. It is now `Save_WithBoundedLockTimeout_SkipsWriteWhenMutexHeld` and asserts the write is skipped.
+- New tests: `ConfigPersistenceTests.cs` (lock skip, Error log on failed save, locked-file load keeps data and blocks default overwrite).
+
+**Not covered by a test (residual):**
+- The mutex-creation failure branch (fail closed) has no test. There is no clean way to force `new Mutex` to throw in this environment.
+- `PlayerConfig.ApplyProfile` still fires `OnSavePlayerConfig` after `Save()` even if the write failed. It is outside SIL-01 as written; flagged for a follow-up.
+- `Log.Fatal` drops exception-file writes when the lock is skipped. The Warn is still logged.
+- `BotManager.Load` can still run legacy-profile migration into an empty in-memory manifest when the manifest was unreadable. The save is refused, so nothing is overwritten, but the in-memory list is empty until a reload.
+
 ## Log
 
 - Phase 0 complete. Repair: backup ref, mixed reset to a8db439 verified, status clean.
@@ -139,5 +155,6 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 - SEC-01: test-first `de2c674` → CI 51819121716 failed 4 (2 messages seen: marker assertions; other 2 inferred from count). Fix `0126997` → CI 51819683947 green, 204/204.
 - SEC-02: releases checked — stable: 2.10.1 (newest, 2026-10-11) and 2.10.0; all others are prereleases (dated).
 - SEC-03: test-first `f33b33c` → CI 51829029972 failed (both new tests red as intended; CSharpier red on my formatting, not the tests). Fix `484374a` → CI 51829731818 green, 244/244, CSharpier passed.
+- SIL-02/SIL-01/DAT-01: test-first `204d008` → CI 51830458508 failed 4 (count-confirmed; one name visible: the contended save). Fix `717bb25` → CI 51831303499 green, 247/247, CSharpier passed.
 - Release-pipeline verification (read-only): see the section above. `release.yml` not registered on the default branch; tag would point to `main`; version-bump target is the dispatch branch.
 - SEC-02: test-first `a3df2aa` (stub) → CI 51820754742 failed 9 (exactly the 9 behavior tests). Fix `2b335ff` → CI 51821302774 failed 1 (test used exact-type `Assert.Throws`; `JsonReaderException` is a subclass). Test fix `4fc976c` → CI 51821826163 green, 226/226.
