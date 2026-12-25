@@ -865,8 +865,7 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         var position = Game.Player.Movement.Source;
         position.XOffset =
             Game.Player.Movement.Source.XOffset + (mapCanvas.Width / 2f - e.X) / SectorSize * 192f * 10 * -1f;
-        position.YOffset =
-            Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
+        position.YOffset = Game.Player.Movement.Source.YOffset + (mapCanvas.Height / 2f - e.Y) / SectorSize * 192f * 10;
 
         Game.Player.MoveTo(position, false);
     }

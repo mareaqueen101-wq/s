@@ -34,6 +34,5 @@ namespace RSBot.Party
             // saved configuration actually takes effect in this process (headless child).
             Bundle.Container.Refresh();
         }
-
     }
 }

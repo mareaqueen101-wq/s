@@ -51,5 +51,4 @@ public interface IBotInstanceRuntime : IDisposable
                 DataSourceMessage = "Live game data query is not supported by this runtime.",
             }
         );
-
 }
