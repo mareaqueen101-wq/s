@@ -25,7 +25,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | DAT-01 | P1 | pending | — | — | Newtonsoft `JsonConvert` (not System.Text.Json). |
 | DEF-03 | P1 | pending | — | — | |
 | DEF-02 | P1 | pending | — | — | |
-| DEF-01 | P1 | **partial** — semantics step done (0612178 test, 55b45a6 fix, CI green). Locks + event ordering + T6 stress still pending approval | 0612178, 55b45a6 | 51823239655 (227/227), 55b45a6 green | See DEF-01 section. |
+| DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
 | DEF-04 | P1 | pending | — | — | |
 | PERF-01 | P1 | pending | — | — | |
 | TEST-01 | P1 | pending | — | — | Test project now references RSBot.General (SEC-01) and RSBot.Core (ReleaseSelector). |
@@ -73,7 +73,16 @@ Deliberately left as-is:
 - SDUI submodule: `.gitmodules:3`.
 - Changelog generator: fixed (see Release checklist), because it is the release pipeline's own request.
 
-## DEF-01 — re-verified and fix plan (not yet edited)
+## DEF-01 — fixed (status and what changed)
+
+- Done: `GetEntity` overloads take `_lock` (4151fca). `Parse` collects its seven `OnSpawn*` events under the lock and fires them after releasing it (4151fca). `TryGetEntities` keeps the always-true return, documented (55b45a6). `GetAttackers` returns an empty list instead of null (55b45a6).
+- Tests (`SpawnManagerLockingTests.cs`): `GetEntity` by id and by condition wait for the lock (red on 864deb0, green on 4151fca). The event test confirms another thread can read during the spawn event (red on 864deb0, green on 4151fca). The `TryGetEntities` lock test passes on old and new code (control). The 5-second 8-thread add/remove/read stress test passes on old and new code, so it is a regression guard, not a test-first failure. The `GetAttackers` empty-list test passes on old and new code because the null branch can't run.
+- Test seams added to `SpawnManager` (internal only, no behavior change): `LockForTesting`, `AddForTesting`. `InternalsVisibleTo RSBot.Core.Tests` in `RSBot.Core.csproj`.
+- Test-first mistake caught and fixed: the first lock test did not check that its reader thread had started, so one test passed falsely. 864deb0 waits for the reader to start before checking that it is blocked. This is a test-only correction before the fix.
+- Nuance: on the `Network.PacketProcessor` thread, `EventManager.FireEvent` already runs handlers on the thread pool. The move out of the lock therefore mainly protects synchronous callers. Production effect is smaller than the audit suggests.
+- Caller review (21 call sites outside `GetAttackers`, plus 5 `GetAttackers` callers): none crash or act wrongly on an empty result. `PartyBuffingBundle.cs:46` ignores the bool, which is safe because `SpawnManager` always assigns `entities` before returning. If `TryGetEntities` ever returns null on failure, that line breaks.
+
+## DEF-01 — original fix plan (kept for reference)
 
 Re-verified against the code:
 - `GetEntity<T>` (both overloads) and `TryGetEntityIncludingMe` read `_entities` without `_lock`.
