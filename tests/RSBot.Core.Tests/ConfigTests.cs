@@ -122,7 +122,7 @@ public class ConfigTests : IDisposable
     }
 
     [Fact]
-    public void Save_WithBoundedLockTimeout_ProceedsAtomicallyWhenMutexHeld()
+    public void Save_WithBoundedLockTimeout_SkipsWriteWhenMutexHeld()
     {
         var path = Path.Combine(_tempDir, "contended.json");
         var cfg = new Config<SampleConfig>(path);
@@ -167,11 +167,9 @@ public class ConfigTests : IDisposable
             holder.Join(TimeSpan.FromSeconds(2));
         }
 
+        // SIL-02: a lock timeout skips the write instead of racing another process.
+        Assert.False(File.Exists(path));
         Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
-
-        var reader = new Config<SampleConfig>(path);
-        reader.Load();
-        Assert.Equal("bounded", reader.Data.Name);
     }
 
     [Fact]
