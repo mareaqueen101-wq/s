@@ -673,6 +673,20 @@ public sealed class MultiCharPhase4Tests : IDisposable
     }
 
     [Fact]
+    public void IpcLiveGameDataPayload_WithoutMapEntitiesField_DeserializesToEmptyListNotNull()
+    {
+        // The Map tab iterates MapEntities every 150 ms; a payload serialized without
+        // the field must never hand the view a null list to enumerate.
+        var json = "{\"HasLiveSession\":true,\"DataSourceMessage\":\"captured\"}";
+
+        var payload = Newtonsoft.Json.JsonConvert.DeserializeObject<IpcLiveGameDataPayload>(json);
+
+        Assert.NotNull(payload);
+        Assert.NotNull(payload.MapEntities);
+        Assert.Empty(payload.MapEntities);
+    }
+
+    [Fact]
     public void IpcPartyMatchingPayload_PageAndEntries_RoundTripThroughJson()
     {
         // The scoped Party tab renders exactly these fields (leader, title, level range,

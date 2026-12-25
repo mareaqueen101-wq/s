@@ -620,7 +620,14 @@ public sealed partial class CharacterConfigDialog : UIWindow
             LiveDataHub.Current = data is { HasLiveSession: true } ? data : null;
 
             if (data != null && data.HasLiveSession)
-                _lblLiveStatus.Text = "Live session connected — game-dependent controls are up to date.";
+            {
+                // Show the real capture summary (counts + partial-capture warnings) so a
+                // screenshot of this label diagnoses an empty Map tab directly.
+                _lblLiveStatus.Text = "Live session connected — " + data.DataSourceMessage;
+
+                if (data.Warnings.Count > 0)
+                    _lblLiveStatus.Text += " " + string.Join(" ", data.Warnings);
+            }
             else
                 _lblLiveStatus.Text = "No live session for this character — showing configuration only.";
 

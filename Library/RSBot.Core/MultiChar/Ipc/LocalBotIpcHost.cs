@@ -307,10 +307,12 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
                 string typeLabel,
                 byte level,
                 Objects.Position position,
-                float maxDistance
+                float? maxDistance = null
             )
             {
-                if (playerPosition.DistanceTo(position) > maxDistance)
+                // Grid rows are ungated to mirror the live map path; only the party list
+                // keeps a range check (the map applies its own marker range per entity).
+                if (maxDistance.HasValue && playerPosition.DistanceTo(position) > maxDistance.Value)
                     return;
 
                 if (payload.MapEntities.Count >= maxMapEntities)
@@ -334,96 +336,153 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
                 );
             }
 
-            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedMonster>(out var monsters))
+            // Each kind is captured on its own so one bad spawn entry cannot empty the
+            // whole map snapshot (the failure is reported honestly as a partial capture).
+            void CaptureKind(string label, System.Action capture)
             {
-                foreach (var entry in monsters)
+                try
                 {
-                    var isUnique = entry.Rarity is Objects.MonsterRarity.Unique or Objects.MonsterRarity.Unique2;
-                    var kind = isUnique ? IpcMapEntityKind.Unique : IpcMapEntityKind.Monster;
-                    AddEntity(
-                        kind,
-                        entry.Record?.GetRealName(),
-                        entry.Rarity.GetName(),
-                        entry.Record?.Level ?? 0,
-                        entry.Movement.Source,
-                        150f
-                    );
+                    capture();
+                }
+                catch (Exception ex)
+                {
+                    payload.IsPartial = true;
+                    payload.Warnings.Add($"{label} map entities skipped: {ex.Message}");
+                    Log.Debug($"[IPC] {label} map snapshot failed: {ex.Message}");
                 }
             }
 
-            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPlayer>(out var players))
-            {
-                foreach (var entry in players)
+            CaptureKind(
+                "Monsters",
+                () =>
                 {
-                    if (Game.Party?.GetMemberByName(entry.Name) != null)
-                        continue;
-
-                    AddEntity(IpcMapEntityKind.Player, entry.Name, "Player", 0, entry.Movement.Source, 150f);
+                    if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedMonster>(out var monsters))
+                    {
+                        foreach (var entry in monsters)
+                        {
+                            var isUnique =
+                                entry.Rarity is Objects.MonsterRarity.Unique or Objects.MonsterRarity.Unique2;
+                            var kind = isUnique ? IpcMapEntityKind.Unique : IpcMapEntityKind.Monster;
+                            AddEntity(
+                                kind,
+                                entry.Record?.GetRealName(),
+                                entry.Rarity.GetName(),
+                                entry.Record?.Level ?? 0,
+                                entry.Movement.Source
+                            );
+                        }
+                    }
                 }
-            }
+            );
 
-            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedNpcNpc>(out var npcs))
-            {
-                foreach (var entry in npcs)
+            CaptureKind(
+                "Players",
+                () =>
                 {
-                    AddEntity(
-                        IpcMapEntityKind.Npc,
-                        entry.Record?.GetRealName(),
-                        entry.UniqueId.ToString(),
-                        entry.Record?.Level ?? 0,
-                        entry.Movement.Source,
-                        150f
-                    );
-                }
-            }
+                    if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPlayer>(out var players))
+                    {
+                        foreach (var entry in players)
+                        {
+                            if (Game.Party?.GetMemberByName(entry.Name) != null)
+                                continue;
 
-            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedCos>(out var coses))
-            {
-                foreach (var entry in coses)
+                            AddEntity(IpcMapEntityKind.Player, entry.Name, "Player", 0, entry.Movement.Source);
+                        }
+                    }
+                }
+            );
+
+            CaptureKind(
+                "NPCs",
+                () =>
                 {
-                    // Avoid painting the main player's own vehicle.
-                    if (Game.Player.Vehicle?.UniqueId == entry.UniqueId)
-                        continue;
-
-                    AddEntity(
-                        IpcMapEntityKind.Cos,
-                        entry.Name,
-                        entry.Record?.GetRealName(),
-                        entry.Record?.Level ?? 0,
-                        entry.Movement.Source,
-                        150f
-                    );
+                    if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedNpcNpc>(out var npcs))
+                    {
+                        foreach (var entry in npcs)
+                        {
+                            AddEntity(
+                                IpcMapEntityKind.Npc,
+                                entry.Record?.GetRealName(),
+                                entry.UniqueId.ToString(),
+                                entry.Record?.Level ?? 0,
+                                entry.Movement.Source
+                            );
+                        }
+                    }
                 }
-            }
+            );
 
-            if (Game.Party?.Members != null)
-            {
-                foreach (var member in Game.Party.Members.ToArray())
+            CaptureKind(
+                "COS",
+                () =>
                 {
-                    if (member.Name == player.Name)
-                        continue;
+                    if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedCos>(out var coses))
+                    {
+                        foreach (var entry in coses)
+                        {
+                            // Avoid painting the main player's own vehicle.
+                            if (Game.Player.Vehicle?.UniqueId == entry.UniqueId)
+                                continue;
 
-                    AddEntity(IpcMapEntityKind.Party, member.Name, "Party Member", member.Level, member.Position, 50f);
+                            AddEntity(
+                                IpcMapEntityKind.Cos,
+                                entry.Name,
+                                entry.Record?.GetRealName(),
+                                entry.Record?.Level ?? 0,
+                                entry.Movement.Source
+                            );
+                        }
+                    }
                 }
-            }
+            );
 
-            if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPortal>(out var portals))
-            {
-                foreach (var entry in portals)
+            CaptureKind(
+                "Party",
+                () =>
                 {
-                    AddEntity(
-                        IpcMapEntityKind.Portal,
-                        entry.Record?.GetRealName(),
-                        "Teleport",
-                        0,
-                        entry.Movement.Source,
-                        150f
-                    );
+                    if (Game.Party?.Members != null)
+                    {
+                        foreach (var member in Game.Party.Members.ToArray())
+                        {
+                            if (member.Name == player.Name)
+                                continue;
+
+                            // The live map only lists party members within 50 units.
+                            AddEntity(
+                                IpcMapEntityKind.Party,
+                                member.Name,
+                                "Party Member",
+                                member.Level,
+                                member.Position,
+                                50f
+                            );
+                        }
+                    }
                 }
-            }
+            );
+
+            CaptureKind(
+                "Portals",
+                () =>
+                {
+                    if (SpawnManager.TryGetEntities<Objects.Spawn.SpawnedPortal>(out var portals))
+                    {
+                        foreach (var entry in portals)
+                        {
+                            AddEntity(
+                                IpcMapEntityKind.Portal,
+                                entry.Record?.GetRealName(),
+                                "Teleport",
+                                0,
+                                entry.Movement.Source
+                            );
+                        }
+                    }
+                }
+            );
 
             if (mapEntitiesCapped)
-                payload.Warnings.Add($"Map entities capped at {maxMapEntities} nearby spawns.");
+                payload.Warnings.Add($"Map entities capped at {maxMapEntities} spawns.");
         }
         catch (Exception ex)
         {
@@ -441,8 +500,9 @@ public sealed class LocalBotIpcHost : IBotIpcCommandHandler, IDisposable
             stateTags.Add("partial");
         var suffix = stateTags.Count > 0 ? $" [{string.Join(", ", stateTags)}]" : string.Empty;
         payload.DataSourceMessage =
-            $"Live data captured for '{payload.CharacterName}'{suffix} ({payload.KnownSkills.Count} skills, "
-            + $"{payload.PartyMembers.Count} party members, {payload.InventoryItems.Count} inventory items).";
+            $"Live data captured for '{payload.CharacterName}'{suffix} ({payload.MapEntities.Count} map entities, "
+            + $"{payload.KnownSkills.Count} skills, {payload.PartyMembers.Count} party members, "
+            + $"{payload.InventoryItems.Count} inventory items).";
         return payload;
     }
 

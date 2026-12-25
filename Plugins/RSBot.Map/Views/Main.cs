@@ -245,51 +245,60 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
         if (_mapEntityImages != null)
             return;
 
+        var colors = new[]
+        {
+            Color.White,
+            Color.LimeGreen,
+            Color.Gold,
+            Color.DeepSkyBlue,
+            Color.OrangeRed,
+            Color.MediumPurple,
+            Color.Cyan,
+            Color.MediumPurple,
+        };
+
         try
         {
             if (Game.MediaPk2 == null)
                 Game.InitializeArchiveFiles();
 
-            if (Game.MediaPk2 == null)
-                return; // Archives unavailable right now; retry on the next tick.
+            if (Game.MediaPk2 != null)
+            {
+                var files = new[]
+                {
+                    "interface\\minimap\\mm_sign_character.ddj",
+                    "interface\\minimap\\mm_sign_animal.ddj",
+                    "interface\\minimap\\mm_sign_npc.ddj",
+                    "interface\\minimap\\mm_sign_otherplayer.ddj",
+                    "interface\\minimap\\mm_sign_monster.ddj",
+                    "interface\\minimap\\mm_sign_unique.ddj",
+                    "interface\\minimap\\mm_sign_party.ddj",
+                    "interface\\minimap\\mm_sign_unique.ddj",
+                };
 
-            var files = new[]
-            {
-                "interface\\minimap\\mm_sign_character.ddj",
-                "interface\\minimap\\mm_sign_animal.ddj",
-                "interface\\minimap\\mm_sign_npc.ddj",
-                "interface\\minimap\\mm_sign_otherplayer.ddj",
-                "interface\\minimap\\mm_sign_monster.ddj",
-                "interface\\minimap\\mm_sign_unique.ddj",
-                "interface\\minimap\\mm_sign_party.ddj",
-                "interface\\minimap\\mm_sign_unique.ddj",
-            };
-            var colors = new[]
-            {
-                Color.White,
-                Color.LimeGreen,
-                Color.Gold,
-                Color.DeepSkyBlue,
-                Color.OrangeRed,
-                Color.MediumPurple,
-                Color.Cyan,
-                Color.MediumPurple,
-            };
+                var images = new Image[files.Length];
+                for (var i = 0; i < files.Length; i++)
+                {
+                    images[i] = Game.MediaPk2.TryGetFile(files[i], out var file)
+                        ? file.ToImage()
+                        : CreateMarkerFallback(colors[i]);
+                }
 
-            var images = new Image[files.Length];
-            for (var i = 0; i < files.Length; i++)
-            {
-                images[i] = Game.MediaPk2.TryGetFile(files[i], out var file)
-                    ? file.ToImage()
-                    : CreateMarkerFallback(colors[i]);
+                _mapEntityImages = images;
+                return;
             }
-
-            _mapEntityImages = images;
         }
         catch (Exception ex)
         {
             Log.Debug($"[Map] Unable to load entity marker images: {ex.Message}");
         }
+
+        // Never leave the array null: DrawPointAt silently skips every draw when it is
+        // null, which would hide the player arrow and all markers for the whole session.
+        var fallbacks = new Image[colors.Length];
+        for (var i = 0; i < colors.Length; i++)
+            fallbacks[i] = CreateMarkerFallback(colors[i]);
+        _mapEntityImages = fallbacks;
     }
 
     /// <summary>
@@ -634,20 +643,44 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
             if (!PlayerConfig.IsScopeActive || live is not { HasLiveSession: true })
                 return;
 
-            var view = comboViewType.SelectedIndex;
-            foreach (var entity in live.MapEntities)
+            // Rows mirror the live map path, which lists every spawn regardless of range;
+            // markers keep the live 150-unit range check against this character's own
+            // snapshot position (this process has no local player to measure from).
+            var snapshotPlayer = new Position
             {
-                if (!IsSnapshotKindVisible(view, entity.Kind))
-                    continue;
+                Region = new Region(live.RegionId),
+                XOffset = live.PosXOffset,
+                YOffset = live.PosYOffset,
+                ZOffset = live.PosZ,
+            };
 
-                var position = new Position(
-                    new Region(entity.RegionId),
-                    entity.XOffset,
-                    entity.YOffset,
-                    entity.ZOffset
-                );
-                AddGridItem(entity.Name, entity.TypeLabel, entity.Level, position);
-                DrawPointAt(graphics, position, SnapshotMarkerIndex(entity.Kind));
+            var view = comboViewType.SelectedIndex;
+            var entities = live.MapEntities;
+            if (entities == null)
+                return;
+
+            foreach (var entity in entities)
+            {
+                try
+                {
+                    if (!IsSnapshotKindVisible(view, entity.Kind))
+                        continue;
+
+                    var position = new Position(
+                        new Region(entity.RegionId),
+                        entity.XOffset,
+                        entity.YOffset,
+                        entity.ZOffset
+                    );
+                    AddGridItem(entity.Name, entity.TypeLabel, entity.Level, position);
+
+                    if (snapshotPlayer.DistanceTo(position) <= 150f)
+                        DrawPointAt(graphics, position, SnapshotMarkerIndex(entity.Kind));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug($"[Map] Snapshot entity skipped: {ex.Message}");
+                }
             }
         }
         finally
@@ -886,7 +919,17 @@ public partial class Main : DoubleBufferedControl, IConfigurationReloadable
 
             graphics.DrawImage(_currentSectorGraphic, point);
 
-            PopulateMapAndGrid(graphics);
+            // The player arrow must survive any grid/snapshot failure: without this
+            // isolation an exception here aborts the tick before the arrow is drawn.
+            try
+            {
+                PopulateMapAndGrid(graphics);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[Map] Grid populate failed: {ex.Message}");
+            }
+
             DrawPointAt(graphics, _renderPosition, 0);
         }
     }

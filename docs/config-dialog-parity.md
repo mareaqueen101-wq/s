@@ -410,3 +410,27 @@ attached to the edited character's own session):
   Phase 3 pipe test asserts `move_to` forwards the target position and returns
   the handler's ack. The dialog views themselves are not referenced by the test
   project, so rendered confirmation still needs a live headless instance.
+
+### Round 5.1 — headless Map tab hardening (empty grid / missing arrow)
+
+Field report: the headless dialog for a character in a sparse area rendered the
+sector and position text but no grid rows, no markers, and no player arrow,
+while an attached-area character's dialog showed all three. Fixes:
+
+- **Grid rows**: the capture no longer applies the 150-unit gate to rows (the
+  live map lists every spawn regardless of range; only the party list keeps its
+  50-unit gate). The snapshot render re-applies the live 150-unit *marker* range
+  against the edited character's own snapshot position, so markers and rows now
+  match the attached behavior exactly.
+- **One bad spawn cannot empty the snapshot**: each entity kind is captured in
+  its own guarded section — a failure marks the payload partial and records a
+  warning instead of abandoning the remaining kinds.
+- **The player arrow always survives**: `PopulateMapAndGrid` is isolated from
+  the draw tick (a grid exception can no longer abort the tick before the
+  arrow is drawn), and `EnsureEntityImages` can no longer leave the marker
+  image array null — it falls back to drawn stand-ins on any load failure.
+- **Honest, diagnosable status**: the dialog's live-status label now shows the
+  capture summary (`N map entities`, skills, party, inventory) plus any
+  partial-capture warnings, so a screenshot of the label explains an empty
+  grid directly. A payload deserialized without the `MapEntities` field
+  guarantees a non-null empty list (regression test).
