@@ -44,7 +44,10 @@ public class AccountsStorageTests : IDisposable
 
     private static List<Account> SampleAccounts(string password)
     {
-        return new List<Account> { new Account { Username = "fake-user", Password = password } };
+        return new List<Account>
+        {
+            new Account { Username = "fake-user", Password = password },
+        };
     }
 
     // Byte-for-byte what the legacy Save() wrote: zero-key Blowfish over the UTF-8 JSON.
