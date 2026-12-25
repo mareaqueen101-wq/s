@@ -341,6 +341,22 @@ public static class SpawnManager
     }
 
     /// <summary>
+    ///     Test seam: the lock that guards the entity list.
+    /// </summary>
+    internal static object LockForTesting => _lock;
+
+    /// <summary>
+    ///     Test seam: adds an entity without a spawn packet.
+    /// </summary>
+    internal static void AddForTesting(SpawnedEntity entity)
+    {
+        lock (_lock)
+        {
+            _entities.Add(entity);
+        }
+    }
+
+    /// <summary>
     ///     Clear this instance.
     /// </summary>
     public static void Clear()

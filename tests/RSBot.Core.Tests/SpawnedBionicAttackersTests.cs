@@ -7,6 +7,7 @@ namespace RSBot.Core.Tests;
 
 // DEF-01 follow-up: GetAttackers feeds callers that use it without null checks
 // (TransportBundle.cs dereferences it). It must return an empty list, never null.
+[Collection("SpawnManager")]
 public class SpawnedBionicAttackersTests : IDisposable
 {
     private readonly ReferenceManager _previousReferenceManager;
