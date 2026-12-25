@@ -68,7 +68,7 @@ public class Config<T>
         lock (_syncRoot)
         {
             var saved = false;
-            Action write = () => saved = SaveInternal();
+            Action write = () => saved = SaveAfterFailedLoadCheck();
             var locked = ConfigFileLock.WithFileLock(_path, write, lockTimeoutMs);
             if (!locked)
             {
@@ -156,6 +156,25 @@ public class Config<T>
     }
 
     /// <returns>True only when the temp file was moved into place.</returns>
+    /// <summary>
+    ///     After a failed read, the next save re-reads the file instead of staying blocked until restart. The
+    ///     in-memory data came from defaults, so this call is skipped: the next save writes the reloaded state.
+    /// </summary>
+    private bool SaveAfterFailedLoadCheck()
+    {
+        if (!_loadFailed)
+            return SaveInternal();
+
+        LoadInternal();
+        if (_loadFailed)
+            return false;
+
+        Log.Warn(
+            $"[Config] '{_path}' was read again after a failed read; this save was skipped and the next one will write."
+        );
+        return false;
+    }
+
     private bool SaveInternal()
     {
         if (_loadFailed)

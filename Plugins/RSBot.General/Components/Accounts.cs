@@ -125,6 +125,27 @@ internal class Accounts
     }
 
     /// <summary>
+    ///     After a failed load, re-reads the file and merges the in-memory accounts into it, so a brief lock does not
+    ///     block saving until restart and accounts added meanwhile are kept. Same-username entries keep the in-memory
+    ///     value.
+    /// </summary>
+    private static bool TryReloadBeforeSave()
+    {
+        var pending = SavedAccounts ?? new List<Account>();
+        Load();
+        if (!_loadSucceeded)
+        {
+            SavedAccounts = pending;
+            return false;
+        }
+
+        var merged = SavedAccounts.Where(disk => pending.All(entry => entry.Username != disk.Username)).ToList();
+        merged.AddRange(pending);
+        SavedAccounts = merged;
+        return true;
+    }
+
+    /// <summary>
     ///     Saves this instance.
     /// </summary>
     public static void Save()
@@ -134,7 +155,7 @@ internal class Accounts
         if (SavedAccounts == null)
             return;
 
-        if (!_loadSucceeded)
+        if (!_loadSucceeded && !TryReloadBeforeSave())
         {
             Log.Error($"[Accounts] Save refused: '{_filePath}' was not loaded and must not be overwritten.");
             return;

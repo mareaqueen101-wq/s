@@ -80,6 +80,7 @@ public sealed class CharacterConfigStore
         string localWarning = null;
         var result = new BotManagerManifest();
         var read = false;
+        var ioFailed = false;
         lock (fileLock)
         {
             read = ConfigFileLock.WithFileLock(
@@ -103,6 +104,11 @@ public sealed class CharacterConfigStore
                         manifest.Characters ??= new List<CharacterProfile>();
                         result = MigrateManifest(manifest);
                     }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Not corruption: the file may be locked or inaccessible. Leave it untouched.
+                        ioFailed = true;
+                    }
                     catch (Exception ex)
                     {
                         localWarning = $"Corrupt BotManager manifest backed up ({ex.Message}).";
@@ -112,10 +118,12 @@ public sealed class CharacterConfigStore
             );
         }
 
-        _manifestUnreadable = !read;
-        if (!read)
+        _manifestUnreadable = !read || ioFailed;
+        if (_manifestUnreadable)
         {
-            localWarning = "BotManager manifest is locked by another process; changes are not saved until it is read.";
+            localWarning = ioFailed
+                ? "BotManager manifest could not be read; changes are not saved until it is read."
+                : "BotManager manifest is locked by another process; changes are not saved until it is read.";
         }
 
         warning = localWarning;
@@ -128,8 +136,20 @@ public sealed class CharacterConfigStore
 
         if (_manifestUnreadable)
         {
-            Log.Error($"[BotManager] Manifest save refused: '{_manifestPath}' was not read; not overwriting it.");
-            return;
+            // Re-read so a brief lock does not block saving until restart. Entries that exist only in memory
+            // (added while the file was unreadable) are kept; entries on disk are kept unless the same Id is in memory.
+            var pending = manifest.Characters ?? new List<CharacterProfile>();
+            var disk = LoadManifest(out var warning);
+            if (!string.IsNullOrEmpty(warning))
+                Log.Warn($"[BotManager] {warning}");
+
+            if (_manifestUnreadable)
+            {
+                Log.Error($"[BotManager] Manifest save refused: '{_manifestPath}' was not read; not overwriting it.");
+                return;
+            }
+
+            manifest.Characters = MergeCharacters(disk.Characters, pending);
         }
 
         manifest.SchemaVersion = BotManagerManifest.CurrentSchemaVersion;
@@ -179,6 +199,13 @@ public sealed class CharacterConfigStore
                     return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
 
                 return MigrateConfiguration(config, characterId);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not corruption: keep the file, and refuse saves until a later read succeeds.
+                _unreadableConfigPaths[path] = 0;
+                warning = $"Character config '{characterId}' is unreadable ({ex.Message}); not saved until read.";
+                return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
             }
             catch (Exception ex)
             {
@@ -434,6 +461,13 @@ public sealed class CharacterConfigStore
                 }
             }
         );
+    }
+
+    private static List<CharacterProfile> MergeCharacters(List<CharacterProfile> disk, List<CharacterProfile> pending)
+    {
+        var merged = disk.Where(entry => pending.All(current => current.Id != entry.Id)).ToList();
+        merged.AddRange(pending);
+        return merged;
     }
 
     private static void BackupCorruptFile(string path)

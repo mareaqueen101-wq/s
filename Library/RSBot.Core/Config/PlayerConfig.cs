@@ -88,18 +88,21 @@ public static class PlayerConfig
             return;
 
         var targetName = string.IsNullOrWhiteSpace(charName) ? Game.Player?.Name : charName;
+        var saveFailed = false;
         if (!string.IsNullOrWhiteSpace(targetName) && !string.IsNullOrWhiteSpace(Game.JoinedServer))
         {
             _config = new Config<PlayerConfigProfile>(GetConfigPath(targetName)) { Data = profile };
-            _config.Save();
+            saveFailed = !_config.Save();
         }
         else if (_config != null)
         {
             _config.Data = profile;
-            _config.Save();
+            saveFailed = !_config.Save();
         }
 
-        EventManager.FireEvent("OnSavePlayerConfig");
+        // A failed write is not a saved profile, so listeners are not told it was saved.
+        if (!saveFailed)
+            EventManager.FireEvent("OnSavePlayerConfig");
     }
 
     public class PlayerConfigProfile
