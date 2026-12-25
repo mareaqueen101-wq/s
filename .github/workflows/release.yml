@@ -27,6 +27,16 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Refuse to release from main without source
+        shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref }}
+        run: |
+          if ($env:REF_NAME -eq "refs/heads/main" -and -not (Test-Path "Application/OasisBot/OasisBot.csproj")) {
+            Write-Error "This run is from main, which has no source code. Dispatch from the working branch instead."
+            exit 1
+          }
+
       - name: Check for new commits since last tag
         id: check_commits
         shell: pwsh
@@ -116,12 +126,18 @@ jobs:
           if (-not $iscc) { throw "ISCC.exe (Inno Setup 6) not found on runner." }
           & $iscc scripts/OasisBot.iss
 
+      - name: Record the commit that was built
+        id: release_target
+        shell: pwsh
+        run: echo "sha=$(git rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Create release
         if: steps.check_commits.outputs.has_new_commits == 'true'
         id: create_release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.event.inputs.version || env.date }}
+          target_commitish: ${{ steps.release_target.outputs.sha }}
           name: ${{ github.event.inputs.version != '' && format('OasisBot {0}', github.event.inputs.version) || format('OasisBot Nightly {0}', env.date) }}
           body_path: commit_log.md
           prerelease: ${{ github.event.inputs.prerelease != 'false' }}
