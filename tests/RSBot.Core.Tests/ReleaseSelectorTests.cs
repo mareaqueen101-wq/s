@@ -7,7 +7,7 @@ using Xunit;
 namespace RSBot.Core.Tests;
 
 // SEC-02 / DAT-02: the updater announces only a newer, stable, version-tagged release.
-// It never downloads or runs anything; it only offers the official release page.
+// It never downloads or runs anything; it only offers a release page of this fork.
 public class ReleaseSelectorTests
 {
     private static readonly Version Installed = new(2, 10, 1, 0);
@@ -155,25 +155,77 @@ public class ReleaseSelectorTests
         });
     }
 
-    [Theory]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2")]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/v2.10.2")]
-    public void IsOfficialReleasePage_AcceptsVersionTagPages(string url)
+    [Fact]
+    public void Select_NoReleasesAtAll_IsQuietWithNoUpdateAndNoSkips()
     {
-        Assert.True(ReleaseSelector.IsOfficialReleasePage(url));
+        var selection = ReleaseSelector.Select("[]", Installed);
+
+        Assert.False(selection.IsUpdateAvailable);
+        Assert.Null(selection.LatestPageUrl);
+        Assert.Empty(selection.SkippedTags);
+    }
+
+    [Fact]
+    public void Select_OnlyDraftsAndPrereleases_IsQuietWithNoUpdateAndNoSkips()
+    {
+        var json = Releases(
+            Release("2.11.0", draft: true),
+            Release("2.11.0-rc1", prerelease: true),
+            Release("2026-12-18", prerelease: true)
+        );
+
+        var selection = ReleaseSelector.Select(json, Installed);
+
+        Assert.False(selection.IsUpdateAvailable);
+        Assert.Null(selection.LatestPageUrl);
+        Assert.Empty(selection.SkippedTags);
+    }
+
+    [Fact]
+    public void Repository_IsThisForkNotTheOfficialProject()
+    {
+        Assert.Equal(
+            "https://api.github.com/repos/mareaqueen101-wq/s/releases?per_page=100",
+            ReleaseSelector.ReleasesApiUrl
+        );
+        Assert.Equal("https://github.com/mareaqueen101-wq/s/releases/tag/", ReleaseSelector.ReleasePageBaseUrl);
     }
 
     [Theory]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot/releases/download/2.10.2/x.exe")]
-    [InlineData("http://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2")]
-    [InlineData("https://github.com.evil.example/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2")]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot-fork/releases/tag/2.10.2")]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2/../x")]
-    [InlineData("https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2?download=1")]
+    [InlineData("https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://github.com/mareaqueen101-wq/s/releases/tag/v2.10.2")]
+    public void IsTrustedReleasePage_AcceptsForkVersionTagPages(string url)
+    {
+        Assert.True(ReleaseSelector.IsTrustedReleasePage(url));
+    }
+
+    [Fact]
+    public void IsTrustedReleasePage_RejectsOfficialProjectReleaseUrl()
+    {
+        Assert.False(
+            ReleaseSelector.IsTrustedReleasePage(
+                "https://github.com/Silkroad-Developer-Community/OasisBot/releases/tag/2.10.2"
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("https://github.com/mareaqueen101-wq/s/releases/download/2.10.2/x.exe")]
+    [InlineData("https://github.com/mareaqueen101-wq/other/releases/tag/2.10.2")]
+    [InlineData("https://github.com/mareaqueen101-wq/s-fork/releases/tag/2.10.2")]
+    [InlineData("https://github.com/mareaqueen101-wq/s/issues/1")]
+    [InlineData("https://github.com/mareaqueen101-wq/s")]
+    [InlineData("http://github.com/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://github.com.evil.example/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://evil.example/https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://user@github.com/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://github.com:8443/mareaqueen101-wq/s/releases/tag/2.10.2")]
+    [InlineData("https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2/../x")]
+    [InlineData("https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2?download=1")]
     [InlineData("")]
     [InlineData(null)]
-    public void IsOfficialReleasePage_RejectsDownloadsAndLookalikes(string url)
+    public void IsTrustedReleasePage_RejectsDownloadsOtherReposAndLookalikes(string url)
     {
-        Assert.False(ReleaseSelector.IsOfficialReleasePage(url));
+        Assert.False(ReleaseSelector.IsTrustedReleasePage(url));
     }
 }

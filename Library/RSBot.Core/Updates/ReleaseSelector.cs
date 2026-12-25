@@ -119,6 +119,9 @@ public static class ReleaseSelector
         return SafePageTagPattern.IsMatch(url[ReleasePageBaseUrl.Length..]);
     }
 
+    // TEMPORARY test-first stub: delegates to the old official-only check until the fork change lands.
+    public static bool IsTrustedReleasePage(string url) => IsOfficialReleasePage(url);
+
     private static Version Normalize(Version version)
     {
         return new Version(version.Major, version.Minor, Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
