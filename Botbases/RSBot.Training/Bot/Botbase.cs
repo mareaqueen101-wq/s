@@ -6,6 +6,7 @@ using RSBot.Core.Event;
 using RSBot.Core.MultiChar.Ipc;
 using RSBot.Core.Objects;
 using RSBot.Training.Bundle;
+using RSBot.Training.Bundle.Loop;
 
 namespace RSBot.Training.Bot;
 
@@ -59,6 +60,14 @@ internal class Botbase
     }
 
     /// <summary>
+    ///     Returns whether the speed drug is enabled in the given loop configuration.
+    /// </summary>
+    internal static bool ShouldUseSpeedDrug(LoopConfig config)
+    {
+        return config.UseSpeedDrug;
+    }
+
+    /// <summary>
     ///     Ticks this instance.
     /// </summary>
     public void Tick()
@@ -82,7 +91,7 @@ internal class Botbase
             return;
 
         if (
-            Bundles.Loop.Config.UseSpeedDrug
+            ShouldUseSpeedDrug(Bundles.Loop.Config)
             && Game.Player.State.ActiveBuffs.FindIndex(p => p.Record.Params.Contains(1752396901)) < 0
         )
         {

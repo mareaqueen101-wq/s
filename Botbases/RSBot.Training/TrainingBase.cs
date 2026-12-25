@@ -14,7 +14,15 @@ namespace RSBot.Training
     {
         public TrainingManager Manager { get; private set; }
         public string Name => "RSBot.Training";
-        public Area Area => Container.Bot.Area;
+        public Area Area => ResolveArea(Container.Bot);
+
+        /// <summary>
+        ///     Returns the training area of the given bot.
+        /// </summary>
+        internal static Area ResolveArea(Botbase bot)
+        {
+            return bot.Area;
+        }
 
         /// <summary>
         ///     Ticks this instance. It's the botbase main-loop
