@@ -256,6 +256,10 @@ Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns e
 
 **Status: mitigated, not fixed.** The benchmark ran alone and passed once. The cause is unproven. The benchmark itself was never confirmed to be the stall's source, so do not treat one green run as a fix. If it fails while running alone, bring the `[BENCH]` lines, and that would rule out other test classes as the only cause.
 
+## Live-client check of build 2548f65 (as reported by the user)
+
+The user reports that all items of the live-client checklist passed on build `2548f65`. This is recorded as the user's report. The checklist items were not run by the agent.
+
 ## Live-client checklist (ordered handoff)
 
 **Build to test:** CI run `51902009236` (commit `97788c2`, 293/293 green), artifact `OasisBot-net10.0-windows-x86-Release` (36.6 MB, x86, release). The same build was also produced by run `51901457260` (commit `e11239a`, 293/293 green). Download with `gh run download 51902009236 -n OasisBot-net10.0-windows-x86-Release -D <folder>`. Artifacts expire after 14 days. Later documentation-only commits do not change the app code, but check the run's SHA before you test. The `core-test-output` artifact (438 bytes) is the test log. I could not open it from the sandbox, so its contents are unverified.
@@ -341,7 +345,8 @@ Each occurrence of the local branch ref or index falling back to the base commit
 
 1. **Earlier occurrence (details not preserved).** Recorded in the session memory as a "HEAD-reset recurrence". No date or SHA was kept.
 2. **2026-12-19, prior turn.** The reflog shows a clone from `7896215`, then `checkout: moving from main to arena/2976d879-s` at `3dd4b24`. The local branch was at `3dd4b24`, while the working tree and origin were at `f24a92a`. The check compared all 1183 origin blobs with the working tree (all identical, no extra files). Then `git reset origin/arena/2976d879-s` (mixed) to `f24a92a`. **No backup ref was created before this reset.** This did not follow the rule. Because the tree was verified, no work was lost.
-3. **2026-12-19, this turn.** At the start, HEAD equalled origin (`9a8620e`) and the tree was clean. No reset was needed.
+3. **2026-12-19, an earlier turn.** At the start, HEAD equalled origin (`9a8620e`) and the tree was clean. No reset was needed.
+4. **2026-12-19, next turn.** The local branch was at `3dd4b24` again, and origin was at `2548f65`. 107 files showed as changed. Verification: 1188 origin blobs compared byte for byte with the working tree (all identical, SDUI submodule excluded, no extra files). Backup refs were created **before** the reset: `refs/backup/arena-2976d879-pre-reset-2548f65` (origin commit) and `refs/backup/arena-2976d879-localhead-3dd4b24` (the stale local HEAD). Then `git reset origin/arena/2976d879-s` (mixed). Status is clean at `2548f65`.
 
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
