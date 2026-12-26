@@ -11,6 +11,7 @@ public class Bot
 {
     private readonly object _lock = new();
     private Task _workerTask;
+    private bool _startPending;
 
     /// <summary>
     ///     Gets or sets a value indicating whether this <see cref="Bot" /> is running.
@@ -74,8 +75,21 @@ public class Bot
 
         lock (_lock)
         {
-            if (Running || Botbase == null || (_workerTask != null && !_workerTask.IsCompleted))
+            if (Running || Botbase == null)
                 return;
+
+            if (_workerTask != null && !_workerTask.IsCompleted)
+            {
+                // The previous worker is still finishing after Stop. Start the next worker only after it exits,
+                // so that exactly one worker runs (UX-01).
+                if (!_startPending)
+                {
+                    _startPending = true;
+                    _workerTask.ContinueWith(_ => StartPendingWorker(), TaskScheduler.Default);
+                }
+
+                return;
+            }
 
             tokenSource = new CancellationTokenSource();
             TokenSource = tokenSource;
@@ -83,6 +97,19 @@ public class Bot
             Running = true;
             _workerTask = Task.Run(() => RunAsync(tokenSource), tokenSource.Token);
         }
+    }
+
+    private void StartPendingWorker()
+    {
+        lock (_lock)
+        {
+            if (!_startPending)
+                return;
+
+            _startPending = false;
+        }
+
+        Start();
     }
 
     /// <summary>
@@ -162,7 +189,10 @@ public class Bot
 
         lock (_lock)
         {
-            if (Botbase == null || !Running)
+            // A Stop after a Start that is waiting for the previous worker cancels that pending start.
+            _startPending = false;
+
+            if (!Running)
                 return;
 
             Paused = false;
@@ -175,7 +205,7 @@ public class Bot
             tokenSource.Cancel();
 
         EventManager.FireEvent("OnStopBot");
-        Log.Notify($"Stopping bot {Botbase.Name}");
+        Log.Notify($"Stopping bot {Botbase?.Name}");
 
         CancelActionOnStop();
 
@@ -184,9 +214,9 @@ public class Bot
         ScriptManager.Stop();
         ShoppingManager.Stop();
         PickupManager.Stop();
-        Botbase.Stop();
+        Botbase?.Stop();
 
-        Log.Notify($"Stopped bot {Botbase.Name}");
+        Log.Notify($"Stopped bot {Botbase?.Name}");
         Log.Status("Bot stopped");
     }
 
