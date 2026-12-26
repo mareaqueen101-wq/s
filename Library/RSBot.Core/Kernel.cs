@@ -72,6 +72,17 @@ public static class Kernel
     public static int TickCount => Environment.TickCount & int.MaxValue;
 
     /// <summary>
+    ///     Milliseconds from <paramref name="last"/> to <paramref name="now"/>, computed on the masked 32-bit tick.
+    /// </summary>
+    internal static int ElapsedSince(long last, long now) =>
+        unchecked((int)(now & int.MaxValue) - (int)(last & int.MaxValue));
+
+    /// <summary>
+    ///     Delay between component updater passes. Unchanged for now; see PERF-04.
+    /// </summary>
+    internal static int ComponentUpdaterDelay(bool gameReady) => 10;
+
+    /// <summary>
     ///     Get environment base directory
     /// </summary>
     public static string BasePath => AppDomain.CurrentDomain.BaseDirectory;
@@ -144,7 +155,7 @@ public static class Kernel
 
         while (!_updaterTokenSource.IsCancellationRequested)
         {
-            await Task.Delay(10);
+            await Task.Delay(ComponentUpdaterDelay(Game.Ready));
 
             if (TickCount - lastClockTick >= 1000)
             {
