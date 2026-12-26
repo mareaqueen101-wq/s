@@ -41,7 +41,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | DEF-06 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
 | SIL-03 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
 | CODE-01 | P2 | **Fixed (hardening, not a reproduced bug)**; live check not needed | 2373e21 (red), 9f226e5 (fix) | red 51914966602 (`ContainerLockTests.Lock_HasNoSetter` and `Lock_IsNotNull_BeforeRegister`, both named, 2 of 319); **51915474555 — 319/319** | `Container.Lock` is get-only and created where it is declared. Assigned nowhere else. See the batch B section. |
-| DAT-03 | P2 | **Proposal only**; awaiting approval | — | — | The write order already prevents the audit's manifest-first case. Residual gap: a listed character with a missing config file loads silently with defaults. See the DAT-03 section. No edits. |
+| DAT-03 | P2 | **Fixed**; live check pending (see the DAT-03 section) | a9e3125 (red), 8d92524 (fix) | red 51920806540 (3 named: `CharacterConfigMissingFileTests.LoadConfiguration_WhenFileMissing_WarnsWithCharacterPathAndDefaults`, `…_WarnsOncePerSession`, `MultiCharPhase4Tests.CharacterConfigStore_MissingConfiguration_DoesNotCreateCorruptBackup`); **51921256809 — 327/327 green** | A missing config file for a listed character warns once per session, naming the character and the file, and says default settings are in use. Write order unchanged and commented. |
 | DOC-01 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`PlayerConfigSaveDoc_DoesNotClaimAnEditingScopeNoOp`, named); **51918497097 — 323/323 green** | `PlayerConfig.Save` doc states the real behaviour. The stale `<param>` tag is removed. |
 | DOC-02 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`LiveValidationDoc_DoesNotInstructTheRemovedConfigureDialog`, named); **51918497097 — 323/323 green** | The Configure window, its live-query action, the Config dialog status text, and the `Save Character Config` step (its button no longer exists) are removed from the doc. |
 | DEP-01 | P3 | **Fixed**; live check pending (run `build.ps1` with OasisBot open) | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`BuildScript_AsksBeforeStoppingProcesses_AndNeverPromptsWhenNonInteractive`, named); **51918497097 — green** | `build.ps1` asks before stopping `OasisBot`/`sro_client`. `-Force` skips the question. Non-interactive runs (redirected input) exit with a message and never prompt. See the batch C section. |
@@ -468,7 +468,23 @@ The user reported that the batch B live checks passed, including the PERF-02 / P
 
 **`windows-build.yml` (failed test names):** commit `e6482b7` changed only the Core test failure path. It parses the failed names from xUnit's `failed <name> (<time>)` lines (ANSI removed), prints one `::error title=Failed test` annotation per name (up to 50), and appends the full list to the job summary. The old combined message is still printed. `contents: read` is unchanged. Verified by CI `51918013314`: four separate `Failed test` annotations.
 
-## DAT-03 — proposal (no edits; awaiting approval)
+## DAT-03 — approved and fixed
+
+**Approval (user):** approved as proposed, with three conditions: the warning names the character and the file path and says defaults are in use; "once" means once per app session; warn only for a missing file, and keep the unreadable and corrupt paths as they are. Check that a newly added character never warns.
+
+**Red:** `a9e3125`, `tests/RSBot.Core.Tests/CharacterConfigMissingFileTests.cs` (4 tests). CI `51920806540`: 3 failed, named above. Two guard tests (saved character; empty file) passed, as intended.
+
+**Test change (approved behaviour):** `MultiCharPhase4Tests.CharacterConfigStore_MissingConfiguration_DoesNotCreateCorruptBackup` asserted `Assert.Null(warning)` for a missing file. That is the silent behaviour DAT-03 changes, so the assertion now expects the warning. The no-backup assertion is unchanged.
+
+**Fix (`8d92524`):** `CharacterConfigStore.LoadConfiguration`. The read lambda records whether the file is missing. A missing file returns defaults with the warning `Character config '<id>' has no file at '<path>': using default settings.` The warning is emitted only the first time a path is seen in this process (a static `ConcurrentDictionary` keyed by path). Empty, unreadable (`IOException`), and corrupt files keep their existing branches. `BotManager.AddCharacter` writes the config before the manifest entry, and the delete path removes the entry before the file. Both sites now carry a comment stating that order. Neither path calls `LoadConfiguration` before the first save.
+
+**Checked:** the `BotManager` callers (`SyncConfigurationFromLiveSession`, `UpdateSettings`, and the sync for an updated character) log a non-empty warning with `Log.Warn`. The existing tests that load existing files are unaffected: the retry tests, the Phase3 concurrency test, and the MultiChar corrupt-file test.
+
+**Live check:** a character whose `Characters/<id>.json` has been removed by hand shows one warning in the log, names the file, and runs on defaults. Adding a new character shows no warning.
+
+**Not changed:** orphan config files are never deleted automatically. Reporting them is a follow-up.
+
+## DAT-03 — original proposal (kept for reference)
 
 **Audit claim:** a crash between the config write and the manifest write leaves the manifest pointing to a missing config, or the reverse.
 
@@ -533,7 +549,7 @@ Status key: **Fixed** (CI green, test-first); **Fixed (hardening)**; **Covered b
 | CODE-01 | P2 | Fixed (hardening, not a reproduced bug; `9f226e5`) |
 | DOC-01 | P2 | Fixed (`3ae8d06`) |
 | DOC-02 | P2 | Fixed (`3ae8d06`); the live-data check is retired from the doc |
-| DAT-03 | P2 | **Proposal** (awaiting approval) |
+| DAT-03 | P2 | Fixed (`8d92524`); live check pending |
 | DEP-01 | P3 | Fixed (`3ae8d06`); live check pending |
 | DEP-02 | P3 | Fixed (`3ae8d06`, `76a8c2b`); release.yml not dispatched |
 | DEP-03 | P3 | Documented (pin policy above) |
@@ -550,7 +566,7 @@ Status key: **Fixed** (CI green, test-first); **Fixed (hardening)**; **Covered b
 | API-01 | §12 | Open (not reviewed) |
 | API-02 | §12 | Open (not reviewed) |
 | API-03 | §12 | Open (not reviewed) |
-| DAT-04 | §13 | Open (missing file creates defaults silently; overlaps DAT-03's proposal) |
+| DAT-04 | §13 | Open. The `Config<T>` path (`Config.cs`), not the character store. The character-store case is covered by DAT-03 |
 | PERF-05 | Wave 3 | Open |
 | PERF-06 | Wave 3 | Open |
 | ENH-01 | roadmap | Covered by SIL-01 and DAT-01 |
@@ -586,6 +602,7 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch C, DAT-03 (2026-12-26): approved by the user with three conditions (see the section). Red `a9e3125` → CI `51920806540`: 3 named failures. Fix `8d92524` → CI `51921256809`: **327/327 green**, CSharpier passed, warning lines unchanged. One existing assertion changed on purpose (`MultiCharPhase4Tests`, missing file now warns). No reset in this turn.
 - P2 batch C (2026-12-26): batch B live checks recorded as reported by the user. `e6482b7`: failed test names printed per test in `windows-build.yml`. Red `8325330` → CI `51918013314`: 4 failed, all named, all shown as separate annotations. Fix `3ae8d06` → CI `51918497097`: 323/323. Correction `76a8c2b` (DEP-02, keeps the no-tag rule) → CI `51919066064`: 323/323. Warning +6 not identified (see its section). DAT-03 proposed, awaiting approval. DEP-03 documented. The reflog shows no reset this turn.
 - P2 batch B, CODE-01 (2026-12-26): approved by the user with conditions (verify the test reference, init where declared, confirm nothing depends on the null `Lock` before `Register()`, record as hardening). Red `2373e21` → CI `51914966602`: 2 of 319 failed, both named. Fix `9f226e5` → CI `51915474555`: **319/319 green**, CSharpier passed, warning lines unchanged.
 - P2 batch B (2026-12-26): HEAD matched origin at the start (the push was a fast-forward). Reflog shows no reset this turn. **No new reset occurrence.** Red `c4f9e0a` → CI `51912477865` (6 of 317). Fixes `1edde60`, `925fff2`, doc `7de46e2` → CI `51912982007` (1 test defect). Test fix `bd9bae9` → CI `51913447133`, **317/317 green**. Warning lines rose by 6 from the red commit (cause not determined). CODE-01 proposed, not edited.
