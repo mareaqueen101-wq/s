@@ -21,10 +21,14 @@ public class DocsAndScriptConsistencyTests
     }
 
     // DOC-02: the Bot Manager Configure window and its Query Live Data button were removed in 8a155b7.
+    // The live validation guide has since been removed from the repository. If it is absent, nothing in the
+    // repository instructs the removed dialog. If it is present, it must not.
     [Fact]
     public void LiveValidationDoc_DoesNotInstructTheRemovedConfigureDialog()
     {
-        var doc = ReadRepoFile("docs/phase4-live-validation.md");
+        var doc = TryReadRepoFile("docs/phase4-live-validation.md");
+        if (doc == null)
+            return;
 
         Assert.DoesNotContain("Query Live Data", doc);
         Assert.DoesNotContain("Config dialog", doc);
@@ -59,6 +63,15 @@ public class DocsAndScriptConsistencyTests
 
     private static string ReadRepoFile(string relativePath)
     {
+        var text = TryReadRepoFile(relativePath);
+        if (text == null)
+            throw new FileNotFoundException($"Could not find '{relativePath}' above {AppContext.BaseDirectory}.");
+
+        return text;
+    }
+
+    private static string TryReadRepoFile(string relativePath)
+    {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         var segments = relativePath.Split('/');
         while (directory != null)
@@ -73,6 +86,6 @@ public class DocsAndScriptConsistencyTests
             directory = directory.Parent;
         }
 
-        throw new FileNotFoundException($"Could not find '{relativePath}' above {AppContext.BaseDirectory}.");
+        return null;
     }
 }
