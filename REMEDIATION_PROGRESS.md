@@ -658,10 +658,10 @@ After publishing, verify SEC-02 end to end (step 8). It is not a blocker to publ
 
 ### What moving release.yml to `main` would change (option B, chosen by the user)
 
-**Correction (this turn):** the earlier note said the histories were unrelated. That was wrong. The clone was shallow, so `git merge-base` found nothing. After `git fetch --unshallow`, `main` (`7896215 Initial commit`) is an ancestor of the branch. The GitHub compare API agrees: `main...arena/2976d879-s` is `ahead_by` 235, `behind_by` 0, 300 changed files. No `--allow-unrelated-histories` is needed.
+**Correction (this turn):** the earlier note said the histories were unrelated. That was wrong. The clone was shallow, so `git merge-base` found nothing. After `git fetch --unshallow`, `main` (`7896215 Initial commit`) is an ancestor of the branch. The GitHub compare API agrees: `main...arena/2976d879-s` at `a87afe9` was `ahead_by` 235, `behind_by` 0. The PR (`#1`) at `ea2b8d1` has 237 commits and 1201 changed files (+153415 / -1; the `-1` is the `# s` line in `README.md`). No `--allow-unrelated-histories` is needed.
 
 What the merge adds to `main`:
-- All 235 commits of this branch, including the history of `arena/191c619f-s`.
+- All 237 commits of this branch, including the history of `arena/191c619f-s`.
 - `README.md` changes from `# s` to the full OasisBot README. It links to the official project's site, Discord, issues, and releases. Those links are the branding follow-up; they were not changed.
 - The `SDUI` submodule pointer (`a965d19`), all workflows, scripts, docs, and tests.
 
@@ -696,7 +696,7 @@ Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$
 
 ## Rechecks (this turn, after the batch C report)
 
-- **History claim corrected.** The clone was shallow, so `git merge-base origin/main HEAD` returned nothing. After `git fetch --unshallow origin`, `origin/main` (`7896215`) is an ancestor of the branch. The compare API shows `main...arena/2976d879-s`: ahead 235, behind 0, 300 files. The earlier "unrelated histories" statement was wrong and is withdrawn.
+- **History claim corrected.** The clone was shallow, so `git merge-base origin/main HEAD` returned nothing. After `git fetch --unshallow origin`, `origin/main` (`7896215`) is an ancestor of the branch. The compare API shows `main...arena/2976d879-s` at `a87afe9`: ahead 235, behind 0. The PR at `ea2b8d1` has 237 commits and 1201 changed files. The earlier "unrelated histories" statement was wrong and is withdrawn.
 - **schedule removed (`a460958`).** `release.yml` is manual dispatch only. `ReleaseWorkflowTests.Release_IsManualOnly_WithNoScheduleTrigger` asserts no `schedule:` and no `cron:`. CI run `51927130655` was in progress at this entry; see the log entry for the result.
 - **Finding 4 re-checked.** Trigger: the active area is cleared or deactivated (not changed to another area). `Botbase.Reload()` (`Botbases/RSBot.Training/Bot/Botbase.cs:45-61`) then logs "No active training area found!" and returns without clearing `Area`. Two readers disagree: the walk-back check uses the stale `Container.Bot.Area` (`LoopBundle.cs:177-178`), while `NavigationManager.CalculatePathToTrainingArea` reads the live active area and returns null. Result: the bot can keep walking to the removed area's position until restart. A different active area is picked up correctly.
 - **UX-03 re-checked.** `TrainingBase.Start()` (`TrainingBase.cs:99-112`) ends after the `Kernel.Bot.Stop()` branch, so no code runs after `Stop()`. `Kernel.Bot.Stop()` sets `Running = false` and cancels the token. `Bot.RunAsync` calls `Botbase.Start()` once, then its loop checks the cancelled token before any `Tick()`. So the audit's stated concern does not occur. Status: not reproduced. A `return` would be a clarity change only, not a fix.
