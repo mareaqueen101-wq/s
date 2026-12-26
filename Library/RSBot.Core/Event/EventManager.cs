@@ -10,6 +10,19 @@ public class EventManager
     private readonly record struct ListenerEntry(Delegate Handler, Action ActionHandler, int ParameterCount);
 
     private static readonly object _writeLock = new();
+
+    [ThreadStatic]
+    private static bool _isPacketThread;
+
+    /// <summary>
+    ///     True on the packet dispatcher thread. The packet loop sets it. Events fired on that thread are dispatched
+    ///     asynchronously (SIL-03). Seam: not used by dispatch yet.
+    /// </summary>
+    public static bool IsPacketThread
+    {
+        get => _isPacketThread;
+        set => _isPacketThread = value;
+    }
     private static readonly ConcurrentDictionary<string, ListenerEntry[]> _listeners = new(StringComparer.Ordinal);
 
     /// <summary>
