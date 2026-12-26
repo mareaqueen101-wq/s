@@ -40,7 +40,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | PERF-03 | P2 | **Fixed**; live check pending | 83abe9f (red), b9f729e (fix) | red 51911426157 (`ErrorLogOnceTests.RepeatedError_IsLoggedOnce` and `DistinctErrors_EachLoggedOnce`, named; `MissingLootConfig_DoesNotPickUp` not confirmed by name); **51911930853 — 311/311** | Caught errors are logged once per distinct error (`Log.FatalOnce`). Pet pickup while stopped is kept, by design. See the PERF-02 / PERF-03 outcome. |
 | DEF-06 | P2 | **Fixed**; live check pending | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
 | SIL-03 | P2 | **Fixed**; live check pending | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
-| CODE-01 | P2 | **Proposal only**; awaiting approval | — | — | `Container.Lock` is settable. See the batch B section. No edits. |
+| CODE-01 | P2 | **Fixed (hardening, not a reproduced bug)**; live check not needed | 2373e21 (red), 9f226e5 (fix) | red 51914966602 (`ContainerLockTests.Lock_HasNoSetter` and `Lock_IsNotNull_BeforeRegister`, both named, 2 of 319); **51915474555 — 319/319** | `Container.Lock` is get-only and created where it is declared. Assigned nowhere else. See the batch B section. |
 | DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending (batch C) | — | — | Check each still applies before editing. Propose first where the audit has no fix (DAT-03). DAT-02 is already fixed (SEC-02). |
 
 ## SEC-02 — what was built (decisions applied)
@@ -408,7 +408,7 @@ Each step lists the setup, the expected result, and what to send if it fails. Fo
 3. Assistant summon: timing feels normal. The 1 s wait now holds the tick for dismount and summon only.
 4. The log shows a caught pet-pickup error once, not on every tick.
 
-## P2 batch B — DEF-06, SIL-03 fixed; CODE-01 proposed
+## P2 batch B — DEF-06, SIL-03, CODE-01 fixed
 
 **Commits and CI:**
 - Red `c4f9e0a` → CI `51912477865`: 6 of 317 failed. Named: `EventManagerDiagnosticsTests.ParameterCountMismatch_IsLoggedOnce`, `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`. **Not confirmed by name:** the two DEF-06 tests (`PacketRegistrationTests`) and `ParameterCountMismatch_IsLoggedAsWarning`. The saved annotation does not contain their names.
@@ -427,11 +427,16 @@ Each step lists the setup, the expected result, and what to send if it fails. Fo
 2. Nothing in the game client changes behaviour from the packet-thread flag. Packets still dispatch, and events fired on the packet thread still run.
 3. Handlers and hooks registered and removed while the game runs do not crash the bot.
 
-**CODE-01 (proposal, no edits; awaiting approval):**
+**CODE-01 (approved by the user; fixed as hardening, not a reproduced bug):**
 - **Site:** `Botbases/RSBot.Training/Container.cs`, `public static object Lock { get; set; }`. It is assigned only in `TrainingBase.Register()` (`TrainingBase.cs:135`). It is read in `ConfigSubscriber.cs:24,27`, where it is null-checked and used with `lock`. `Container` is an `internal static class`, so "public" means internal to the assembly.
 - **Hazard:** a second `Register()`, or any other assignment, replaces the lock while another thread may hold the old one. Two critical sections can then run together. No caller reassigns it today, so this is a hardening fix, not a reproduced bug.
 - **Proposed fix (smallest):** `public static object Lock { get; } = new();` and remove the assignment in `Register()`. In `ConfigSubscriber.cs:24`, drop the `Container.Lock == null` clause, because the lock now always exists. `Container.Bot` stays settable. It is out of scope and recorded as a follow-up.
-- **Test first:** a reflection test asserting `typeof(Container).GetProperty("Lock").SetMethod == null` (red today). It needs a test reference to `RSBot.Training`, which the rules allow, but **that is a `.csproj` change and needs your confirmation.**
+- **Test first:** `tests/RSBot.Core.Tests/ContainerLockTests.cs` (`2373e21`). `Lock_HasNoSetter` (reflection) and `Lock_IsNotNull_BeforeRegister`. Red in CI `51914966602`, both named (2 of 319). No `.csproj` edit: `RSBot.Training` already has `InternalsVisibleTo` for `RSBot.Core.Tests`, and the test project already references it.
+- **Fix (`9f226e5`):** `Container.Lock` is `{ get; } = new();`. The assignment in `TrainingBase.Register()` is removed. The `Container.Lock == null` clause in `ConfigSubscriber.ReloadSettings` is removed. CI `51915474555`: **319/319 green**, CSharpier passed, Release 806 and Debug 808 warning lines (unchanged from the red commit).
+- **Dependency check (before removing the null check, as you asked):** `Lock` was null only before `Register()`, and `Bot` was null in the same window. So `ConfigSubscriber` still does nothing before `Register()`, through `Container.Bot == null`. Nothing else reads `Lock` as a readiness signal (the grep found `ConfigSubscriber.cs:24,27` and `TrainingBase.cs:120`). No test calls `Register()` or `SubscribeEvents()`.
+- **Behaviour change found (reported):** `TrainingBase.Stop()` does `lock (Container.Lock)`. Before `Register()`, that locked on null and threw `ArgumentNullException`. Now it runs the null-safe body: `Container.Bot?.` calls, then `Bundles.Stop()`, which uses null-conditional calls throughout. This removes a throw, and nothing was relying on it.
+- **Hardening record:** no caller reassigns `Lock` today. The hazard is a second `Register()` replacing the lock while another thread holds the old one. The fix removes that path. It is not a reproduced bug.
+- Out of scope, recorded as a follow-up: `Container.Bot` is still settable (`TrainingNullWindowTests` writes it).
 
 ## Branch reset log
 
@@ -445,6 +450,7 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch B, CODE-01 (2026-12-26): approved by the user with conditions (verify the test reference, init where declared, confirm nothing depends on the null `Lock` before `Register()`, record as hardening). Red `2373e21` → CI `51914966602`: 2 of 319 failed, both named. Fix `9f226e5` → CI `51915474555`: **319/319 green**, CSharpier passed, warning lines unchanged.
 - P2 batch B (2026-12-26): HEAD matched origin at the start (the push was a fast-forward). Reflog shows no reset this turn. **No new reset occurrence.** Red `c4f9e0a` → CI `51912477865` (6 of 317). Fixes `1edde60`, `925fff2`, doc `7de46e2` → CI `51912982007` (1 test defect). Test fix `bd9bae9` → CI `51913447133`, **317/317 green**. Warning lines rose by 6 from the red commit (cause not determined). CODE-01 proposed, not edited.
 - PERF-02 / PERF-03 log: the PERF-02 fix is `2072521` and the PERF-03 fix is `b9f729e`. The earlier note that combined them under `b9f729e` was wrong.
 - P2 batch A (this turn, 2026-12-19): branch state: HEAD `40c8904` matched origin when batch A started. The reflog shows no reset after `40c8904` (occurrence 4 was before that commit). **No new occurrence in batch A.** Red `771faa2` → CI `51908412233` (harness failure on the lifecycle test; see batch A). Harness fix `1526195` → CI `51909016714` (valid reds: `ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`, `Stop_WithNullBotbase_StillStopsRunningWorker`, `Start_StopThenStart_WhileWorkerFinishing_EndsRunning`). Fixes `60254b6`, `5305230`, `c361487` → CI `51909535689`, 300/300 green.
