@@ -2,18 +2,6 @@
 
 Free, open source Silkroad Online bot for everyone to use!
 
-Join our [Discord server](https://discord.gg/FEmNcz7QwP) for updates, announcements and discussions.
-
-[![GitHub Issues](https://img.shields.io/github/issues/Silkroad-Developer-Community/OasisBot?label=Open%20Issues)](https://github.com/Silkroad-Developer-Community/OasisBot/issues)
-[![downloads](https://img.shields.io/github/downloads/Silkroad-Developer-Community/OasisBot/total?label=Total%20Downloads)](https://github.com/Silkroad-Developer-Community/OasisBot/releases)
-[![downloads-latest](https://img.shields.io/github/downloads/Silkroad-Developer-Community/OasisBot/latest/total?label=Latest%20release)](https://github.com/Silkroad-Developer-Community/OasisBot/releases/latest)
-
-| Links                                                                                                                                                                                                                  |                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| [![release-latest](https://img.shields.io/github/v/release/Silkroad-Developer-Community/OasisBot?label=Latest%20Stable&style=for-the-badge)](https://github.com/Silkroad-Developer-Community/OasisBot/releases/latest) | Latest stable release                      |
-| [![release-all](https://img.shields.io/badge/Latest%20Release-Nightly-FF0000?style=for-the-badge)](https://github.com/Silkroad-Developer-Community/OasisBot/releases)                                                  | Nightly releases for most recent features  |
-| [![docs](https://img.shields.io/badge/OasisBot-Docs-FF00FF?style=for-the-badge)](https://Silkroad-Developer-Community.github.io/OasisBot)                                                                              | Documentation, tips & tricks and tutorials |
-
 ## Building
 
 OasisBot targets **.NET 10 LTS** (`net10.0-windows` for WinForms/Windows projects and tests; `net10.0` for `RSBot.FileSystem` and `RSBot.NavMeshApi`), built as `x86` with native C++ `Win32` projects (`RSBot.Loader.Library` and `RSBot.XigncodeHost`). The external `SDUI` submodule currently targets `net8.0-windows` upstream and is referenced without modifying it locally.
