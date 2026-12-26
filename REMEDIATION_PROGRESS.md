@@ -15,37 +15,37 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 
 | ID | Pri | Status | Commits | CI (green run) | Notes |
 |---|---|---|---|---|---|
-| SEC-01 | P0 | **Fixed** | de2c674 (tests), 0126997 (fix) | 51819683947 — 204/204 | DPAPI `OAS2` blob; legacy migration via temp+move; saves refused after a failed load; decrypt failures logged. See downgrade risk below. |
-| SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa, 2b335ff, 4fc976c (official-repo version); 8c05222 (test-first fork), fd04822 (fork fix) | 51821826163 — 226/226 (official); **51825398451 — 237/237 (fork fix, fd04822)** | Notify-only. No download, no installer execution, `Process.Start` only on a trusted fork release URL. Quiet when there is no release. Signed auto-update: **Deferred**. |
+| SEC-01 | P0 | **Fixed; not live-verified** | de2c674 (tests), 0126997 (fix) | 51819683947 — 204/204 | DPAPI `OAS2` blob; legacy migration via temp+move; saves refused after a failed load; decrypt failures logged. See downgrade risk below. |
+| SEC-02 | P0 | **Fixed; not live-verified** (UI not unit-tested; end-to-end needs a stable fork release) | a3df2aa, 2b335ff, 4fc976c (official-repo version); 8c05222 (test-first fork), fd04822 (fork fix) | 51821826163 — 226/226 (official); **51825398451 — 237/237 (fork fix, fd04822)** | Notify-only. No download, no installer execution, `Process.Start` only on a trusted fork release URL. Quiet when there is no release. Signed auto-update: **Deferred**. |
 | DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
 | UX-02 | P3 | not touched (not in batches A–C) | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. Open. |
-| SEC-03 | P1 | **Fixed** | f33b33c (test-first), 484374a (fix) | 51829029972 (test-first: 2 red as intended, plus CSharpier red on my formatting); **51829731818 — 244/244 green, CSharpier passed (484374a)** | `clean_nightlies.yml` pinned to `jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0` (tag 1.0.0, verified commit). Job-level `permissions: contents: write`. Not run. See SEC-03 section. |
-| SIL-02 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
-| SIL-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
-| DAT-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix), c94eba8 (test-first, gap closure), bb4b212 (fix) | 51831303499 (247/247); gap closure: red 51832865533 (6 failed as intended), green 51833485600 (254/254, CSharpier passed) | Corrupt JSON: backed up and reset, as before. IO error on read is unreadable, not corrupt: no `.corrupt` backup, and saves are refused. A save after a failed read re-reads the file: `Config<T>` skips that one write; `Accounts` and the manifest merge by key; the character config refuses until a read succeeds. `ApplyProfile` does not fire the save event after a failed save. Newtonsoft `JsonException` caught by type. |
-| DEF-03 | P1 | **Fixed (guards); audit NRE not reproduced** | seam `335a9f7` (red, CI `51838666662`: 4 of 262 failed); fix `730a15f` (CI `51839131009`: 262/262) | 262/262 | `Area` is a struct, so the 'null Area' case is the default value. The real window is `Container.Bot` before `Register()`. See the DEF-03 / DEF-02 section. |
-| DEF-02 | P1 | **Fixed (guard)** | same commits as DEF-03 | 262/262 | Real window: `Bundles.Loop.Config` is null until `LoopBundle.Refresh()`. Guarded by `ShouldUseSpeedDrug`. |
-| DEF-01 | P1 | **Fixed** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
-| DEF-04 | P1 | **Fixed** (10 s window; no clearing on death or target change) | f915b0f (seam + red test), eda16be (failed: CS0102), aa8f101 (fix) | 51843002391 — 267/267 | `AttackingPlayer` expires 10 s after the last hit. See the DEF-04 section and the live-client checklist. |
-| PERF-01 | P1 | **Fixed** | e23fe1f (red), 391c228 (fix) | red 51843512793 (3 of 271 failed, named); **51844121345 — 271/271** | 1 s cooldown, non-blocking `EnterBerzerkModeAsync`, sync `EnterBerzerkMode` kept. See the PERF-01 section. |
-| Finding 1 (walk toward (0,0) with no area loaded) | P1 | **Fixed**; live check pending | cd37c76 (seam, red), e7b841d (CSharpier fix to red test), 6958574 (fix) | red 51844747574 (3 of 277; benchmark flake plus 2 named); e7b841d 51845232528 (2 failed, both intended); **51845893739 — 277/277** | Resolved before release, per the open-finding rule. Code-level only; the live client must confirm. See the Finding 1 section. |
+| SEC-03 | P1 | **Fixed; not run (by design)** | f33b33c (test-first), 484374a (fix) | 51829029972 (test-first: 2 red as intended, plus CSharpier red on my formatting); **51829731818 — 244/244 green, CSharpier passed (484374a)** | `clean_nightlies.yml` pinned to `jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0` (tag 1.0.0, verified commit). Job-level `permissions: contents: write`. Not run. See SEC-03 section. |
+| SIL-02 | P1 | **Fixed; not live-verified** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
+| SIL-01 | P1 | **Fixed; not live-verified** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
+| DAT-01 | P1 | **Fixed; not live-verified** | 204d008 (test-first), 717bb25 (fix), c94eba8 (test-first, gap closure), bb4b212 (fix) | 51831303499 (247/247); gap closure: red 51832865533 (6 failed as intended), green 51833485600 (254/254, CSharpier passed) | Corrupt JSON: backed up and reset, as before. IO error on read is unreadable, not corrupt: no `.corrupt` backup, and saves are refused. A save after a failed read re-reads the file: `Config<T>` skips that one write; `Accounts` and the manifest merge by key; the character config refuses until a read succeeds. `ApplyProfile` does not fire the save event after a failed save. Newtonsoft `JsonException` caught by type. |
+| DEF-03 | P1 | **Fixed (guards); audit NRE not reproduced**; checklist step 1 live-passed on `2548f65` | seam `335a9f7` (red, CI `51838666662`: 4 of 262 failed); fix `730a15f` (CI `51839131009`: 262/262) | 262/262 | `Area` is a struct, so the 'null Area' case is the default value. The real window is `Container.Bot` before `Register()`. See the DEF-03 / DEF-02 section. |
+| DEF-02 | P1 | **Fixed (guard); not live-verified** | same commits as DEF-03 | 262/262 | Real window: `Bundles.Loop.Config` is null until `LoopBundle.Refresh()`. Guarded by `ShouldUseSpeedDrug`. |
+| DEF-01 | P1 | **Fixed; not live-verified** | 0612178 (test), 55b45a6 (GetAttackers + docs), 7d74c4a + 864deb0 (test-first + test fix), 4151fca (fix) | 51823239655 (227/227, GetAttackers); 51826489642 + 864deb0 (3 red as intended); **4151fca — 242/242** | Locks on GetEntity overloads; events fired after the lock; TryGetEntities always-true documented; GetAttackers never null. |
+| DEF-04 | P1 | **Fixed** (10 s window; no clearing on death or target change); live passed (checklist 4–5) | f915b0f (seam + red test), eda16be (failed: CS0102), aa8f101 (fix) | 51843002391 — 267/267 | `AttackingPlayer` expires 10 s after the last hit. See the DEF-04 section and the live-client checklist. |
+| PERF-01 | P1 | **Fixed**; live passed (checklist 6–7) | e23fe1f (red), 391c228 (fix) | red 51843512793 (3 of 271 failed, named); **51844121345 — 271/271** | 1 s cooldown, non-blocking `EnterBerzerkModeAsync`, sync `EnterBerzerkMode` kept. See the PERF-01 section. |
+| Finding 1 (walk toward (0,0) with no area loaded) | P1 | **Fixed**; live check passed (checklist 2–3 on `2548f65`, user report) | cd37c76 (seam, red), e7b841d (CSharpier fix to red test), 6958574 (fix) | red 51844747574 (3 of 277; benchmark flake plus 2 named); e7b841d 51845232528 (2 failed, both intended); **51845893739 — 277/277** | Resolved before release, per the open-finding rule. Code-level only; the live client must confirm. See the Finding 1 section. |
 | Finding 2 (`Start` before `OnEnterGame`) | P2 | open | — | — | Record only. |
 | Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
 | Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
-| TEST-01 | P1 | **Fixed** (CI green) | 16926fc (rules and tests), 454b81e (`byte` fix), 35c1235 (docs), e11239a (benchmark in its own non-parallel collection) | **51901457260 — 293/293 green at e11239a** | T10: `BerzerkEntryRules` and `BuffCastRules` (16 pure tests). Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`); covered by the live checklist. |
-| UX-01 / DEF-07 | P2 | **Fixed**; live check pending | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
-| DEF-05 | P2 | **Fixed**; live check pending (wrap itself is not observable live) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
-| PERF-04 | P2 | **Fixed**; live check pending | 771faa2 (red), 5305230 (fix) | red 51908412233 (`ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval`, named); **51909535689 — 300/300** | Updater waits 100 ms while `Game.Ready` is false, 10 ms otherwise. |
+| TEST-01 | P1 | **Fixed** (CI green); live passed (checklist 8) | 16926fc (rules and tests), 454b81e (`byte` fix), 35c1235 (docs), e11239a (benchmark in its own non-parallel collection) | **51901457260 — 293/293 green at e11239a** | T10: `BerzerkEntryRules` and `BuffCastRules` (16 pure tests). Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`); covered by the live checklist. |
+| UX-01 / DEF-07 | P2 | **Fixed**; live check passed (batch A, user report) | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
+| DEF-05 | P2 | **Fixed**; live check passed (batch A, user report; the wrap itself was not observed directly) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
+| PERF-04 | P2 | **Fixed**; live check passed (batch A, user report) | 771faa2 (red), 5305230 (fix) | red 51908412233 (`ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval`, named); **51909535689 — 300/300** | Updater waits 100 ms while `Game.Ready` is false, 10 ms otherwise. |
 | PERF-02 | P2 | **Fixed**; live check passed (reported by the user, batch B) | 83abe9f (red), 2072521 (fix) | red 51911426157 (`SettleDeadlineTests.Start_HoldsUntilDeadline`, named); **51911930853 — 311/311** | Dismount and summon hold a 1 s tick deadline instead of `Thread.Sleep`. `Player.cs:734` is out of scope (recorded below). See the PERF-02 / PERF-03 outcome. |
 | PERF-03 | P2 | **Fixed**; live check passed (reported by the user, batch B) | 83abe9f (red), b9f729e (fix) | red 51911426157 (`ErrorLogOnceTests.RepeatedError_IsLoggedOnce` and `DistinctErrors_EachLoggedOnce`, named; `MissingLootConfig_DoesNotPickUp` not confirmed by name); **51911930853 — 311/311** | Caught errors are logged once per distinct error (`Log.FatalOnce`). Pet pickup while stopped is kept, by design. See the PERF-02 / PERF-03 outcome. |
 | DEF-06 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
 | SIL-03 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
-| CODE-01 | P2 | **Fixed (hardening, not a reproduced bug)**; live check not needed | 2373e21 (red), 9f226e5 (fix) | red 51914966602 (`ContainerLockTests.Lock_HasNoSetter` and `Lock_IsNotNull_BeforeRegister`, both named, 2 of 319); **51915474555 — 319/319** | `Container.Lock` is get-only and created where it is declared. Assigned nowhere else. See the batch B section. |
-| DAT-03 | P2 | **Fixed**; live check pending (see the DAT-03 section) | a9e3125 (red), 8d92524 (fix) | red 51920806540 (3 named: `CharacterConfigMissingFileTests.LoadConfiguration_WhenFileMissing_WarnsWithCharacterPathAndDefaults`, `…_WarnsOncePerSession`, `MultiCharPhase4Tests.CharacterConfigStore_MissingConfiguration_DoesNotCreateCorruptBackup`); **51921256809 — 327/327 green** | A missing config file for a listed character warns once per session, naming the character and the file, and says default settings are in use. Write order unchanged and commented. |
+| CODE-01 | P2 | **Fixed (hardening, not a reproduced bug)**; batch B live check passed (user report) | 2373e21 (red), 9f226e5 (fix) | red 51914966602 (`ContainerLockTests.Lock_HasNoSetter` and `Lock_IsNotNull_BeforeRegister`, both named, 2 of 319); **51915474555 — 319/319** | `Container.Lock` is get-only and created where it is declared. Assigned nowhere else. See the batch B section. |
+| DAT-03 | P2 | **Fixed**; live check passed (user report) | a9e3125 (red), 8d92524 (fix) | red 51920806540 (3 named: `CharacterConfigMissingFileTests.LoadConfiguration_WhenFileMissing_WarnsWithCharacterPathAndDefaults`, `…_WarnsOncePerSession`, `MultiCharPhase4Tests.CharacterConfigStore_MissingConfiguration_DoesNotCreateCorruptBackup`); **51921256809 — 327/327 green** | A missing config file for a listed character warns once per session, naming the character and the file, and says default settings are in use. Write order unchanged and commented. |
 | DOC-01 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`PlayerConfigSaveDoc_DoesNotClaimAnEditingScopeNoOp`, named); **51918497097 — 323/323 green** | `PlayerConfig.Save` doc states the real behaviour. The stale `<param>` tag is removed. |
-| DOC-02 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`LiveValidationDoc_DoesNotInstructTheRemovedConfigureDialog`, named); **51918497097 — 323/323 green** | The Configure window, its live-query action, the Config dialog status text, and the `Save Character Config` step (its button no longer exists) are removed from the doc. |
-| DEP-01 | P3 | **Fixed**; live check pending (run `build.ps1` with OasisBot open) | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`BuildScript_AsksBeforeStoppingProcesses_AndNeverPromptsWhenNonInteractive`, named); **51918497097 — green** | `build.ps1` asks before stopping `OasisBot`/`sro_client`. `-Force` skips the question. Non-interactive runs (redirected input) exit with a message and never prompt. See the batch C section. |
-| DEP-02 | P3 | **Fixed**; release.yml not dispatched | 8325330 (red), 3ae8d06 (fix), 76a8c2b (correction) | red 51918013314 (`ReleaseCommitCheck_HandlesARepositoryWithoutTags`, named); **51919066064 — green** | The no-tags case is explicit. The no-tag rule is unchanged: only a manual run proceeds. See the batch C section. |
+| DOC-02 | P2 | **Fixed**; live check passed (user report) | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`LiveValidationDoc_DoesNotInstructTheRemovedConfigureDialog`, named); **51918497097 — 323/323 green** | The Configure window, its live-query action, the Config dialog status text, and the `Save Character Config` step (its button no longer exists) are removed from the doc. |
+| DEP-01 | P3 | **Fixed**; live check passed (user report) | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`BuildScript_AsksBeforeStoppingProcesses_AndNeverPromptsWhenNonInteractive`, named); **51918497097 — green** | `build.ps1` asks before stopping `OasisBot`/`sro_client`. `-Force` skips the question. Non-interactive runs (redirected input) exit with a message and never prompt. See the batch C section. |
+| DEP-02 | P3 | **Fixed; not live-verified** (release.yml is not on `main`, so the workflow path has not run) | 8325330 (red), 3ae8d06 (fix), 76a8c2b (correction) | red 51918013314 (`ReleaseCommitCheck_HandlesARepositoryWithoutTags`, named); **51919066064 — green** | The no-tags case is explicit. The no-tag rule is unchanged: only a manual run proceeds. See the batch C section. |
 | DEP-03 | P3 | **Documented** (no code) | — | — | Submodule pin policy in the DEP-03 section. |
 
 ## SEC-02 — what was built (decisions applied)
@@ -57,14 +57,14 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 - Notify only when strictly newer than the installed assembly version (4-part normalized).
 - Page URL is built from the validated tag, never from the API's `html_url`, and must pass `IsTrustedReleasePage`: https, host github.com, port 443, no userinfo, exact prefix `https://github.com/mareaqueen101-wq/s/releases/tag/`, and a plain version tag. Official-project URLs are rejected (tested).
 - No releases, or only drafts and prereleases: no update, no dialog, no error log. `Check()` returns false (tested for the selector; the dialog path is in the app project).
-- Latest stable release on the repo today: **2.10.1** (published 2026-10-11, not a prerelease); previous stable 2.10.0. Installed version is 2.10.1, so the current build is not offered an update.
+- The fork (`mareaqueen101-wq/s`) has **0 releases and 0 tags** (checked in batch C). The 2.10.1 and 2.10.0 stable releases belong to the official project and are not read after fd04822. The installed version is 2.10.1, so the first fork stable release must be above 2.10.1 (for example 2.10.2) to be offered.
 - Nightlies (date tags, prerelease=true) are **not announced**. Deferred: nightly notices and same-day build identity.
 
 ## Release checklist (must be done before publishing this build)
 
 - [ ] **SEC-01 downgrade risk:** a build older than this one reads `autologin.data` in the new `OAS2` DPAPI format, fails to decode it, shows an empty account list and, when accounts are next saved, **overwrites the protected file with an empty list**. Tell users: do not run an older build after this one without first copying `User\<profile>\autologin.data` aside. Also: DPAPI ties the file to the Windows user account; copying profiles to another user or machine needs the passwords re-entered.
 - [ ] **Publish stable releases (release.yml dispatch) — BLOCKED, see Release-pipeline verification below.** Set `version` to the plain version, for example `2.10.2`. Do not add a `v`: `scripts/versioner.py` rejects it. **Uncheck `prerelease`**: the form defaults to checked, and a checked box publishes a prerelease that the updater ignores. **Correction (verified):** dispatching from `main` is wrong. It would push the version bump to `main` and build `main`, which has no source code. Dispatching from the working branch is also not possible until `release.yml` is on `main` (see the release blocker below). Do not publish.
-- [x] **Tag matches the built commit — implemented in b6170e2 (CI 51834786471 green, 256/256); not dispatched, so verify on the first stable release that the tag points to the built commit (verified):** `release.yml` does not set `target_commitish`, so the tag is created at the default branch tip (`main`, `7896215`), not at the commit that was built. The approved change for this branch (set `target_commitish` to the post-bump SHA from `git rev-parse HEAD`, and fail before any push when dispatched from `main` without source) is **not yet implemented**. Stays unchecked until it lands and passes CI.
+- [x] **Tag matches the built commit — implemented in b6170e2 (CI 51834786471 green, 256/256); not dispatched, so verify on the first stable release that the tag points to the built commit (verified):** `release.yml` does not set `target_commitish`, so the tag is created at the default branch tip (`main`, `7896215`), not at the commit that was built. The approved change for this branch (set `target_commitish` to the post-bump SHA from `git rev-parse HEAD`, and fail before any push when dispatched from `main` without source) is implemented in `b6170e2` on this branch. It reaches `main` only with the release.yml move (see the release plan). Stays unchecked until a stable release shows the tag at the built commit.
 - [ ] **Release blocker — `release.yml` is not on `main` (deferred by user decision):** GitHub only registers and schedules workflows from the default branch, so `release.yml` cannot be dispatched or scheduled until it is on `main`. Moving it onto `main` needs approval. When reached, list every workflow and schedule a merge would activate, and ask first.
 - [ ] **Tag matches the app version:** `versioner.py` writes the same version to `OasisBot.csproj` (`AssemblyVersion` and `InformationalVersion`) and to `scripts/OasisBot.iss`, and the tag is the same input. After publishing, confirm the installed build reports the tag. Do not publish a stable version with a suffix such as `-rc1`: the updater skips non-plain tags and logs a warning.
 - [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; the schedule (every 3 days) would publish date-tag prereleases, but only from the default branch; and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
@@ -468,6 +468,16 @@ The user reported that the batch B live checks passed, including the PERF-02 / P
 
 **`windows-build.yml` (failed test names):** commit `e6482b7` changed only the Core test failure path. It parses the failed names from xUnit's `failed <name> (<time>)` lines (ANSI removed), prints one `::error title=Failed test` annotation per name (up to 50), and appends the full list to the job summary. The old combined message is still printed. `contents: read` is unchanged. Verified by CI `51918013314`: four separate `Failed test` annotations.
 
+## P2 batch C — live checks (reported by the user)
+
+The user reported these live checks as passed. Recorded as reported. The agent did not run them.
+
+- **DEP-01:** `scripts\build.ps1` run with OasisBot open; answered no; the bot kept running. **Pass.**
+- **DOC-02:** a save still pushes `reload_config` to the running client. **Pass.**
+- **DAT-03:** a character's `Characters/<id>.json` was removed by hand. One named warning appeared with defaults in use. A newly added character did not warn. **Pass.**
+
+Result: DEP-01, DOC-02, and DAT-03 are fixed and live-verified. DEP-02 stays not live-verified until release.yml is on `main`.
+
 ## DAT-03 — approved and fixed
 
 **Approval (user):** approved as proposed, with three conditions: the warning names the character and the file path and says defaults are in use; "once" means once per app session; warn only for a missing file, and keep the unreadable and corrupt paths as they are. Check that a newly added character never warns.
@@ -521,74 +531,161 @@ The user reported that the batch B live checks passed, including the PERF-02 / P
 - Job logs and build output are not reachable from this sandbox. Reading `EventManager.cs` (the seam), `EventManagerDiagnosticsTests.cs`, and `PacketRegistrationTests.cs` did not show a compiler-warning pattern. The test project has nullable disabled. An xUnit analyzer warning is possible but **unverified**.
 - **Status: not identified, not fixed.** To identify it, run on a Windows machine: `msbuild OasisBot.sln /p:Configuration=Release /p:Platform=x86 | findstr /C:": warning "` and send the lines that do not mention `RSBot.NavMeshApi`. Note that `scripts\build.ps1` stops `OasisBot` and `sro_client`; use the msbuild command above to avoid that.
 
-## Audit register (every finding, as of batch C)
+## Audit register (every audit ID, final status for this report)
 
-Status key: **Fixed** (CI green, test-first); **Fixed (hardening)**; **Covered by X** (fixed through another finding); **Open** (not in batches A–C; not started); **Proposal** (awaiting approval); **Deferred** (decision in force); **Documented**; **Verified** (checked, no change needed).
+Status key: **Fixed; live passed** (the user reported the live check); **Fixed; not live-verified** (CI only, or the live path cannot run yet); **Not reproduced** (the audit's bug did not reproduce; any hardening is noted); **Deferred** (decision in force); **Covered by X** (fixed through another ID); **Open**; **Not a defect** (INFO in the audit).
 
-| ID | Pri | Status |
-|---|---|---|
-| SEC-01 | P0 | Fixed (`0126997`; release downgrade risk in the checklist) |
-| SEC-02 | P0 | Fixed (notify-only, fork only; end-to-end check needs a stable fork release you publish) |
-| DAT-01 | P1 | Fixed (`717bb25`, `bb4b212`) |
-| SIL-01 | P1 | Fixed (`717bb25`) |
-| SIL-02 | P1 | Fixed (`717bb25`) |
-| DEF-01 | P1 | Fixed (`4151fca` and related; `TryGetEntities` kept always-true, documented) |
-| DEF-02 | P1 | Fixed (guard; `730a15f`) |
-| DEF-03 | P1 | Fixed (guards; the missing-area NRE was not reproduced, see its section) |
-| DEF-04 | P1 | Fixed (`aa8f101`; 10 s window, no clearing on death or target change) |
-| PERF-01 | P1 | Fixed (`391c228`) |
-| SEC-03 | P1 | Fixed (pinned to `727a6f47…`; not run) |
-| UX-01 | P2 | Fixed (`c361487`); batch A live check passed |
-| DEF-05 | P2 | Fixed (`60254b6`); batch A live check passed |
-| DEF-06 | P2 | Fixed (`1edde60`, `bd9bae9`); batch B live check passed |
-| SIL-03 | P2 | Fixed (`925fff2`); batch B live check passed |
-| PERF-02 | P2 | Fixed (`2072521`); batch B live check passed. `Player.cs:734` separated (see the PERF-02 section) |
-| PERF-03 | P2 | Fixed (`b9f729e`); batch B live check passed |
-| DEF-07 | P2 | Fixed with UX-01 (`c361487`) |
-| DAT-02 | P2 | Covered by SEC-02 (`releases[0]` no longer used; re-checked this batch) |
-| CODE-01 | P2 | Fixed (hardening, not a reproduced bug; `9f226e5`) |
-| DOC-01 | P2 | Fixed (`3ae8d06`) |
-| DOC-02 | P2 | Fixed (`3ae8d06`); the live-data check is retired from the doc |
-| DAT-03 | P2 | Fixed (`8d92524`); live check pending |
-| DEP-01 | P3 | Fixed (`3ae8d06`); live check pending |
-| DEP-02 | P3 | Fixed (`3ae8d06`, `76a8c2b`); release.yml not dispatched |
-| DEP-03 | P3 | Documented (pin policy above) |
-| TEST-01 | P1 | Fixed (`16926fc`, `454b81e`, `e11239a`) |
-| SEC-04 | P2 in table, Wave 3 in plan | Open (plugin loading, by design; not in batches; table and Wave 3 disagree on priority) |
-| SEC-05 | P3 | Open (needs verification) |
-| SEC-06 | P3 | Open |
-| UX-02 | P3 | Open |
-| CODE-02 | P3 | Open |
-| CODE-03 | P3 | Open |
-| UX-03 | §11 | Open (not reviewed; the DEF-03 guard changed `Start`, so re-check) |
-| UX-04 | §11 | Open (not reviewed) |
-| UX-05 | §11 | Open (not reviewed) |
-| API-01 | §12 | Open (not reviewed) |
-| API-02 | §12 | Open (not reviewed) |
-| API-03 | §12 | Open (not reviewed) |
-| DAT-04 | §13 | Open. The `Config<T>` path (`Config.cs`), not the character store. The character-store case is covered by DAT-03 |
-| PERF-05 | Wave 3 | Open |
-| PERF-06 | Wave 3 | Open |
-| ENH-01 | roadmap | Covered by SIL-01 and DAT-01 |
-| ENH-02 | roadmap | Deferred (out of scope per DEF-04 decision) |
-| ENH-03 | roadmap | Covered by PERF-01 |
-| ENH-04 | roadmap | Deferred (signed updates; decision 3) |
-| ENH-05 | roadmap | Covered by SEC-01 |
-| ENH-06 | Wave 2 | Partly: mismatch logging is SIL-03; typed events are **Open** |
-| ENH-07 | roadmap | Open |
-| ENH-08 | roadmap | Covered by DEF-05 |
-| FEAT-01 – FEAT-06 | roadmap | Open (not started) |
-| INC-08 | §17 (incomplete functionality) | Open: confirm the `MoveTo` IPC removal is intended |
-| Finding 1 | own | Fixed; live check passed on `2548f65` (reported) |
-| Finding 2 | own | Open |
-| Finding 3 | own | Open |
-| Finding 4 | own | Open |
+| ID | Pri | Status | Commits / note |
+|---|---|---|---|
+| SEC-01 | P0 | Fixed; not live-verified | `0126997`. The checklist has no migration step. Downgrade risk is in the release checklist. |
+| SEC-02 | P0 | Fixed; not live-verified | `ec0f944`, `2b335ff`, `4fc976c`, `fd04822` (fork). Notify-only. An end-to-end check needs a stable fork release. |
+| SEC-03 | P1 | Fixed; not run (by design) | `484374a`. Pinned to `727a6f47…`. Never run. |
+| DAT-01 | P1 | Fixed; not live-verified | `717bb25`, `bb4b212`. |
+| SIL-01 | P1 | Fixed; not live-verified | `717bb25`. |
+| SIL-02 | P1 | Fixed; not live-verified | `717bb25`. |
+| DEF-01 | P1 | Fixed; not live-verified | `4151fca` and related. `TryGetEntities` stays always-true (accepted, documented). |
+| DEF-02 | P1 | Fixed (guard); not live-verified | `730a15f`. The real window is `Bundles.Loop.Config`. |
+| DEF-03 | P1 | Fixed (guards); audit NRE **Not reproduced** | `730a15f`. `Area` is a struct, so the null case is the default value. The real window is `Container.Bot` before `Register()`. Checklist step 1 passed. |
+| DEF-04 | P1 | Fixed; live passed (checklist 4–5) | `aa8f101`. 10 s window. No clearing on death or target change (decision). |
+| PERF-01 | P1 | Fixed; live passed (checklist 6–7) | `391c228`. |
+| TEST-01 | P1 | Fixed; live passed (checklist 8) | `16926fc`, `454b81e`, `35c1235`, `e11239a`. |
+| UX-01 | P2 | Fixed; live passed (batch A) | `c361487`. |
+| DEF-07 | P2 | Fixed with UX-01; live passed (batch A) | `c361487`. |
+| DEF-05 | P2 | Fixed; live passed (batch A); wrap not observed directly | `60254b6`. |
+| PERF-04 | P2 | Fixed; live passed (batch A) | `5305230`. |
+| PERF-02 | P2 | Fixed; live passed (batch B) | `2072521`. `Player.cs:734` is out of scope and recorded separately. |
+| PERF-03 | P2 | Fixed; live passed (batch B) | `b9f729e`. Pet pickup while stopped is kept, by design. |
+| DEF-06 | P2 | Fixed; live passed (batch B) | `1edde60`, `bd9bae9`. |
+| SIL-03 | P2 | Fixed; live passed (batch B) | `925fff2`. |
+| CODE-01 | P2 | Fixed (hardening); audit bug **Not reproduced**; live passed (batch B) | `9f226e5`. |
+| DAT-02 | P2 | Covered by SEC-02; not live-verified | `2b335ff`. `releases[0]` is no longer used. |
+| DOC-01 | P2 | Fixed; doc only (no live check needed) | `3ae8d06`. |
+| DOC-02 | P2 | Fixed; live passed (user report, batch C) | `3ae8d06`. |
+| DAT-03 | P2 | Fixed; live passed (user report, batch C) | `a9e3125`, `8d92524`. Orphan files: no code path reports them; deletion is not automatic. |
+| DEP-01 | P3 | Fixed; live passed (user report, batch C) | `3ae8d06`. |
+| DEP-02 | P3 | Fixed; not live-verified | `3ae8d06`, `76a8c2b`. release.yml is not on `main`, so its path has not run. |
+| DEP-03 | P3 | Open (pin policy documented; no code) | The gitlink pin is `a965d19`. A pin move is a deliberate step. |
+| Finding 1 | own | Fixed; live passed (checklist 2–3, `2548f65`) | `6958574`. |
+| Finding 2 | own | Open | `Start` before `OnEnterGame`. The "Please configure…" message is pre-existing. |
+| Finding 3 | own | Open | `Position.X == 0` is treated as unconfigured. |
+| Finding 4 | own | Open | `Botbase.Reload()` keeps the old area. |
+| ENH-01 | roadmap | Covered by SIL-01 and DAT-01 | |
+| ENH-02 | roadmap | Deferred (out of scope per the DEF-04 decision) | |
+| ENH-03 | roadmap | Covered by PERF-01 | |
+| ENH-04 | roadmap | Deferred (signed updates; decision 3) | |
+| ENH-05 | roadmap | Covered by SEC-01 | |
+| ENH-06 | Wave 2 | Open (typed events); mismatch logging is covered by SIL-03 | |
+| ENH-07 | roadmap | Open | Crash-restart policy. |
+| ENH-08 | roadmap | Covered by DEF-05 | |
+| SEC-04 | P2 (table) / Wave 3 (plan) | Open (plugins load with full trust, by design) | `PluginManager.cs:104`, `BotbaseManager.cs:94`. The two sources disagree on priority. |
+| SEC-05 | P3 | Open (needs verification) | Predictable pipe names. |
+| SEC-06 | P3 | Open | `DebugEnvironment` runtime flag unlocks loopback updates. |
+| UX-02 | P3 | Open | Update rate limit uses local time. |
+| UX-03 | §11 | Open | `TrainingBase.Start()` warns and calls `Stop()`, but has no `return`, so the rest of `Start` still runs. |
+| UX-04 | §11 | Open (not reviewed) | |
+| UX-05 | §11 | Open (not reviewed) | |
+| API-01 | §12 | Open (not reviewed) | |
+| API-02 | §12 | Open (not reviewed) | Heartbeat 10 s versus a 1 s telemetry interval. Possible false child failures under GC pause. |
+| API-03 | §12 | Open (not reviewed) | |
+| CODE-02 | P3 | Open | `Log.Fatal` used for recoverable errors. |
+| CODE-03 | P3 | Open | |
+| DAT-04 | §13 | Open | `Config<T>` creates and saves a default file when the file is missing. The character-store case is covered by DAT-03. |
+| DAT-05 | INFO | Not a defect (no action) | PK2 Blowfish is game-format-mandated. |
+| PERF-05 | Wave 3 | Open | Per-tick LINQ allocations. |
+| PERF-06 | Wave 3 | Open | `DynamicInvoke` per listener. |
+| PERF-07 | INFO | Not a defect (no action) | SDUI renderers are out of scope. |
+| INC-01 | §17 | Fixed (root cause of DEF-04) | |
+| INC-02 | §17 | Open | `SpawnedEntity.cs:292` TODO. Needs owner review. |
+| INC-03 | §17 | Open | `Packet.cs` dispose TODOs. No leak today. |
+| INC-04 | §17 | Open | Alchemy feature gap (documented). |
+| INC-05 | §17 | Open | `Main.cs:119` TODO. Clarify or remove. |
+| INC-06 | §17 | Open | Known limitation (ground teleporter positions). |
+| INC-07 | §17 | Open | Known limitation (trade unstack and stuck detection). |
+| INC-08 | §17 | Open | Confirm that the `MoveTo` IPC removal (`8a155b7`) is intended. |
+| INC-09 | §17 | Open | Deliberate scope reduction; the roadmap decides whether to restore a settings editor. |
+| INC-10 | §17 | Open (needs verification) | Runtime key writes into language files. Confirm inert in Release. |
+| FEAT-01 | roadmap | Open (not started) | Per-character settings editor. |
+| FEAT-02 | roadmap | Open (not started) | NDJSON session journal. |
+| FEAT-03 | roadmap | Open (not started) | Watchdog auto-recovery. |
+| FEAT-04 | roadmap | Open (not started) | Offline release-notes cache. |
+| FEAT-05 | roadmap | Open (not started) | Headless CLI parity. |
+| FEAT-06 | roadmap | Open (not started) | First-run consent page. |
 
-**Not reviewed in this pass** (UX-03–05, API-01–03, DAT-04, PERF-05/06): their status is "Open" because nothing in batches A–C addressed them. Their current code was not re-checked.
+**Other items not in the audit table:**
+- `Player.cs:734` `MoveTo` sleep blocks the bot tick. Out of scope (PERF-02 decision). Open.
+- Nightly notices, last-seen state, and same-day build identity: Deferred (decision 5).
+- SEC-02 reads only the first 100 releases. Open (recorded in the release checklist).
+- `_tmp_csharpier_format.yml`: GitHub still lists this workflow (id `456763214`). No file is on any current branch. It last ran on `arena/191c619f-s` (run `49842778049`, success, 2026-12-16). A merge of this branch does not bring it. Removing it is a user decision. Open.
+- Batch B warning rise (Release 800 to 806, Debug 802 to 808): cause not identified. Open.
+- Benchmark flake: mitigated, cause unproven. Open.
+- `618f17f` `Start_WithoutActiveArea` failure: cause unknown. Open.
+- `MissingLootConfig_DoesNotPickUp` not confirmed by name. `LoopBundle.cs:51` not verified live. Open.
+- `Container.Bot` is still settable (tests write it). Open.
+- `SetBotbase(null)` during a running worker makes `Tick()` throw. The worker logs Fatal and exits. No caller does this today. Open.
+- `scripts/mock_updater.py` marks its release prerelease, so the Debug mock no longer prompts. Debug only. Open.
+- Berserk buff limitation (TEST-01): may trigger on target selection before the first hit. Open.
+
 
 ## CI tooling — failed test names
 
 `windows-build.yml`, Core test failure path (`e6482b7`): every failed test name is printed as its own annotation, and the full list is in the job summary. Verified by CI `51918013314`. `contents: read` is unchanged.
+
+## Release plan (written, not executed)
+
+No release, dispatch, merge, or `main` change has been made. Each step needs your approval first.
+
+### Release blockers (ranked)
+
+1. **release.yml is not on `main`.** GitHub registers and schedules workflows only from the default branch. Until it is there, the Release button does not exist and a dispatch cannot run. Needs your decision (see the plan below).
+2. **The target-commit fix is only on this branch** (`b6170e2`). It arrives with blocker 1. Until a stable release shows the tag at the built commit, the checklist item stays open.
+3. **The SEC-01 downgrade notice must be in the release notes.** Checklist item, not code. Older builds overwrite `autologin.data` with an empty list after the new build has written it.
+4. **Version choice.** Use `2.10.2` or higher. The installed build is 2.10.1, and the updater offers only a higher stable tag.
+5. **Unsigned installers are accepted** (decision 3). Users install manually from the release page.
+
+After publishing, verify SEC-02 end to end (step 8). It is not a blocker to publish, but it is the only check of the updater's notify path.
+
+### Exact steps to publish the first stable release (after blocker 1 is cleared)
+
+1. Confirm the `main` commit to build. Check `git ls-remote origin refs/heads/main`. Confirm that the `windows-build.yml` run on that SHA is green (match `headSha`).
+2. Confirm the fork has no `2.10.2` tag: `gh api repos/mareaqueen101-wq/s/tags`.
+3. GitHub → Actions → **Release** → **Run workflow**. Set **Use workflow from** to `main`. Set `version` to `2.10.2`. Leave `version` without a `v` (`versioner.py` rejects it). **Uncheck `prerelease`** (it defaults to checked). Do not run from another branch.
+4. What the run does: the guard passes because `main` has source. A manual run always proceeds, even with no tags. The run bumps `OasisBot.csproj` and `scripts/OasisBot.iss` to `2.10.2`, and pushes a `Version 2.10.2` commit to `main`. It builds the portable zip and the Inno Setup installer. It records the bump commit SHA and creates the release with tag `2.10.2` at that SHA.
+5. Edit the release notes. Add the SEC-01 downgrade notice and the unsigned-install note. Keep the release marked as a stable release.
+6. Verify the release: `gh release view 2.10.2 --repo mareaqueen101-wq/s --json tagName,isPrerelease,isDraft,targetCommitish,assets`. Expect `isPrerelease: false`, `isDraft: false`, and two assets (`OasisBot-Portable-2.10.2.zip`, `OasisBot-Setup-2.10.2.exe`). Check `git ls-remote --tags origin` shows `2.10.2` at the bump commit from step 4.
+7. Verify the build: the installed app reports version `2.10.2` (`InformationalVersion`).
+8. Verify SEC-02 live. On a 2.10.1 install, the updater should show 2.10.2 and open `https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2`. It must not download or run anything. With no newer release, it stays quiet.
+9. Expect later scheduled runs (see below) to create nightly prereleases. The updater ignores prereleases.
+
+### What moving release.yml to `main` would change
+
+The histories are unrelated. `main` has one commit, `7896215 Initial commit`, which contains only `README.md` (`# s`). The arena branch has 121 commits and no common ancestor (`git merge-base` returns nothing). So a merge needs `--allow-unrelated-histories`, and `README.md` must be resolved. `main` is not protected.
+
+**Option A: release.yml file only.** Add `.github/workflows/release.yml` to `main` and nothing else.
+- Activates: the Release button (dispatch), and the schedule `0 0 */3 * *` (00:00 UTC on days 1, 4, 7 … of each month).
+- The scheduled run uses `main`'s copy. The guard fails on `main` because there is no source. So scheduled runs fail (red) and publish nothing.
+- Dispatching from the arena branch would use that branch's workflow file. This is expected but **not verified**, and I did not test it.
+- Not recommended: it adds a red run every few days.
+
+**Option B: source import (recommended if the first release should come from `main`).** Squash the arena branch into `main` as one commit, with `--allow-unrelated-histories`, and resolve `README.md`.
+- Adds the whole repository: about 1,200 files, the `SDUI` submodule pointer (`a965d19`), all five workflows, and the scripts.
+- Every workflow and schedule that would activate on `main`:
+  - **release.yml:** the Release button (dispatch) and the schedule `0 0 */3 * *`. A scheduled run does nothing until a tag exists, because the change list is empty without one. After the first stable tag, a scheduled run with new source commits publishes a **nightly prerelease** with a date tag. The updater ignores these, but they appear on the releases page.
+  - **windows-build.yml:** runs on every push to `main`, every PR to `main`, and dispatch. It is CI only. It does not release.
+  - **pull_request.yml:** runs a build on every PR to `main`.
+  - **docs.yml:** runs on a push to `main` that touches `docs/**`, and on dispatch. It deploys to GitHub Pages. Pages is **not enabled** on the fork (`/pages` returns 404), so it fails until Pages is enabled. Enabling Pages is a settings change, and it is your decision.
+  - **clean_nightlies.yml:** dispatch only, no schedule. It is pinned to `727a6f47…` and keeps the 2 newest prereleases. It could never delete a stable release.
+  - **Schedules activated:** only `release.yml`'s cron.
+- The version bump commit is pushed with `GITHUB_TOKEN`, so it should not start new runs. Not verified.
+
+**Undo (Option B).**
+1. Revert the import commit on `main` with a new commit (`git revert -m 1` if it is a merge, or `git revert` of the squash). Do not force-push `main`. This removes all five workflows from `main`, which stops the schedule.
+2. Immediate stop without a file change: Actions → each workflow → **Disable workflow**.
+3. Any tags or releases a run created are not reverted by a commit. Delete them by hand (`gh release delete <tag> --cleanup-tag --repo mareaqueen101-wq/s`) after you decide which to keep.
+4. Version-bump commits on `main` stay until reverted in step 1.
+5. Pages: if Pages was enabled, disable it in Settings.
+
+**Decision needed:** Option A or B, whether to squash, and how to resolve `README.md`. I will not merge until you approve.
+
 
 ## Branch reset log
 
@@ -602,6 +699,7 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch C live checks reported by the user: DEP-01 pass, DOC-02 pass, DAT-03 pass. Recorded as reported. Audit register rebuilt so every audit ID has a status. Release plan and release.yml-to-main plan written (not executed). Stale notes corrected: fork release state (0 releases, 0 tags) and the target-commit line. CI on `2917c8b` (`51921747830`) green. No code changes, no dispatch, no merge, no release.
 - P2 batch C, DAT-03 (2026-12-26): approved by the user with three conditions (see the section). Red `a9e3125` → CI `51920806540`: 3 named failures. Fix `8d92524` → CI `51921256809`: **327/327 green**, CSharpier passed, warning lines unchanged. One existing assertion changed on purpose (`MultiCharPhase4Tests`, missing file now warns). No reset in this turn.
 - P2 batch C (2026-12-26): batch B live checks recorded as reported by the user. `e6482b7`: failed test names printed per test in `windows-build.yml`. Red `8325330` → CI `51918013314`: 4 failed, all named, all shown as separate annotations. Fix `3ae8d06` → CI `51918497097`: 323/323. Correction `76a8c2b` (DEP-02, keeps the no-tag rule) → CI `51919066064`: 323/323. Warning +6 not identified (see its section). DAT-03 proposed, awaiting approval. DEP-03 documented. The reflog shows no reset this turn.
 - P2 batch B, CODE-01 (2026-12-26): approved by the user with conditions (verify the test reference, init where declared, confirm nothing depends on the null `Lock` before `Register()`, record as hardening). Red `2373e21` → CI `51914966602`: 2 of 319 failed, both named. Fix `9f226e5` → CI `51915474555`: **319/319 green**, CSharpier passed, warning lines unchanged.
