@@ -18,12 +18,17 @@ public class PacketManager
     /// <value>
     ///     The handlers.
     /// </value>
-    internal static List<IPacketHandler> Handlers;
+    private static readonly object _handlersLock = new();
+
+    private static readonly object _hooksLock = new();
+
+    //Copy-on-write: a list is never modified after it is published, so dispatch can enumerate it safely (DEF-06).
+    internal static volatile List<IPacketHandler> Handlers = new();
 
     /// <summary>
     ///     Gets the hooks.
     /// </summary>
-    internal static List<IPacketHook> Hooks;
+    internal static volatile List<IPacketHook> Hooks = new();
 
     /// <summary>
     ///     The callbacks
@@ -36,10 +41,10 @@ public class PacketManager
     /// <param name="handler">The handler.</param>
     public static void RegisterHandler(IPacketHandler handler)
     {
-        if (Handlers == null)
-            Handlers = new List<IPacketHandler>();
-
-        Handlers.Add(handler);
+        lock (_handlersLock)
+        {
+            Handlers = new List<IPacketHandler>(Handlers) { handler };
+        }
     }
 
     /// <summary>
@@ -48,7 +53,15 @@ public class PacketManager
     /// <param name="handler">The handler.</param>
     public static void RemoveHandler(IPacketHandler handler)
     {
-        Handlers?.Remove(handler);
+        lock (_handlersLock)
+        {
+            if (!Handlers.Contains(handler))
+                return;
+
+            var updated = new List<IPacketHandler>(Handlers);
+            updated.Remove(handler);
+            Handlers = updated;
+        }
     }
 
     /// <summary>
@@ -57,10 +70,10 @@ public class PacketManager
     /// <param name="hook">The hook.</param>
     public static void RegisterHook(IPacketHook hook)
     {
-        if (Hooks == null)
-            Hooks = new List<IPacketHook>();
-
-        Hooks.Add(hook);
+        lock (_hooksLock)
+        {
+            Hooks = new List<IPacketHook>(Hooks) { hook };
+        }
     }
 
     /// <summary>
@@ -69,7 +82,15 @@ public class PacketManager
     /// <param name="hook">The hook.</param>
     public static void RemoveHook(IPacketHook hook)
     {
-        Hooks?.Remove(hook);
+        lock (_hooksLock)
+        {
+            if (!Hooks.Contains(hook))
+                return;
+
+            var updated = new List<IPacketHook>(Hooks);
+            updated.Remove(hook);
+            Hooks = updated;
+        }
     }
 
     /// <summary>
