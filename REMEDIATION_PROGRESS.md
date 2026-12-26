@@ -256,9 +256,9 @@ Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns e
 
 **Status: mitigated, not fixed.** The benchmark ran alone and passed once. The cause is unproven. The benchmark itself was never confirmed to be the stall's source, so do not treat one green run as a fix. If it fails while running alone, bring the `[BENCH]` lines, and that would rule out other test classes as the only cause.
 
-## Live-client checklist (ordered handoff, 2026-12-26)
+## Live-client checklist (ordered handoff)
 
-**Build to test:** CI run `51901457260` (commit `e11239a`), artifact `OasisBot-net10.0-windows-x86-Release` (36.6 MB, x86, release). Download with `gh run download 51901457260 -n OasisBot-net10.0-windows-x86-Release -D <folder>`. Artifacts expire after 14 days. The final commit on the branch may differ by documentation only. Check the run for the final SHA before you test. The `core-test-output` artifact (438 bytes) is the test log. I could not open it from the sandbox, so its contents are unverified.
+**Build to test:** CI run `51902009236` (commit `97788c2`, 293/293 green), artifact `OasisBot-net10.0-windows-x86-Release` (36.6 MB, x86, release). The same build was also produced by run `51901457260` (commit `e11239a`, 293/293 green). Download with `gh run download 51902009236 -n OasisBot-net10.0-windows-x86-Release -D <folder>`. Artifacts expire after 14 days. Later documentation-only commits do not change the app code, but check the run's SHA before you test. The `core-test-output` artifact (438 bytes) is the test log. I could not open it from the sandbox, so its contents are unverified.
 
 **Where to look:** the app folder is the one containing `OasisBot.exe`. Below, `<app>` means that folder.
 - UI log panel: Notify, Debug, and Warn lines. Debug lines appear only if the log level shows them.
