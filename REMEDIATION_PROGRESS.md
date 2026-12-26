@@ -32,7 +32,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | Finding 2 (`Start` before `OnEnterGame`) | P2 | open | — | — | Record only. |
 | Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
 | Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
-| TEST-01 | P1 | **Code done; CI not green** (only the benchmark fails) | 16926fc (rules + tests; CI 51899948978 red, CS0266 test-only error), 454b81e (`byte` fix; CI 51900296582: 293 total, 1 failed) | 51900296582 red: only `ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` (N=1 359.0 ms avg, warmup 0.9 ms, maxPing 999.10 ms). Not green until the benchmark decision. | T10 berserk entry and buff cast: `BerzerkEntryRules` and `BuffCastRules`, with 16 pure tests. Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`). Test project already references RSBot.Training. |
+| TEST-01 | P1 | **Fixed** (CI green) | 16926fc (rules and tests), 454b81e (`byte` fix), 35c1235 (docs), e11239a (benchmark in its own non-parallel collection) | **51901457260 — 293/293 green at e11239a** | T10: `BerzerkEntryRules` and `BuffCastRules` (16 pure tests). Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`); covered by the live checklist. |
 | UX-01 / DEF-07 | P2 | pending | — | — | |
 | DEF-05, DEF-06, SIL-03, PERF-02, PERF-03, PERF-04, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending | — | — | Propose smallest fix + test before editing where the audit has no §21 instruction (DAT-03, PERF-02, PERF-03, CODE-01). |
 
@@ -248,20 +248,91 @@ Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns e
 
 **First logged run, `5c67a83` (CI `51897423126`, 277/277 green):** N=1 `warmup=1.0ms`, `avgPing=180.10ms`, `maxPing=893.69ms`. The slow ping came in a measured round, after a fast warm-up. So the cold-start hypothesis does not fit this case, and the stall hypothesis (runner or thread-pool) does. N=4, 8, and 12 had `maxPing` under 3 ms.
 
-**Status:** mitigated, not fixed. One green run does not prove it. The 180 ms average is close to the 250 ms threshold. The next failure should be read from its `[BENCH]` line. If `warmup` is high, the cause is cold start. If `warmup` is low and `maxPing` is high, the cause is a stall. The user said not to raise the threshold if it fails again. The next step is to propose a non-parallel collection, which needs approval for the test project config.
+**Status:** mitigated, not fixed. One green run does not prove it. The 180 ms average is close to the 250 ms threshold. The next failure should be read from its `[BENCH]` line. If `warmup` is high, the cause is cold start. If `warmup` is low and `maxPing` is high, the cause is a stall. The user said not to raise the threshold if it fails again. The non-parallel collection was approved and is in place (see below).
 
-## Live-client checklist (DEF-04, PERF-01, finding 1, DEF-03)
+**Non-parallel collection (approved, `e11239a`, CI `51901457260`, 293/293 green):** the benchmark moved, unchanged, to `IpcBenchmarkTests` in the `IpcBenchmark` collection, which sets `DisableParallelization = true`. It is no longer in `GlobalConfigIsolation`. The threshold, averaging, warm-up, and logging are unchanged. `Phase3FakeHandler` is `internal` so the moved test can use it. The `[BENCH]` lines in that run: N=1 `warmup=0.4ms avgPing=0.47ms maxPing=1.32ms`. N=4, 8, and 12 had `maxPing` 0.30 to 0.56 ms.
 
-Run on a live client, with the bot in a training area, unless noted.
+**Failing run, same benchmark, before the move (`454b81e`, CI `51900296582`):** N=1 `warmup=0.9ms avgPing=358.99ms maxPing=999.10ms`. The slow ping was in a measured round, not in the warm-up.
 
-1. **Attack memory (10 s):** after a monster hits you, the bot should keep the fight priority and the movement block for about 10 s, then return to normal. It should not stay locked after that. Check that a monster that stopped attacking no longer blocks movement after 10 s.
-2. **Death:** after death, a monster that hit you in the last 10 s may still count as attacking for up to 10 s after resurrection. Check that the bot does not stall for long after it comes back.
-3. **Berserk entry:** with berserk enabled and enough monsters around, the bot should enter berserk, at most once per second while it is being requested. Check that the bot does not freeze on the entry request, even when the server does not reply (the earlier code blocked for up to 500 ms per tick).
-4. **Buffs during berserk:** with `CastBuffsBetweenAttacks` on, buffs should still be cast between attacks while berserk is active.
-5. **Finding 1, no area:** with assistant mode on and no training area loaded, the bot must not walk toward the world origin. Watch the status bar for "Walking to center" or a random walk. Expected: no movement until an area is set.
-6. **DEF-03, start before the area is ready:** before the character has entered the game, pressing Start should stop the bot with the message "configure the training area" and not throw an exception. The message is different from before, and the bot still stops. Earlier it threw an NRE inside `RunAsync`, which logged `Log.Fatal`.
-7. **DEF-02, speed drug:** with a loop config not yet loaded, the bot should keep running its other bundles on the first ticks, instead of aborting each tick.
-8. **Finding 2:** Start before entering the game, with an area already saved, may still stop the bot with "configure the training area". This is pre-existing and not fixed.
+**Status: mitigated, not fixed.** The benchmark ran alone and passed once. The cause is unproven. The benchmark itself was never confirmed to be the stall's source, so do not treat one green run as a fix. If it fails while running alone, bring the `[BENCH]` lines, and that would rule out other test classes as the only cause.
+
+## Live-client checklist (ordered handoff, 2026-12-26)
+
+**Build to test:** CI run `51901457260` (commit `e11239a`), artifact `OasisBot-net10.0-windows-x86-Release` (36.6 MB, x86, release). Download with `gh run download 51901457260 -n OasisBot-net10.0-windows-x86-Release -D <folder>`. Artifacts expire after 14 days. The final commit on the branch may differ by documentation only. Check the run for the final SHA before you test. The `core-test-output` artifact (438 bytes) is the test log. I could not open it from the sandbox, so its contents are unverified.
+
+**Where to look:** the app folder is the one containing `OasisBot.exe`. Below, `<app>` means that folder.
+- UI log panel: Notify, Debug, and Warn lines. Debug lines appear only if the log level shows them.
+- Status bar: `Walking to center`, `Walking around`, `Buffing`.
+- Exceptions: `<app>\User\Logs\Exceptions\dd-MM-yyyy.txt`. Fatal errors are written here, with a stack trace.
+- Multi-char instances: `<app>\User\Instances\<id>\Logs\`.
+
+### Backup first (do this before running the new build)
+
+1. Stop the bot from the UI and close the client. Do not kill processes.
+2. Copy the whole `<app>` folder to a dated folder outside it, for example `OasisBot-backup-2026-12-26`. That includes `Configurations\`, `User\`, and `Data\`.
+3. Copy each `<app>\User\<profile>\autologin.data` to a separate safe place. This is the critical file. The new build writes it in the `OAS2` DPAPI format. An older build reads an empty list and, on the next account save, overwrites the file with an empty list (SEC-01 downgrade risk). DPAPI also ties the file to your Windows user account.
+4. Keep the current `User\Logs\Exceptions\` folder, so you can compare before and after.
+
+### Checklist, in order
+
+Each step lists the setup, the expected result, and what to send if it fails. For a failure, send the lines exactly as shown, with the time.
+
+**1. DEF-03: Start with no training area.**
+- Setup: a profile with no training area saved. Log in. Click Start.
+- Expected: the bot does not start. The UI log shows `Please configure the training area before starting the bot!`. The bot stays stopped. Nothing is written for a `NullReferenceException` in today's Exceptions file. This is a changed start behaviour: earlier, the NRE in `RunAsync` logged `Log.Fatal` and ended the worker.
+- If it fails: send the UI log lines from the Start click, today's Exceptions file, and whether the character moved.
+
+**2. Finding 1: assistant mode with no area (the walk toward (0,0) path).**
+- Setup: assistant mode on, no training area, Start. Watch 60 seconds.
+- Expected: the training movement does not move the character toward the world origin. The status bar does not show `Walking to center` or `Walking around`. The UI log does not show `No walkback script found. Starting dynamic navigation...`. The party-follow movement in assistant mode is expected and is not this bug.
+- If it fails: send the status-bar lines with times, the UI log lines, and the character's start and end coordinates from the Map plugin or the minimap.
+
+**3. Finding 1 regression: with an area configured.**
+- Setup: a saved training area. Walk the character outside the radius, then Start.
+- Expected: `Walking to center` appears, and the bot returns to the area as before.
+- If it fails: send the status-bar lines with times and the area's coordinates and radius.
+
+**4. DEF-04: 10-second attack window.**
+- Setup: a training area with monsters. Let a monster hit the character, then stop the fight (for example, the monster leaves or dies).
+- Expected: after the last hit, the movement block and the priority effects end within about 10 seconds. Normal movement resumes after that. No effect lasts beyond about 10 seconds.
+- If it fails: send the status-bar lines with times, the time of the last hit, and the time the bot resumed normal movement.
+
+**5. DEF-04: death and resurrection.**
+- Setup: die next to a monster, let the bot resurrect, and watch the next 30 seconds.
+- Expected: the bot resumes its loop within about 10 seconds of resurrection. The stall is at most the attack window, not a permanent block.
+- If it fails: send the status-bar lines with times, and the time between resurrection and the first attack or move.
+
+**6. PERF-01 and berserk-in-combat: entry only with a living target.**
+- Setup: enable berserk when full. Enable Debug in the UI log level. Keep the points full with no target, then select a living monster.
+- Expected: no berserk entry while nothing is selected. With a living target, berserk is entered, and the requests are at most one per second. Normal runs show no `[Berserk] Entry request could not be sent` and no `[Berserk] Entry request failed` lines.
+- If it fails: send the Debug lines around the entry attempt with times, whether berserk turned on, and the selected target.
+
+**7. PERF-01: an unanswered berserk request does not freeze the bot.**
+- Setup: observe step 6 with a poor connection if you have one. Otherwise, this step is observational.
+- Expected: the UI stays responsive, and the bot continues.
+- If it fails: send the UI log around the freeze with times.
+
+**8. TEST-01 buffs during berserk.**
+- Setup: enable `Cast buffs between attacks`. Enter berserk during a fight.
+- Expected: buffs are cast between attacks while berserk is on. The UI shows `Buffing`, and the Debug log shows `Trying to cast buff: ...`. Buffs are not cast while the character is untouchable.
+- If it fails: send the Debug buff lines with times and whether berserk was on.
+
+**9. Smoke test.**
+- Setup: a normal training loop for 10 minutes.
+- Expected: no new entries in today's Exceptions file. The loop runs.
+- If it fails: send today's Exceptions file.
+
+**10. Observation only (findings 2 to 4, not fixed).**
+- Start before entering the game with a saved area. This may show the same `Please configure...` message, which is pre-existing. Record it. Do not expect a fix.
+
+### Rollback
+
+1. Stop the bot from the UI and close the client.
+2. Rename the new `<app>` folder to a name such as `OasisBot-new`. Do not delete it.
+3. Copy the backup back to the original `<app>` path.
+4. Put the saved `autologin.data` copies back in each `<app>\User\<profile>\` folder before you run any older build. This prevents the empty-list overwrite.
+5. Start the older build. Check that the account list and the character configuration load.
+6. Note that DPAPI works only for the same Windows user account.
 
 
 ## Branch reset log
