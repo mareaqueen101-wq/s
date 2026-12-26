@@ -395,6 +395,18 @@ public sealed class MultiCharPhase3Tests : IDisposable
             await Task.WhenAll(connectTasks);
             swStart.Stop();
 
+            // Warm-up: one ping per channel before any measured round. It is excluded from the averages
+            // and the threshold, but its timing is logged so a cold start can be told apart from a stall.
+            var warmupMs = new List<double>(count);
+            foreach (var s in servers)
+            {
+                var warmSw = Stopwatch.StartNew();
+                var warmAck = await s.SendAckCommandAsync(IpcCommandTypes.Ping, 5000);
+                warmSw.Stop();
+                Assert.True(warmAck.Success);
+                warmupMs.Add(warmSw.Elapsed.TotalMilliseconds);
+            }
+
             var latencies = new List<double>(count * 5);
             for (var round = 0; round < 5; round++)
             {
@@ -414,6 +426,8 @@ public sealed class MultiCharPhase3Tests : IDisposable
             latencies.Sort();
             var avgMs = latencies.Average();
             var p95Ms = latencies[(int)Math.Clamp(Math.Ceiling(latencies.Count * 0.95) - 1, 0, latencies.Count - 1)];
+            var maxMs = latencies[latencies.Count - 1];
+            var warmupText = string.Join("/", warmupMs.Select(v => v.ToString("F1")));
 
             proc.Refresh();
             var memDeltaMb = (proc.WorkingSet64 - memBefore) / (1024d * 1024d);
@@ -429,7 +443,8 @@ public sealed class MultiCharPhase3Tests : IDisposable
 
             var benchLine =
                 $"[BENCH N={count, 2}] start={swStart.ElapsedMilliseconds, 4}ms | "
-                + $"avgPing={avgMs:F2}ms p95={p95Ms:F2}ms | "
+                + $"avgPing={avgMs:F2}ms p95={p95Ms:F2}ms maxPing={maxMs:F2}ms | "
+                + $"warmup={warmupText}ms | "
                 + $"stop={swStop.ElapsedMilliseconds, 3}ms | "
                 + $"dMem={memDeltaMb:+0.0;-0.0}MB dThr={threadDelta:+0;-0} dHnd={handleDelta:+0;-0}";
             _output.WriteLine(benchLine);

@@ -236,15 +236,17 @@ Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns e
 
 **Finding 3 interaction:** a real area at world X == 0 is still treated as unconfigured. This is the same as before, and finding 3 stays open.
 
-## Benchmark flake (not fixed)
+## Benchmark flake (mitigated, cause unproven)
 
-`MultiCharPhase3Tests.ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` asserts average ping `< 250 ms` over five rounds. It is in the `GlobalConfigIsolation` collection, and unrelated test classes still run in parallel with it.
+`MultiCharPhase3Tests.ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` asserts average ping `< 250 ms` over five rounds. It runs in the `GlobalConfigIsolation` collection, and unrelated test classes still run in parallel with it.
 
-**Observed:** N=1 average ping 358.66 ms (`f915b0f`, failed), 114.40 ms (`391c228`, passed), 308.33 ms (`cd37c76`, failed), 0.87 ms (`6958574`, passed). The failing N=1 run had p95 1014 ms, which is one slow ping out of five. N=4 and N=12 average about 2 ms. N=1 is the first case measured.
+**Observed N=1 average ping:** 358.66 ms (`f915b0f`, failed), 114.40 ms (`391c228`, passed), 308.33 ms (`cd37c76`, failed), 0.87 ms (`6958574`, passed), 329.20 ms (`f24a92a`, failed; the commit only changes docs). The failing runs had p95 of 1014 ms, 1640 ms, and so on, which means one ping over 1 s out of five. N=4 and N=12 average about 2 ms. N=1 is the first case measured. The IPC path has no fixed delay. The benchmark's peer handler (`Phase3FakeHandler`) does not sleep.
 
-**Hypothesis (unproven):** a cold-start outlier on the first case, or CPU contention from parallel test classes. No change made.
+**Hypothesis (unproven):** a cold start on the first case, or a runner stall from thread-pool starvation or CPU contention with parallel test classes.
 
-**Options, for the user to choose:** (a) a test-only warm-up ping that is excluded from the samples. This keeps the threshold and the steady-state measurement. (b) Move it to a non-parallel collection. This needs an assembly setting, so it requires the `.csproj` or `xunit.runner.json` confirmation. (c) Raise the threshold. This weakens the test, so it needs approval.
+**Change (approved by the user, `warm-up ping only`):** one untimed ping per channel before the measured rounds. The warm-up is excluded from the averages and the threshold. Its timings are logged, along with `maxPing` for each case, in the `[BENCH]` line. The threshold (`< 250`) and the averaging are unchanged.
+
+**Status:** mitigated, not fixed. One green run does not prove it. The next failure should be read from its `[BENCH]` line. If `warmup` is high, the cause is cold start. If `warmup` is low and `maxPing` is high, the cause is a stall. The user said not to raise the threshold if it fails again. The next step is to propose a non-parallel collection, which needs approval for the test project config.
 
 ## Live-client checklist (DEF-04, PERF-01, finding 1, DEF-03)
 
@@ -265,6 +267,8 @@ Run on a live client, with the bot in a training area, unless noted.
 - PERF-01: red `e23fe1f` → CI `51843512793`, 3 of 271 failed (named: `TryRequest_WithoutReply_DoesNotBlock`, `TryRequest_WithinCooldown_SendsOnce`, `TryRequest_WhenRequestFails_DoesNotThrow`). Fix `391c228` → CI `51844121345`, 271/271.
 - Finding 1: seam `cd37c76` → CI `51844747574`, 3 of 277 failed (2 intended AreaRules reds plus the benchmark flake). CSharpier fix to the test `e7b841d` → CI `51845232528`, 2 failed (both intended by name). Fix `6958574` → CI `51845893739`, 277/277.
 - `Start_WithoutActiveArea` (read-only check, no rerun): the only test writers of `Kernel.Bot` and `Container.Bot` are in `TrainingNullWindowTests`, which is in `GlobalConfigIsolation`. No other test reads them. `EventManager.InvokeSafely` catches listener exceptions and logs them with `Log.Fatal`, so it does not rethrow. `Dispose` restores both statics. The cause of the earlier `618f17f` failure is still unproven. The collection isolation (`e99ce8c`) has been green since.
+- Benchmark flake: `f24a92a` (docs only) CI `51847026058` failed on N=1 (329 ms, p95 1640 ms). User decision: warm-up ping only, threshold unchanged, log warm-up and max ping. See its section.
+- Branch state, 2026-12-19: the local branch ref and index had been reset to the base commit `3dd4b24` while the working tree and origin were at `f24a92a`. Before any reset, all 1183 origin blobs were compared byte for byte with the working tree, and no extra files were found. Then `git reset origin/arena/2976d879-s` (mixed). Status is clean at `f24a92a`.
 - Benchmark flake, see its section. Not fixed; options await a decision.
 - DEF-03 / DEF-02 seam: `335a9f7` (red, CI `51838666662`: 4 of 262 failed; named: ResolveArea null, Tick null). Fix `730a15f` (CI `51839131009`: 262/262, formatting passed). Replaces the earlier blocked decision. Option chosen by the user: test seam, with limits.
 
