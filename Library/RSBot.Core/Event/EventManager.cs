@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace RSBot.Core.Event;
@@ -126,12 +125,15 @@ public class EventManager
 
         var args = parameters ?? Array.Empty<object>();
         var argCount = args.Length;
-        var dispatchAsync = Thread.CurrentThread.Name == "Network.PacketProcessor";
+        var dispatchAsync = IsPacketThread;
 
         foreach (var target in targets)
         {
             if (target.ParameterCount != argCount)
+            {
+                ReportParameterMismatch(name, target, argCount);
                 continue;
+            }
 
             if (dispatchAsync)
             {
@@ -143,6 +145,23 @@ public class EventManager
                 InvokeSafely(target, args);
             }
         }
+    }
+
+    private static void ReportParameterMismatch(string name, ListenerEntry target, int argCount)
+    {
+        //OnAddLog is the log channel itself. Reporting a mismatch there would recurse.
+        if (name == "OnAddLog")
+            return;
+
+        var method = target.Handler.Method;
+        var key = $"{name}|{method.DeclaringType?.FullName}.{method.Name}/{target.ParameterCount}";
+        if (!ErrorLogOnce.MarkFirstOccurrence(key))
+            return;
+
+        Log.Warn(
+            $"[EventManager] Listener '{method.Name}' for event '{name}' was skipped: it takes "
+                + $"{target.ParameterCount} parameter(s), but the event passes {argCount}."
+        );
     }
 
     private static void InvokeSafely(ListenerEntry target, object[] parameters)

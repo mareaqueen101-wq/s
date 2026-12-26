@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Net.Sockets;
 using System.Threading;
+using RSBot.Core.Event;
 using RSBot.Core.Network.Protocol;
 
 namespace RSBot.Core.Network;
@@ -159,6 +160,9 @@ public class NetBase(bool isClient = false)
     /// </summary>
     private void ProcessPacketsThreaded()
     {
+        //Events fired on this thread are dispatched asynchronously (SIL-03)
+        EventManager.IsPacketThread = true;
+
         try
         {
             while (!IsClosing)
