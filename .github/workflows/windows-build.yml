@@ -269,6 +269,23 @@ jobs:
           if ($exit -ne 0) {
             $diag = "exit=$exit"
             if (-not [string]::IsNullOrWhiteSpace($tail)) { $diag = "$diag | $tail" }
+            # The combined message above is cut off, so list each failed test separately: one annotation per name
+            # (up to 50) and the full list in the job summary. Names come from xunit's "failed <name> (<time>)" lines.
+            $plain = $out -replace "`e\[[0-9;]*m", ''
+            $failedTests = @(
+              $plain -split "`r?`n" |
+                ForEach-Object { if ($_ -match '^\s*failed\s+(\S.*?)(\s+\([\d.,]+\s*m?s\))?\s*$') { $Matches[1] } } |
+                Select-Object -Unique
+            )
+            if ($failedTests.Count -gt 0) {
+              $listLines = @("### Failed Core tests ($($failedTests.Count))", '')
+              $listLines += @($failedTests | ForEach-Object { "- ``$_``" })
+              $listLines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+              foreach ($name in ($failedTests | Select-Object -First 50)) {
+                $escName = ($name -replace '%', '%25')
+                Write-Host "::error title=Failed test::$escName"
+              }
+            }
             try {
               $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = @(1, 2) } -MaxEvents 10 -ErrorAction SilentlyContinue |
                 Where-Object { $_.ProviderName -match 'Runtime|Application Error|Windows Error' } |
