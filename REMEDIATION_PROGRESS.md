@@ -36,9 +36,12 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | UX-01 / DEF-07 | P2 | **Fixed**; live check pending | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
 | DEF-05 | P2 | **Fixed**; live check pending (wrap itself is not observable live) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
 | PERF-04 | P2 | **Fixed**; live check pending | 771faa2 (red), 5305230 (fix) | red 51908412233 (`ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval`, named); **51909535689 — 300/300** | Updater waits 100 ms while `Game.Ready` is false, 10 ms otherwise. |
-| PERF-02 | P2 | **Proposal only**; awaiting approval | — | — | `Thread.Sleep(1000)` in `Botbase.Tick` and `LoopBundle.Invoke`. See the PERF-02 / PERF-03 proposals. No edits. |
-| PERF-03 | P2 | **Proposal only**; awaiting approval | — | — | Timer handler and `async void` target. See the PERF-02 / PERF-03 proposals. No edits. |
-| DEF-06, SIL-03, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending (batches B and C) | — | — | Check each still applies before editing. Propose first where the audit has no fix (DAT-03, CODE-01). DAT-02 is already fixed (SEC-02). |
+| PERF-02 | P2 | **Fixed**; live check pending | 83abe9f (red), 2072521 (fix) | red 51911426157 (`SettleDeadlineTests.Start_HoldsUntilDeadline`, named); **51911930853 — 311/311** | Dismount and summon hold a 1 s tick deadline instead of `Thread.Sleep`. `Player.cs:734` is out of scope (recorded below). See the PERF-02 / PERF-03 outcome. |
+| PERF-03 | P2 | **Fixed**; live check pending | 83abe9f (red), b9f729e (fix) | red 51911426157 (`ErrorLogOnceTests.RepeatedError_IsLoggedOnce` and `DistinctErrors_EachLoggedOnce`, named; `MissingLootConfig_DoesNotPickUp` not confirmed by name); **51911930853 — 311/311** | Caught errors are logged once per distinct error (`Log.FatalOnce`). Pet pickup while stopped is kept, by design. See the PERF-02 / PERF-03 outcome. |
+| DEF-06 | P2 | **Fixed**; live check pending | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
+| SIL-03 | P2 | **Fixed**; live check pending | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
+| CODE-01 | P2 | **Proposal only**; awaiting approval | — | — | `Container.Lock` is settable. See the batch B section. No edits. |
+| DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending (batch C) | — | — | Check each still applies before editing. Propose first where the audit has no fix (DAT-03). DAT-02 is already fixed (SEC-02). |
 
 ## SEC-02 — what was built (decisions applied)
 
@@ -385,6 +388,51 @@ Each step lists the setup, the expected result, and what to send if it fails. Fo
 - Test: a seam commit first. `internal static bool ShouldRunAbilityPet(LootConfig loot, bool loopConfigured, bool pickupRunning, ...)`, implemented with the current unguarded read. Then a red test that passes a null `loot` and expects `false` without throwing. The fix adds the null check.
 - **Question for you:** approve the PERF-03 plan as written, including keeping `async void`?
 
+## PERF-02 / PERF-03 — outcome (batch A, approved)
+
+**Commits and CI:** red `83abe9f` → CI `51911426157`, 4 of 311 failed. Named: `SettleDeadlineTests.Start_HoldsUntilDeadline`, `ErrorLogOnceTests.RepeatedError_IsLoggedOnce`, `ErrorLogOnceTests.DistinctErrors_EachLoggedOnce`. **The fourth (`MissingLootConfig_DoesNotPickUp`) is not confirmed by name.** Its stack line is missing from the saved annotation. Fix PERF-02 `2072521`, fix PERF-03 `b9f729e` → CI `51911930853`: **311/311 green**, CSharpier passed, Release and Debug builds passed.
+
+**PERF-02 (`2072521`):**
+- `SettleDeadline` holds a 1000 ms tick deadline (`VehicleMilliseconds`) for dismount and summon. `Botbase.Tick` and `LoopBundle.Invoke` return early while it is in the future, and the sleep is gone. Protection and potions keep running. Stop clears the deadline.
+- `AssistantBot.cs:284` is included. Its wait blocked the bot tick, so it now uses the same gate. The assistant summon path timing may change. This needs a live check.
+- **Separated: `Player.cs:734` (`MoveTo` sleep).** It is out of scope for PERF-02 and stays as it is. Reason: Training, Trade, Lure, and Scripts use that wait as the arrival signal. Removing it changes those callers, so it needs its own proposal.
+
+**PERF-03 (`b9f729e`):**
+- `ErrorLogOnce` (new) remembers keys under a lock and clears at 256 keys. `Log.FatalOnce` logs the first occurrence of each distinct error (keyed by exception type and message).
+- `PickupManager.RunAbilityPet` and `TrainingManager.OnPickPetTimerElapsed` use `FatalOnce`. The timer handler has a null guard and a try/catch. `ShouldPickUpWithPet` now also checks `lootConfigured`.
+- **Pickup decision (reported to the user): pet pickup runs while the bot is stopped, by design.** The timer returns early when `Kernel.Bot.Running`, and `LootBundle.Invoke` covers pickup while running.
+
+**Live checks (not yet reported by the user):**
+1. Pet pickup while the bot is stopped still works.
+2. Pet pickup while running is not doubled by the timer.
+3. Assistant summon: timing feels normal. The 1 s wait now holds the tick for dismount and summon only.
+4. The log shows a caught pet-pickup error once, not on every tick.
+
+## P2 batch B — DEF-06, SIL-03 fixed; CODE-01 proposed
+
+**Commits and CI:**
+- Red `c4f9e0a` → CI `51912477865`: 6 of 317 failed. Named: `EventManagerDiagnosticsTests.ParameterCountMismatch_IsLoggedOnce`, `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`. **Not confirmed by name:** the two DEF-06 tests (`PacketRegistrationTests`) and `ParameterCountMismatch_IsLoggedAsWarning`. The saved annotation does not contain their names.
+- DEF-06 fix `1edde60` (copy-on-write for `Handlers` and `Hooks`) and SIL-03 fix `925fff2` (once-per-listener warning, `IsPacketThread` flag set in `NetBase.ProcessPacketsThreaded`). Doc fix `7de46e2`.
+- CI `51912982007` (`7de46e2`): 1 failed, `PacketRegistrationTests.RegisterHandler_FromInsideDispatch_DoesNotThrow`, with `Cannot SeekRead on an unlocked Packet`. **That was a test defect, not a fix defect.** Dispatch rewinds the packet after each handler, so the test packet must be locked. Fixed in `bd9bae9` (test-only).
+- CI `51913447133` (`bd9bae9`): **317/317 green**, CSharpier passed, Release and Debug builds passed.
+
+**Warning lines rose by 6 in both builds** (Release 800 → 806, Debug 802 → 808). The rise first appears at the red commit `c4f9e0a`. That commit's source change is the `IsPacketThread` seam only. The cause is **not determined**: the job logs are unavailable, and the saved annotations show no warning from the changed files. It is recorded here, not assumed to be harmless.
+
+**DEF-06 (what changed):** `PacketManager.Handlers` and `Hooks` were `List<T>`, enumerated lazily by `Where` during dispatch. Adding a handler during dispatch changed the collection mid-enumeration. Now register and remove build a new list under a lock and publish it, so the list being enumerated is never modified. The types and public signatures are unchanged. Note: the `RegisterHook` test is expected to be red on the pre-fix code, but that red was not confirmed by name (see above).
+
+**SIL-03 (what changed):** `EventManager` used the thread name `Network.PacketProcessor` to decide async dispatch. It now uses `IsPacketThread` (`[ThreadStatic]`), which `NetBase.ProcessPacketsThreaded` sets. A listener skipped for a parameter-count mismatch now logs a warning once per (event, listener). The `OnAddLog` event is excluded so the log cannot recurse.
+
+**Live checks (batch B, not yet reported by the user):**
+1. Logs show one warning per skipped listener, not one per event.
+2. Nothing in the game client changes behaviour from the packet-thread flag. Packets still dispatch, and events fired on the packet thread still run.
+3. Handlers and hooks registered and removed while the game runs do not crash the bot.
+
+**CODE-01 (proposal, no edits; awaiting approval):**
+- **Site:** `Botbases/RSBot.Training/Container.cs`, `public static object Lock { get; set; }`. It is assigned only in `TrainingBase.Register()` (`TrainingBase.cs:135`). It is read in `ConfigSubscriber.cs:24,27`, where it is null-checked and used with `lock`. `Container` is an `internal static class`, so "public" means internal to the assembly.
+- **Hazard:** a second `Register()`, or any other assignment, replaces the lock while another thread may hold the old one. Two critical sections can then run together. No caller reassigns it today, so this is a hardening fix, not a reproduced bug.
+- **Proposed fix (smallest):** `public static object Lock { get; } = new();` and remove the assignment in `Register()`. In `ConfigSubscriber.cs:24`, drop the `Container.Lock == null` clause, because the lock now always exists. `Container.Bot` stays settable. It is out of scope and recorded as a follow-up.
+- **Test first:** a reflection test asserting `typeof(Container).GetProperty("Lock").SetMethod == null` (red today). It needs a test reference to `RSBot.Training`, which the rules allow, but **that is a `.csproj` change and needs your confirmation.**
+
 ## Branch reset log
 
 Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
@@ -397,6 +445,8 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch B (2026-12-26): HEAD matched origin at the start (the push was a fast-forward). Reflog shows no reset this turn. **No new reset occurrence.** Red `c4f9e0a` → CI `51912477865` (6 of 317). Fixes `1edde60`, `925fff2`, doc `7de46e2` → CI `51912982007` (1 test defect). Test fix `bd9bae9` → CI `51913447133`, **317/317 green**. Warning lines rose by 6 from the red commit (cause not determined). CODE-01 proposed, not edited.
+- PERF-02 / PERF-03 log: the PERF-02 fix is `2072521` and the PERF-03 fix is `b9f729e`. The earlier note that combined them under `b9f729e` was wrong.
 - P2 batch A (this turn, 2026-12-19): branch state: HEAD `40c8904` matched origin when batch A started. The reflog shows no reset after `40c8904` (occurrence 4 was before that commit). **No new occurrence in batch A.** Red `771faa2` → CI `51908412233` (harness failure on the lifecycle test; see batch A). Harness fix `1526195` → CI `51909016714` (valid reds: `ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`, `Stop_WithNullBotbase_StillStopsRunningWorker`, `Start_StopThenStart_WhileWorkerFinishing_EndsRunning`). Fixes `60254b6`, `5305230`, `c361487` → CI `51909535689`, 300/300 green.
 - CI note: the push-run for `40c8904` (docs-only, `51908033092`) shows `cancelled`. It was superseded by the next push (`771faa2`). It was not re-run and is not a test result.
 - Artifact download for `core-test-output` fails at the blob layer (`51909016714` run). Annotations used instead.
