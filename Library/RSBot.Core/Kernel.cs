@@ -77,9 +77,9 @@ public static class Kernel
     internal static int ElapsedSince(long last, long now) => (int)Math.Clamp(now - last, 0, int.MaxValue);
 
     /// <summary>
-    ///     Delay between component updater passes. Unchanged for now; see PERF-04.
+    ///     Delay between component updater passes. 10 ms while the game is ready; 100 ms while it is not (PERF-04).
     /// </summary>
-    internal static int ComponentUpdaterDelay(bool gameReady) => 10;
+    internal static int ComponentUpdaterDelay(bool gameReady) => gameReady ? 10 : 100;
 
     /// <summary>
     ///     Get environment base directory
