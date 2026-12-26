@@ -9,7 +9,7 @@ public class BerzerkEntryRulesTests
     private static BerzerkConfig Config(
         bool whenFull = false,
         bool surrounded = false,
-        int amount = 3,
+        byte amount = 3,
         bool rarity = false,
         bool avoidance = false
     ) =>
