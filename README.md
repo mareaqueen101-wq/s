@@ -16,7 +16,7 @@ You can run the following commands for setup on Windows 10/11 *(the `winget` com
 winget install Microsoft.DotNet.DesktopRuntime.10 --architecture x86 --force --accept-package-agreements --accept-source-agreements
 winget install Microsoft.DotNet.SDK.10
 winget install Microsoft.VisualStudio.BuildTools --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools --includeRecommended"
-git clone --recursive https://github.com/Silkroad-Developer-Community/OasisBot.git
+git clone --recursive https://github.com/mareaqueen101-wq/s.git
 cd OasisBot
 dotnet restore OasisBot.sln
 powershell -ExecutionPolicy Bypass .\scripts\build.ps1 -Configuration Release -Clean -DoNotStart
