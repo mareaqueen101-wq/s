@@ -42,11 +42,8 @@ public static class PlayerConfig
     }
 
     /// <summary>
-    ///     Saves the specified file. While an editing scope is active on the calling thread this
-    ///     is a no-op: the Configure Character dialog persists its working copy on OK and
-    ///     discards it on Cancel, so view-level save calls must not touch the live file.
+    ///     Saves the player configuration. Logs the result, and fires OnSavePlayerConfig only when the write succeeded.
     /// </summary>
-    /// <param name="file">The file.</param>
     public static void Save()
     {
         if (_config == null)

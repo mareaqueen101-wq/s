@@ -11,7 +11,7 @@ This document defines the exact **live Silkroad client prerequisites and verific
 - Same Windows user account for parent Manager and child instances (IPC pipes enforce `PipeOptions.CurrentUserOnly`).
 
 ## 1. Live Data Pipeline Verification
-Open **Tools -> Bot Manager -> Configure -> Query Live Data** across each game state:
+The Bot Manager configuration window and its live-query action were removed in `8a155b7`, so these checks cannot run from the UI. The expected results are kept for reference:
 
 | Scenario | Expected Result |
 | --- | --- |
@@ -19,7 +19,7 @@ Open **Tools -> Bot Manager -> Configure -> Query Live Data** across each game s
 | Client connected, character select screen | `ClientConnected = true`, `HasLiveSession = false`; waiting-for-login message |
 | Logged in (alive, idle) | Character name, server, level, HP/MP, `RegionId` + `(X, Y, Z)`, learned skills, inventory items, party list match in-game values |
 | High-level character (120+ skills, 128+ items) | IPC query succeeds (up to 256 KB frame limit); `InventoryTruncated = true` and `INV 128/<total>` shown if >128 normal items |
-| Dead character | `IsDead = true`; `[DEAD]` shown in Bot Manager location column and Config dialog live status bar |
+| Dead character | `IsDead = true`; `[DEAD]` shown in Bot Manager location column |
 | Teleporting | `IsTeleporting = true`; `[TP]` shown; no crashes or false empty snapshots |
 | Empty party / zero skills | Genuine empty lists with `IsPartial = false` and no warning tags |
 | Stale snapshot (>30s since query) | Status bar explicitly flips to `Stale: ... [STALE <age>s]` |
@@ -28,7 +28,7 @@ Open **Tools -> Bot Manager -> Configure -> Query Live Data** across each game s
 Launch 2, then 3, then 5+ simultaneous child instances via **Bot Manager -> Start Eligible** (mixing GUI and Headless/Clientless where supported):
 - Confirm each child has a distinct `User/Instances/<instanceId>/` directory containing isolated `Settings.json` and `Logs/`.
 - Confirm `User/Profiles.json` is **not** modified by isolated child instances.
-- Change a skill/town/route setting on Client A, click **Save Character Config**, and confirm:
+- Change a skill/town/route setting on Client A and save it, and confirm:
   - Client A receives `reload_config` over IPC and logs `"Configuration reloaded on active runtime."`
   - Clients B, C, ... keep their own configs untouched.
 - Verify no cross-instance log mixing, mutex deadlocks, or `.corrupt` backup artifacts under concurrent saves.

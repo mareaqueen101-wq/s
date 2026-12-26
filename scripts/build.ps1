@@ -3,11 +3,13 @@
 # -Clean[False, optional]
 # -DoNotStart[False, optional]
 # -Configuration[Debug, optional]`
+# -Force[False, optional]: stop running OasisBot/sro_client processes without asking.
 
 param(
     [string]$Configuration = "Debug",
     [switch]$Clean,
-    [switch]$DoNotStart
+    [switch]$DoNotStart,
+    [switch]$Force
 )
 
 if (-not (Test-Path ".\SDUI\SDUI\SDUI.csproj")) {
@@ -19,8 +21,23 @@ if (-not (Test-Path ".\SDUI\SDUI\SDUI.csproj")) {
     }
 }
 
-foreach ($processName in @("OasisBot", "sro_client")) {
-    if (Get-Process -Name $processName -ErrorAction SilentlyContinue) {
+# Running OasisBot or sro_client processes are stopped only with -Force or after a yes answer. A non-interactive run
+# (redirected input) never waits for a prompt: it stops and says what to do.
+$running = @("OasisBot", "sro_client") | Where-Object { Get-Process -Name $_ -ErrorAction SilentlyContinue }
+if ($running) {
+    $names = $running -join ", "
+    if (-not $Force) {
+        if ([Console]::IsInputRedirected) {
+            Write-Error "Running process(es): $names. Stop them, or run again with -Force. Not stopped without confirmation."
+            exit 1
+        }
+        $answer = Read-Host "Stop running process(es) $names? [y/N]"
+        if ($answer -notmatch '^(y|yes)$') {
+            Write-Output "Build cancelled. The running process(es) were left alone."
+            exit 1
+        }
+    }
+    foreach ($processName in $running) {
         Stop-Process -Name $processName -Force -ErrorAction SilentlyContinue
     }
 }
