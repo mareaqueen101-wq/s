@@ -1,4 +1,4 @@
-# [OasisBot](https://silkroad-developer-community.github.io/OasisBot/)
+# OasisBot
 
 Free, open source Silkroad Online bot for everyone to use!
 
