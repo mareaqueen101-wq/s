@@ -14,10 +14,10 @@ internal static class Container
     public static Botbase Bot { get; set; }
 
     /// <summary>
-    ///     Gets or sets the lock.
+    ///     Gets the lock. Created once, where it is declared, and never reassigned (CODE-01, hardening).
     /// </summary>
     /// <value>
     ///     The lock.
     /// </value>
-    public static object Lock { get; set; }
+    public static object Lock { get; } = new();
 }

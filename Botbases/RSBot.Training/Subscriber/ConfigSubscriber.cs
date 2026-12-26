@@ -21,7 +21,8 @@ internal class ConfigSubscriber
     /// </summary>
     private static void ReloadSettings()
     {
-        if (Container.Lock == null || Container.Bot == null)
+        // Before Register() there is no bot to reload. Container.Bot is the only readiness signal.
+        if (Container.Bot == null)
             return;
 
         lock (Container.Lock)

@@ -132,7 +132,6 @@ namespace RSBot.Training
         public void Register()
         {
             Manager = new TrainingManager();
-            Container.Lock = new object();
             Container.Bot = new Botbase();
 
             //Bundles.Reload();
