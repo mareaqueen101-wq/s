@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace RSBot.Core;
 
 /// <summary>
@@ -5,8 +8,21 @@ namespace RSBot.Core;
 /// </summary>
 public static class ErrorLogOnce
 {
+    private const int MaxRemembered = 256;
+    private static readonly object _lock = new();
+    private static readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+
     /// <summary>
-    ///     Returns true the first time a key is seen. Seam: not yet limited (always true).
+    ///     Returns true the first time a key is seen. The memory is cleared when it grows past 256 keys.
     /// </summary>
-    public static bool MarkFirstOccurrence(string key) => true;
+    public static bool MarkFirstOccurrence(string key)
+    {
+        lock (_lock)
+        {
+            if (_seen.Count >= MaxRemembered)
+                _seen.Clear();
+
+            return _seen.Add(key ?? string.Empty);
+        }
+    }
 }

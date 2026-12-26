@@ -1,3 +1,4 @@
+using System;
 using System.Timers;
 using RSBot.Core;
 using RSBot.Core.Components;
@@ -70,6 +71,7 @@ namespace RSBot.Training
         {
             return !botRunning
                 && gameReady
+                && lootConfigured
                 && loopConfigured
                 && playerPresent
                 && useAbilityPet
@@ -79,16 +81,28 @@ namespace RSBot.Training
 
         private void OnPickPetTimerElapsed(object sender, ElapsedEventArgs e)
         {
-            if (Kernel.Bot.Running || !Game.Ready)
-                return;
-            if (Bundles.Loop.Config == null || Game.Player == null)
-                return;
-            if (
-                Bundles.Loot.Config.UseAbilityPet
-                && Game.Player.HasActiveAbilityPet
-                && !PickupManager.RunningAbilityPetPickup
-            )
-                PickupManager.RunAbilityPet(Game.Player.Position);
+            try
+            {
+                var lootConfigured = Bundles.Loot.Config != null;
+                var pickUp = ShouldPickUpWithPet(
+                    botRunning: Kernel.Bot.Running,
+                    gameReady: Game.Ready,
+                    lootConfigured: lootConfigured,
+                    useAbilityPet: lootConfigured && Bundles.Loot.Config.UseAbilityPet,
+                    loopConfigured: Bundles.Loop.Config != null,
+                    playerPresent: Game.Player != null,
+                    hasActiveAbilityPet: Game.Player?.HasActiveAbilityPet == true,
+                    pickupRunning: PickupManager.RunningAbilityPetPickup
+                );
+
+                if (pickUp)
+                    PickupManager.RunAbilityPet(Game.Player.Position);
+            }
+            catch (Exception ex)
+            {
+                //A timer callback that throws can take the process down. Log once per distinct error (PERF-03).
+                Log.FatalOnce(ex);
+            }
         }
     }
 }

@@ -108,6 +108,19 @@ public class Log
     }
 
     /// <summary>
+    ///     Logs an exception at fatal level, once per distinct exception type and message (PERF-03).
+    /// </summary>
+    /// <param name="obj">The exception</param>
+    public static void FatalOnce(Exception obj)
+    {
+        if (obj == null)
+            return;
+
+        if (ErrorLogOnce.MarkFirstOccurrence($"{obj.GetType().FullName}|{obj.Message}"))
+            Fatal(obj);
+    }
+
+    /// <summary>
     ///     Append specified fatal message
     /// </summary>
     /// <param name="obj">The message</param>

@@ -190,7 +190,7 @@ public class PickupManager
         }
         catch (Exception e)
         {
-            Log.Fatal(e);
+            Log.FatalOnce(e);
         }
         finally
         {
