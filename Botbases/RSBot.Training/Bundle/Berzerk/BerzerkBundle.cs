@@ -28,39 +28,27 @@ internal class BerzerkBundle : IBundle
         if (!Game.Player.CanEnterBerzerk || Game.Player.HasActiveVehicle)
             return;
 
-        if (Config.WhenFull && IsInCombat())
-        {
-            RequestBerzerkMode();
+        var selected = Game.SelectedEntity as SpawnedMonster;
+        var surrounding = Config.SurroundedByMonsters
+            ? SpawnManager.Count<SpawnedMonster>(m => m.AttackingPlayer && m.DistanceToPlayer < 20)
+            : 0;
+        var wantsBerserk =
+            Config.WhenTargetSpecificRartiyMonster
+            && selected != null
+            && Bundles.Avoidance.UseBerserkOnMonster(selected.Rarity);
+        var avoided =
+            Config.BeeingAttackedByAwareMonster && selected != null && Bundles.Avoidance.AvoidMonster(selected.Rarity);
 
-            return;
-        }
-
-        if (Config.SurroundedByMonsters)
-        {
-            var mobAmount = SpawnManager.Count<SpawnedMonster>(m => m.AttackingPlayer && m.DistanceToPlayer < 20);
-            if (mobAmount >= Config.SurroundingMonsterAmount)
-            {
-                RequestBerzerkMode();
-                return;
-            }
-        }
-
-        if (Config.WhenTargetSpecificRartiyMonster)
-        {
-            if (Game.SelectedEntity is SpawnedMonster e && Bundles.Avoidance.UseBerserkOnMonster(e.Rarity))
-            {
-                RequestBerzerkMode();
-                return;
-            }
-        }
-
-        if (!Config.BeeingAttackedByAwareMonster)
-            return;
-
-        if (Game.SelectedEntity is not SpawnedMonster entity)
-            return;
-
-        if (Bundles.Avoidance.AvoidMonster(entity.Rarity))
+        var enter = BerzerkEntryRules.ShouldRequestEntry(
+            Config,
+            Game.Player.CanEnterBerzerk,
+            Game.Player.HasActiveVehicle,
+            IsInCombat(),
+            surrounding,
+            wantsBerserk,
+            avoided
+        );
+        if (enter)
             RequestBerzerkMode();
     }
 

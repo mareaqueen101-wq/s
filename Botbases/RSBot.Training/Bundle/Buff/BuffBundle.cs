@@ -19,9 +19,7 @@ internal class BuffBundle : IBundle
         if (_invoked)
             return;
 
-        if ((Game.Player.Untouchable || Game.Player.InAction) && !_buffBetweenAttacks)
-            return;
-        if (Game.Player.Untouchable && _buffBetweenAttacks)
+        if (!BuffCastRules.MayCast(Game.Player.Untouchable, Game.Player.InAction, _buffBetweenAttacks))
             return;
 
         try
