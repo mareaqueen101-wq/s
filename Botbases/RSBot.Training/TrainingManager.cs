@@ -53,6 +53,30 @@ namespace RSBot.Training
             EventManager.FireEvent("OnSetTrainingArea");
         }
 
+        /// <summary>
+        ///     Decides whether the pet pickup timer may run. Runs only while the bot is stopped (PERF-03).
+        ///     Seam: not yet used by the timer.
+        /// </summary>
+        public static bool ShouldPickUpWithPet(
+            bool botRunning,
+            bool gameReady,
+            bool lootConfigured,
+            bool useAbilityPet,
+            bool loopConfigured,
+            bool playerPresent,
+            bool hasActiveAbilityPet,
+            bool pickupRunning
+        )
+        {
+            return !botRunning
+                && gameReady
+                && loopConfigured
+                && playerPresent
+                && useAbilityPet
+                && hasActiveAbilityPet
+                && !pickupRunning;
+        }
+
         private void OnPickPetTimerElapsed(object sender, ElapsedEventArgs e)
         {
             if (Kernel.Bot.Running || !Game.Ready)
