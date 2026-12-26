@@ -11,7 +11,7 @@ internal class ResurrectBundle : IBundle
     /// <summary>
     ///     The Last resurrect party members
     /// </summary>
-    public Dictionary<string, int> _lastResurrectedPlayers = new();
+    public Dictionary<string, long> _lastResurrectedPlayers = new();
 
     public void Invoke()
     {
@@ -29,7 +29,7 @@ internal class ResurrectBundle : IBundle
         {
             if (
                 _lastResurrectedPlayers.ContainsKey(member.Name)
-                && Kernel.TickCount - _lastResurrectedPlayers[member.Name] < resDelay * 1000
+                && Kernel.TickCount64 - _lastResurrectedPlayers[member.Name] < resDelay * 1000
             )
                 continue;
 
@@ -49,9 +49,9 @@ internal class ResurrectBundle : IBundle
                 continue;
 
             if (!_lastResurrectedPlayers.ContainsKey(member.Name))
-                _lastResurrectedPlayers.Add(member.Name, Kernel.TickCount);
+                _lastResurrectedPlayers.Add(member.Name, Kernel.TickCount64);
             else
-                _lastResurrectedPlayers[member.Name] = Kernel.TickCount;
+                _lastResurrectedPlayers[member.Name] = Kernel.TickCount64;
 
             var moved = Game.Player.MoveTo(member.Player?.Movement.Source ?? member.Position, true);
             if (!moved)

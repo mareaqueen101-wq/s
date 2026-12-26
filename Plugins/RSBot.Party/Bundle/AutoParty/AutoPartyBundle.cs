@@ -16,12 +16,12 @@ internal class AutoPartyBundle
     /// <summary>
     ///     Last tick for checking party members
     /// </summary>
-    private int _lastPartyListingCacheTick;
+    private long _lastPartyListingCacheTick;
 
     /// <summary>
     ///     Last tick for checking party members
     /// </summary>
-    private int _lastTick;
+    private long _lastTick;
 
     /// <summary>
     ///     Party entiries cache
@@ -96,13 +96,13 @@ internal class AutoPartyBundle
         if (!Game.Ready)
             return;
 
-        var elapsed = Kernel.TickCount - _lastTick;
+        var elapsed = Kernel.TickCount64 - _lastTick;
         if (elapsed > 5000)
         {
             CheckForAutoPartyJoin();
             CheckForPlayers();
 
-            _lastTick = Kernel.TickCount;
+            _lastTick = Kernel.TickCount64;
         }
     }
 
@@ -117,7 +117,7 @@ internal class AutoPartyBundle
         if (!Config.AutoJoinByName && !Config.AutoJoinByTitle)
             return;
 
-        var elapsed = Kernel.TickCount - _lastPartyListingCacheTick;
+        var elapsed = Kernel.TickCount64 - _lastPartyListingCacheTick;
 
         // every one minute
         if (elapsed >= 60000)
@@ -140,7 +140,7 @@ internal class AutoPartyBundle
             }
 
             _partyEntriesCache = entries;
-            _lastPartyListingCacheTick = Kernel.TickCount;
+            _lastPartyListingCacheTick = Kernel.TickCount64;
         }
 
         if (Config.AutoJoinByName)

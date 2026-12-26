@@ -26,7 +26,7 @@ public class Player : SpawnedBionic
     /// <summary>
     ///     Gets or sets the last hp potion item tick count
     /// </summary>
-    public int _lastHpPotionTick;
+    public long _lastHpPotionTick;
 
     /// <summary>
     ///     Gets or sets the last mp potion item duration
@@ -36,17 +36,17 @@ public class Player : SpawnedBionic
     /// <summary>
     ///     Gets or sets the last mp potion item tick count
     /// </summary>
-    private int _lastMpPotionTick;
+    private long _lastMpPotionTick;
 
     /// <summary>
     ///     Gets or sets the last purification pill potion item tick count
     /// </summary>
-    private int _lastPurificationPillTick;
+    private long _lastPurificationPillTick;
 
     /// <summary>
     ///     Gets or sets the last universal pill potion item tick count
     /// </summary>
-    private int _lastUniversalPillTick;
+    private long _lastUniversalPillTick;
 
     /// <summary>
     ///     Gets or sets the last vigor potion item duration
@@ -56,7 +56,7 @@ public class Player : SpawnedBionic
     /// <summary>
     ///     Gets or sets the last vigor potion item tick count
     /// </summary>
-    private int _lastVigorPotionTick;
+    private long _lastVigorPotionTick;
 
     /// <summary>
     ///     <inheritdoc />
@@ -739,7 +739,7 @@ public class Player : SpawnedBionic
         return false;
     }
 
-    private bool UsePotion(TypeIdFilter filter, ref int tick, ref int duration)
+    private bool UsePotion(TypeIdFilter filter, ref long tick, ref int duration)
     {
         lock (_lock)
         {
@@ -775,7 +775,7 @@ public class Player : SpawnedBionic
                 }
             }
 
-            var elapsed = Kernel.TickCount - tick;
+            var elapsed = Kernel.TickCount64 - tick;
 
             if (elapsed < duration)
                 return false;
@@ -784,7 +784,7 @@ public class Player : SpawnedBionic
 
             if (result)
             {
-                tick = Kernel.TickCount;
+                tick = Kernel.TickCount64;
 
                 Log.Debug($"Potion [{potionItem.Record.GetRealName()}] used");
             }
@@ -833,7 +833,7 @@ public class Player : SpawnedBionic
         if (State.LifeState == LifeState.Dead)
             return false;
 
-        var elapsed = Kernel.TickCount - _lastUniversalPillTick;
+        var elapsed = Kernel.TickCount64 - _lastUniversalPillTick;
         if (elapsed < 1050)
             return false;
 
@@ -843,7 +843,7 @@ public class Player : SpawnedBionic
 
         var result = slotItem.Use();
         if (result)
-            _lastUniversalPillTick = Kernel.TickCount;
+            _lastUniversalPillTick = Kernel.TickCount64;
 
         return result;
     }
@@ -857,7 +857,7 @@ public class Player : SpawnedBionic
         if (State.LifeState == LifeState.Dead)
             return false;
 
-        var elapsed = Kernel.TickCount - _lastPurificationPillTick;
+        var elapsed = Kernel.TickCount64 - _lastPurificationPillTick;
         if (elapsed < 20050)
             return false;
 
@@ -867,7 +867,7 @@ public class Player : SpawnedBionic
 
         var result = slotItem.Use();
         if (result)
-            _lastPurificationPillTick = Kernel.TickCount;
+            _lastPurificationPillTick = Kernel.TickCount64;
 
         return result;
     }

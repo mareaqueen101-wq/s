@@ -104,9 +104,9 @@ public class SpawnedEntity
         get
         {
             //It's enough to check for collision every 1 second
-            if (Kernel.TickCount - _lastCollisionTick >= 1000)
+            if (Kernel.TickCount64 - _lastCollisionTick >= 1000)
             {
-                _lastCollisionTick = Kernel.TickCount;
+                _lastCollisionTick = Kernel.TickCount64;
                 _lastCollisionResult = Game.Player.Position.HasCollisionBetween(Position);
             }
 

@@ -25,7 +25,7 @@ public partial class PendingWindow : UIWindowBase
     /// <summary>
     ///     The Started tick
     /// </summary>
-    private int _startedTick;
+    private long _startedTick;
 
     /// <summary>
     ///     CancellationTokenSource for clientless queue task
@@ -165,7 +165,7 @@ public partial class PendingWindow : UIWindowBase
                 if (generation != _pendingGeneration || !IsCurrentGatewaySession(proxy))
                     return;
 
-                _startedTick = Kernel.TickCount;
+                _startedTick = Kernel.TickCount64;
                 _queueNotifyIndex = 0;
                 Log.StatusLang("PendingQueue", Serverlist.Joining?.Name, count, count);
 
@@ -250,11 +250,11 @@ public partial class PendingWindow : UIWindowBase
         RunOnUi(() =>
         {
             if (AutoLogin.Pending && Visible)
-                PrintTime(labelMyWaitingTime, Kernel.TickCount - _startedTick);
+                PrintTime(labelMyWaitingTime, Kernel.TickCount64 - _startedTick);
         });
     }
 
-    private void PrintTime(Label label, int millisecond)
+    private void PrintTime(Label label, long millisecond)
     {
         var text = new StringBuilder();
 

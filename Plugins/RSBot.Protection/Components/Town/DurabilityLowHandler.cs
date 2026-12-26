@@ -11,7 +11,7 @@ public class DurabilityLowHandler : AbstractTownHandler
     /// <summary>
     ///     The last tick count
     /// </summary>
-    private static long _lastTick = Kernel.TickCount;
+    private static long _lastTick = Kernel.TickCount64;
 
     /// <summary>
     /// Indicates whether the system is currently busy processing an operation.
@@ -50,7 +50,7 @@ public class DurabilityLowHandler : AbstractTownHandler
         if (!PlayerConfig.Profile.Protection.CheckDurability)
             return;
 
-        if (Kernel.TickCount - _lastTick < 10000)
+        if (Kernel.TickCount64 - _lastTick < 10000)
             return;
 
         if (PlayerInTownScriptRegion())
@@ -61,7 +61,7 @@ public class DurabilityLowHandler : AbstractTownHandler
 
         _isBusy = true;
 
-        _lastTick = Kernel.TickCount;
+        _lastTick = Kernel.TickCount64;
 
         for (byte slot = 0; slot < 8; slot++)
         {

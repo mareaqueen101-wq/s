@@ -18,10 +18,10 @@ internal class UseItemAtTrainplaceSubscriber
     private static void OnTick()
     {
         //Retry blacklisted items after 5 minutes
-        if (TimeSpan.FromMilliseconds(Kernel.TickCount - _lastTick).Minutes >= 5)
+        if (TimeSpan.FromMilliseconds(Kernel.TickCount64 - _lastTick).Minutes >= 5)
             _blacklistedItems.Clear();
 
-        _lastTick = Kernel.TickCount;
+        _lastTick = Kernel.TickCount64;
 
         if (!Kernel.Bot.Running || Kernel.Bot.Botbase.Area.Position.Region == 0)
             return;

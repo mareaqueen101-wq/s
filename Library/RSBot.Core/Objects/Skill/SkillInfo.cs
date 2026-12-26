@@ -10,7 +10,7 @@ public class SkillInfo
     /// <summary>
     ///     Skill cool down environment tick
     /// </summary>
-    private int _cooldownTick;
+    private long _cooldownTick;
 
     /// <summary>
     ///     The skill buff duration
@@ -20,9 +20,9 @@ public class SkillInfo
     /// <summary>
     ///     Skill can not be casted environment tick
     /// </summary>
-    private int _lastCastTick;
+    private long _lastCastTick;
 
-    private int _testTick;
+    private long _testTick;
 
     /// <summary>
     ///     Gets or sets the enabled.
@@ -103,7 +103,7 @@ public class SkillInfo
     /// <value>
     ///     <c>true</c> if this instance has cooldown; otherwise, <c>false</c>.
     /// </value>
-    public bool HasCooldown => Kernel.TickCount - _cooldownTick < Record.Action_ReuseDelay;
+    public bool HasCooldown => Kernel.TickCount64 - _cooldownTick < Record.Action_ReuseDelay;
 
     /// <summary>
     ///     Gets or sets a value indicating whether this instance can be used.
@@ -118,7 +118,7 @@ public class SkillInfo
             if (_lastCastTick == 0)
                 return false;
 
-            return Kernel.TickCount - _lastCastTick < _duration;
+            return Kernel.TickCount64 - _lastCastTick < _duration;
         }
     }
 
@@ -133,7 +133,8 @@ public class SkillInfo
             if (_testTick == 0)
                 return false;
 
-            return Kernel.TickCount - _testTick > _duration + 10000 && _duration != 0; //bards have buffs with duration = 0
+            //bards have buffs with duration = 0
+            return Kernel.TickCount64 - _testTick > _duration + 10000 && _duration != 0;
         }
     }
 
@@ -180,9 +181,9 @@ public class SkillInfo
     /// </summary>
     public void Update()
     {
-        _cooldownTick = Kernel.TickCount;
-        _lastCastTick = Kernel.TickCount;
-        _testTick = Kernel.TickCount;
+        _cooldownTick = Kernel.TickCount64;
+        _lastCastTick = Kernel.TickCount64;
+        _testTick = Kernel.TickCount64;
     }
 
     /// <summary>
@@ -190,7 +191,7 @@ public class SkillInfo
     /// </summary>
     public void SetCoolDown(int milliseconds)
     {
-        _cooldownTick = Kernel.TickCount - milliseconds;
+        _cooldownTick = Kernel.TickCount64 - milliseconds;
     }
 
     /// <summary>

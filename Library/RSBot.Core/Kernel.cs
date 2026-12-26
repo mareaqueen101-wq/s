@@ -67,15 +67,14 @@ public static class Kernel
     public static string LaunchMode { get; set; }
 
     /// <summary>
-    ///     Get environment fixed tick count
+    ///     Get environment tick count in milliseconds. 64-bit, so it does not wrap in practice.
     /// </summary>
-    public static int TickCount => Environment.TickCount & int.MaxValue;
+    public static long TickCount64 => Environment.TickCount64;
 
     /// <summary>
-    ///     Milliseconds from <paramref name="last"/> to <paramref name="now"/>, computed on the masked 32-bit tick.
+    ///     Milliseconds from <paramref name="last"/> to <paramref name="now"/>, computed on 64-bit ticks (DEF-05).
     /// </summary>
-    internal static int ElapsedSince(long last, long now) =>
-        unchecked((int)(now & int.MaxValue) - (int)(last & int.MaxValue));
+    internal static int ElapsedSince(long last, long now) => (int)Math.Clamp(now - last, 0, int.MaxValue);
 
     /// <summary>
     ///     Delay between component updater passes. Unchanged for now; see PERF-04.
@@ -150,28 +149,28 @@ public static class Kernel
 
     private static async Task ComponentUpdaterAsync()
     {
-        var lastTick = TickCount;
-        var lastClockTick = TickCount;
+        var lastTick = TickCount64;
+        var lastClockTick = TickCount64;
 
         while (!_updaterTokenSource.IsCancellationRequested)
         {
             await Task.Delay(ComponentUpdaterDelay(Game.Ready));
 
-            if (TickCount - lastClockTick >= 1000)
+            if (TickCount64 - lastClockTick >= 1000)
             {
-                lastClockTick = TickCount;
+                lastClockTick = TickCount64;
                 EventManager.FireEvent("OnClock");
             }
 
             if (!Game.Ready)
             {
-                lastTick = TickCount;
+                lastTick = TickCount64;
                 continue;
             }
 
             try
             {
-                var elapsed = TickCount - lastTick;
+                var elapsed = ElapsedSince(lastTick, TickCount64);
 
                 Game.Player.Update(elapsed);
                 Game.Player.Transport?.Update(elapsed);
@@ -184,7 +183,7 @@ public static class Kernel
 
                 EventManager.FireEvent("OnTick");
 
-                lastTick = TickCount;
+                lastTick = TickCount64;
             }
             catch (Exception e)
             {

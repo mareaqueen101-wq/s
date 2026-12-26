@@ -9,7 +9,7 @@ public class Growth : Cos
     /// <summary>
     ///     Hunger last tick
     /// </summary>
-    private int _lastHungerTick;
+    private long _lastHungerTick;
 
     /// <summary>
     ///     Gets or sets the current hunger points.
@@ -85,10 +85,10 @@ public class Growth : Cos
     /// </summary>
     public override bool Update(int delta)
     {
-        if (Kernel.TickCount - _lastHungerTick > 3000)
+        if (Kernel.TickCount64 - _lastHungerTick > 3000)
         {
             CurrentHungerPoints--;
-            _lastHungerTick = Kernel.TickCount;
+            _lastHungerTick = Kernel.TickCount64;
             EventManager.FireEvent("OnGrowthHungerUpdate");
         }
 

@@ -15,7 +15,7 @@ internal class TargetBundle : IBundle
 
     #region Fields
 
-    private Dictionary<uint, int> _blacklist;
+    private Dictionary<uint, long> _blacklist;
 
     #endregion Fields
 
@@ -41,7 +41,7 @@ internal class TargetBundle : IBundle
 
         Bundles.Movement.LastEntityWasBehindObstacle = true;
 
-        if (_blacklist?.TryAdd(selectedEntityUniqueId, Kernel.TickCount) == true)
+        if (_blacklist?.TryAdd(selectedEntityUniqueId, Kernel.TickCount64) == true)
             Log.Debug($"Add mob [{selectedEntityUniqueId} to blacklist for {BLACKLIST_TIMEOUT}ms");
     }
 
@@ -71,7 +71,7 @@ internal class TargetBundle : IBundle
         _blacklist?.RemoveAll(
             (uniqueId, tick) =>
             {
-                var flag = Kernel.TickCount - tick > BLACKLIST_TIMEOUT;
+                var flag = Kernel.TickCount64 - tick > BLACKLIST_TIMEOUT;
                 if (flag)
                     Log.Debug($"Removed mob [{uniqueId} from blacklist!");
 
@@ -215,7 +215,7 @@ internal class TargetBundle : IBundle
     /// </summary>
     public void Refresh()
     {
-        _blacklist = new Dictionary<uint, int>(8);
+        _blacklist = new Dictionary<uint, long>(8);
     }
 
     public void Stop()

@@ -9,7 +9,7 @@ internal class AttackBundle : IBundle
     /// <summary>
     ///     The last tick count for checking func call
     /// </summary>
-    private int _lastTick = Kernel.TickCount;
+    private long _lastTick = Kernel.TickCount64;
 
     /// <summary>
     ///     Invokes this instance.
@@ -70,10 +70,10 @@ internal class AttackBundle : IBundle
         )
             SkillManager.ImbueSkill.Cast(buff: true);
 
-        if (Kernel.TickCount - _lastTick < 500)
+        if (Kernel.TickCount64 - _lastTick < 500)
             return;
 
-        _lastTick = Kernel.TickCount;
+        _lastTick = Kernel.TickCount64;
 
         //if (Game.Player.InAction && !SkillManager.IsLastCastedBasic)
         //  return;
