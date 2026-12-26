@@ -174,6 +174,8 @@ public sealed class BotManager : IDisposable
             if (_instances.ContainsKey(copy.Id))
                 throw new InvalidOperationException($"A character with ID '{copy.Id}' already exists.");
 
+            // DAT-03 write order: the config is written before the manifest entry. A crash between the two leaves an
+            // orphan config file that nothing references. It never leaves an entry without a config.
             _store.SaveConfiguration(copy.Id, config);
             _manifest.Characters.Add(copy.Clone());
             _store.SaveManifest(_manifest);
@@ -329,6 +331,8 @@ public sealed class BotManager : IDisposable
                 removed = false;
             else
             {
+                // DAT-03 write order: the entry is removed and saved before the config file is deleted (below). A crash
+                // in between leaves an orphan file, never an entry whose config is missing.
                 _manifest.Characters.RemoveAt(index);
                 _store.SaveManifest(_manifest);
                 removed = true;

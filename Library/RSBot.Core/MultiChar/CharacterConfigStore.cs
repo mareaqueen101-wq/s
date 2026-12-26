@@ -46,6 +46,9 @@ public sealed class CharacterConfigStore
     private volatile bool _manifestUnreadable;
     private readonly ConcurrentDictionary<string, byte> _unreadableConfigPaths = new(StringComparer.OrdinalIgnoreCase);
 
+    // DAT-03: a missing config file is reported once per file per app session, not on every load.
+    private static readonly ConcurrentDictionary<string, byte> _missingWarned = new(StringComparer.OrdinalIgnoreCase);
+
     public CharacterConfigStore(string configurationsRoot, string userDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(configurationsRoot);
@@ -178,11 +181,19 @@ public sealed class CharacterConfigStore
 
             try
             {
-                var read = ConfigFileLock.TryWithFileLock(
-                    path,
-                    () => File.Exists(path) ? ConfigFileLock.ReadAllTextWithRetry(path) : null,
-                    out var json
-                );
+                var missing = false;
+                Func<string> readJson = () =>
+                {
+                    if (!File.Exists(path))
+                    {
+                        missing = true;
+                        return null;
+                    }
+
+                    return ConfigFileLock.ReadAllTextWithRetry(path);
+                };
+
+                var read = ConfigFileLock.TryWithFileLock(path, readJson, out var json);
                 if (!read)
                 {
                     _unreadableConfigPaths[path] = 0;
@@ -191,6 +202,15 @@ public sealed class CharacterConfigStore
                 }
 
                 _unreadableConfigPaths.TryRemove(path, out _);
+                if (missing)
+                {
+                    // The character is listed but its file is gone: defaults are used, and the user is told which file.
+                    if (_missingWarned.TryAdd(path, 0))
+                        warning = $"Character config '{characterId}' has no file at '{path}': using default settings.";
+
+                    return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
+                }
+
                 if (string.IsNullOrWhiteSpace(json))
                     return new CharacterConfiguration { CharacterId = characterId, Settings = new() };
 
