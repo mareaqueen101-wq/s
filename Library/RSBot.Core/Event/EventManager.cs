@@ -15,7 +15,7 @@ public class EventManager
 
     /// <summary>
     ///     True on the packet dispatcher thread. The packet loop sets it. Events fired on that thread are dispatched
-    ///     asynchronously (SIL-03). Seam: not used by dispatch yet.
+    ///     asynchronously (SIL-03).
     /// </summary>
     public static bool IsPacketThread
     {
