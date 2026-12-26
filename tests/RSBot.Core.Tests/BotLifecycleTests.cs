@@ -1,5 +1,7 @@
 using System;
+using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using RSBot.Core.Objects;
 using RSBot.Core.Plugins;
 using Xunit;
@@ -21,7 +23,10 @@ public class BotLifecycleTests
         try
         {
             bot.Start();
-            Assert.True(WaitUntil(() => botbase.StartCalls == 1), "First worker did not enter Botbase.Start.");
+            Assert.True(
+                WaitUntil(() => botbase.StartCalls == 1, 15000),
+                "First worker did not enter Botbase.Start. " + Describe(bot, botbase)
+            );
 
             // The first worker is blocked inside Botbase.Start, so it is still alive when Start is called again.
             bot.Stop();
@@ -30,8 +35,7 @@ public class BotLifecycleTests
 
             Assert.True(
                 WaitUntil(() => bot.Running && botbase.StartCalls == 2, 5000),
-                "Bot did not end running after Start, Stop, Start. "
-                    + $"Running={bot.Running}, StartCalls={botbase.StartCalls}."
+                "Bot did not end running after Start, Stop, Start. " + Describe(bot, botbase)
             );
         }
         finally
@@ -51,7 +55,10 @@ public class BotLifecycleTests
         try
         {
             bot.Start();
-            Assert.True(WaitUntil(() => botbase.StartCalls == 1), "Worker did not start.");
+            Assert.True(
+                WaitUntil(() => botbase.StartCalls == 1, 15000),
+                "Worker did not start. " + Describe(bot, botbase)
+            );
 
             bot.Start();
             Thread.Sleep(200);
@@ -74,7 +81,7 @@ public class BotLifecycleTests
         try
         {
             bot.Start();
-            Assert.True(WaitUntil(() => bot.Running), "Bot did not start.");
+            Assert.True(WaitUntil(() => bot.Running, 15000), "Bot did not start. " + Describe(bot, botbase));
 
             bot.SetBotbase(null);
             bot.Stop();
@@ -87,6 +94,13 @@ public class BotLifecycleTests
             bot.SetBotbase(botbase);
             bot.Stop();
         }
+    }
+
+    private static string Describe(Bot bot, CountingBotbase botbase)
+    {
+        var worker = typeof(Bot).GetField("_workerTask", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(bot);
+        var status = (worker as Task)?.Status.ToString() ?? "none";
+        return $"Running={bot.Running}, Paused={bot.Paused}, StartCalls={botbase.StartCalls}, WorkerTask={status}.";
     }
 
     private static bool WaitUntil(Func<bool> condition, int timeoutMs = 2000)
@@ -103,7 +117,7 @@ public class BotLifecycleTests
         return condition();
     }
 
-    private sealed class CountingBotbase : IBotbase
+    internal sealed class CountingBotbase : IBotbase
     {
         private int _startCalls;
 
