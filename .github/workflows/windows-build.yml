@@ -565,7 +565,7 @@ jobs:
             }
             catch { $failed = $true }
             if (-not $failed) { throw 'git log failed, but generate_changelog.ps1 did not fail.' }
-            Write-Output 'Git failure OK: the script failed.'
+            Write-Output "::notice title=git failure test::Passed: the script failed as required. LASTEXITCODE is $LASTEXITCODE."
           }
           catch {
             $msg = $_.Exception.Message -replace "`r?`n", ' '
@@ -573,6 +573,9 @@ jobs:
             throw
           }
           finally { Pop-Location }
+          # Every assertion above has run. The git call that failed on purpose leaves a non-zero LASTEXITCODE, which
+          # would otherwise fail this step on its own.
+          exit 0
 
       - name: Check commit_log.md (and self-test that an empty file fails)
         if: ${{ !cancelled() }}
