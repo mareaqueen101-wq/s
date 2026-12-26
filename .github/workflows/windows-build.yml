@@ -1,0 +1,491 @@
+name: Windows Build & Validation
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+      - "release/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_XMLDOC_MODE: skip
+  TARGET_FRAMEWORK: net10.0-windows
+  TARGET_ARCH: x86
+  SOLUTION_FILE: OasisBot.sln
+  TEST_PROJECT: tests/RSBot.Core.Tests/RSBot.Core.Tests.csproj
+
+jobs:
+  windows-ci:
+    name: Build, Test & Validate (Windows x86)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      # Stage 1 — Checkout
+      - name: Checkout repository and submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      # Stage 2 — Environment
+      - name: Setup .NET 10 SDK (x64)
+        id: setup_dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          dotnet-quality: ga
+          cache: true
+          cache-dependency-path: |
+            global.json
+            .config/dotnet-tools.json
+            **/*.csproj
+
+      - name: Install .NET 10 Windows Desktop Runtime (x86) for test host and app execution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installScript = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          $x64Root = if ($env:DOTNET_ROOT -and (Test-Path $env:DOTNET_ROOT)) { $env:DOTNET_ROOT } else { Join-Path $env:ProgramFiles 'dotnet' }
+          $x64NetCoreDir = Join-Path $x64Root 'shared\Microsoft.NETCore.App'
+          $targetVer = (Get-ChildItem -Path $x64NetCoreDir -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^10\.0\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1).Name
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installScript
+          if ($targetVer) {
+            Write-Host "Installing x86 .NET and Windows Desktop runtimes matching x64 version: $targetVer"
+            & $installScript -Runtime dotnet -Version $targetVer -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $installScript -Runtime windowsdesktop -Version $targetVer -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            & $installScript -Runtime dotnet -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $installScript -Runtime windowsdesktop -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "DOTNET_ROOT(x86)=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DOTNET_ROOT_X86=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $installed = (& (Join-Path $x86Root 'dotnet.exe') --list-runtimes | Where-Object { $_ -match ' 10\.0\.' }) -join '; '
+          Write-Host "Installed x86 .NET 10 runtimes: $installed"
+          Write-Host "::notice title=x86 Runtime::target=$targetVer | x64Root=$x64Root | $installed"
+
+      - name: Setup MSBuild.exe
+        id: setup_msbuild
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Verify toolchain (SDK, MSBuild, C++ v145 / Win32)
+        id: verify_env
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdkVersion = (dotnet --version).Trim()
+          "sdk_version=$sdkVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          dotnet --info
+          $msbuildVer = (msbuild -version | Select-Object -Last 1).Trim()
+
+          $vsWhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vsWhere)) {
+            throw "vswhere.exe not found at $vsWhere"
+          }
+          $vsInstall = & $vsWhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ([string]::IsNullOrWhiteSpace($vsInstall)) {
+            throw "Visual Studio C++ x86/x64 build tools were not found on runner."
+          }
+          Write-Host "Visual Studio installation: $vsInstall"
+          if (-not (Test-Path 'SDUI\SDUI\SDUI.csproj')) {
+            throw "SDUI submodule is missing. Verify recursive submodule checkout."
+          }
+          $sduiCommit = (git -C SDUI rev-parse HEAD).Trim()
+          Write-Host "SDUI submodule commit: $sduiCommit"
+          Write-Host "::notice title=Toolchain::SDK=$sdkVersion | MSBuild=$msbuildVer | SDUI=$sduiCommit"
+
+      # Stage 3 — Restore
+      - name: Restore solution dependencies
+        id: restore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet restore $env:SOLUTION_FILE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Stage 4 — Static validation
+      - name: Restore local .NET tools and check CSharpier formatting
+        id: format
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $toolOut = (dotnet tool restore 2>&1 | Out-String)
+          $toolExit = $LASTEXITCODE
+          Write-Host $toolOut
+          if ($toolExit -ne 0) {
+            $esc = ($toolOut.Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=dotnet tool restore failed::$esc"
+            exit $toolExit
+          }
+          $fmtOut = (dotnet tool run csharpier check . 2>&1 | Out-String)
+          $fmtExit = $LASTEXITCODE
+          Write-Host $fmtOut
+          if ($fmtExit -ne 0) {
+            $unformatted = @($fmtOut -split "`r?`n" | Where-Object { $_ -match '^Error ' })
+            $summary = if ($unformatted.Count -gt 0) {
+              "Unformatted files ($($unformatted.Count)):`n" + ($unformatted -join "`n")
+            } else {
+              $fmtOut.Trim()
+            }
+            $paths = @($unformatted | ForEach-Object { if ($_ -match '^Error\s+(.+?)\s+-\s+Was not formatted') { $Matches[1] } })
+            $diffText = ""
+            if ($paths.Count -gt 0 -and $paths.Count -le 5) {
+              $null = dotnet tool run csharpier format $paths 2>&1
+              $diffText = (git diff -- $paths | Out-String)
+              $null = git checkout -- $paths 2>&1
+              if ($diffText.Length -gt 2000) { $diffText = $diffText.Substring(0, 2000) }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($diffText)) {
+              $summary = "$summary`n$diffText"
+            }
+            $esc = ($summary -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
+            Write-Host "::error title=CSharpier check failed::$esc"
+            exit $fmtExit
+          }
+          Write-Host "::notice title=CSharpier::Formatting check passed."
+
+      # Stage 5 — Build (Debug & Release, x86 + native Win32)
+      - name: Build Debug (x86 + native Win32)
+        id: build_debug
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = (& .\scripts\build.ps1 -Configuration Debug -DoNotStart 2>&1 | Out-String)
+          $exit = $LASTEXITCODE
+          Write-Host $out
+          if ($exit -ne 0) {
+            $errs = ($out -split "`r?`n" | Where-Object { $_ -match ': (fatal )?error |Build failed|XigncodeHost build failed' } | Select-Object -First 25) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($errs)) { $errs = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n" }
+            $esc = ($errs -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=Debug Build failed::$esc"
+            exit $exit
+          }
+          $warns = @($out -split "`r?`n" | Where-Object { $_ -match ': warning ' }).Count
+          Write-Host "::notice title=Debug Build::Passed (warning lines: $warns)."
+
+      - name: Build Release (x86 + native Win32)
+        id: build_release
+        if: ${{ !cancelled() && steps.build_debug.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = (& .\scripts\build.ps1 -Configuration Release -Clean -DoNotStart 2>&1 | Out-String)
+          $exit = $LASTEXITCODE
+          Write-Host $out
+          if ($exit -ne 0) {
+            $errs = ($out -split "`r?`n" | Where-Object { $_ -match ': (fatal )?error |Build failed|XigncodeHost build failed' } | Select-Object -First 25) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($errs)) { $errs = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n" }
+            $esc = ($errs -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=Release Build failed::$esc"
+            exit $exit
+          }
+
+          $requiredOutputs = @(
+            'Build\OasisBot.exe',
+            'Build\RSBot.Core.dll',
+            'Build\RSBot.FileSystem.dll',
+            'Build\Client.Library.dll',
+            'Build\XigncodeHost.exe'
+          )
+          foreach ($item in $requiredOutputs) {
+            if (-not (Test-Path $item)) {
+              Write-Host "::error title=Release Output Missing::$item"
+              exit 1
+            }
+          }
+
+          $botDlls = @(Get-ChildItem 'Build\Data\Bots' -Filter '*.dll' -ErrorAction SilentlyContinue)
+          $pluginDlls = @(Get-ChildItem 'Build\Data\Plugins' -Filter '*.dll' -ErrorAction SilentlyContinue)
+          Write-Host "Botbases built: $($botDlls.Count), Plugins built: $($pluginDlls.Count)"
+          if ($botDlls.Count -eq 0 -or $pluginDlls.Count -eq 0) {
+            Write-Host "::error title=Release Output Missing::Expected botbase and plugin DLLs under Build\Data."
+            exit 1
+          }
+          $warns = @($out -split "`r?`n" | Where-Object { $_ -match ': warning ' }).Count
+          Write-Host "::notice title=Release Build::Passed (bots=$($botDlls.Count), plugins=$($pluginDlls.Count), warning lines=$warns)."
+
+      # Stage 6 — Tests (Core headless tests, no WinForms window launched)
+      - name: Run Core unit and regression tests
+        id: tests
+        timeout-minutes: 3
+        if: ${{ !cancelled() && steps.build_release.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          $env:DOTNET_ROOT = $x86Root
+          $env:DOTNET_ROOT_X86 = $x86Root
+          $testExe = 'tests\RSBot.Core.Tests\bin\x86\Release\net10.0-windows\RSBot.Core.Tests.exe'
+          if (-not (Test-Path $testExe)) {
+            $msg = "Expected Release x86 test executable not found at $testExe"
+            Write-Host "::error title=Core Tests failed::$msg"
+            exit 1
+          }
+          $testLog = Join-Path $env:RUNNER_TEMP 'core-tests.log'
+          $errLog = Join-Path $env:RUNNER_TEMP 'core-tests.err'
+          $proc = Start-Process -FilePath $testExe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $testLog -RedirectStandardError $errLog
+          $finished = $proc.WaitForExit(60000)
+          if (-not $finished) {
+            try { $proc.Kill($true) } catch {}
+            $exit = -999
+          } else {
+            $exit = $proc.ExitCode
+          }
+          $out = ''
+          if (Test-Path $testLog) { $out += (Get-Content -Path $testLog -Raw) }
+          if (Test-Path $errLog) { $out += "`n" + (Get-Content -Path $errLog -Raw) }
+          Write-Host $out
+          $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 25) -join "`n"
+          if ($exit -ne 0) {
+            $diag = "exit=$exit"
+            if (-not [string]::IsNullOrWhiteSpace($tail)) { $diag = "$diag | $tail" }
+            # The combined message above is cut off, so list each failed test separately: one annotation per name
+            # (up to 50) and the full list in the job summary. Names come from xunit's "failed <name> (<time>)" lines.
+            $plain = $out -replace "`e\[[0-9;]*m", ''
+            $failedTests = @(
+              $plain -split "`r?`n" |
+                ForEach-Object { if ($_ -match '^\s*failed\s+(\S.*?)(\s+\([\d.,]+\s*m?s\))?\s*$') { $Matches[1] } } |
+                Select-Object -Unique
+            )
+            if ($failedTests.Count -gt 0) {
+              $listLines = @("### Failed Core tests ($($failedTests.Count))", '')
+              $listLines += @($failedTests | ForEach-Object { "- ``$_``" })
+              $listLines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+              foreach ($name in ($failedTests | Select-Object -First 50)) {
+                $escName = ($name -replace '%', '%25')
+                Write-Host "::error title=Failed test::$escName"
+              }
+            }
+            try {
+              $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = @(1, 2) } -MaxEvents 10 -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProviderName -match 'Runtime|Application Error|Windows Error' } |
+                Select-Object -First 2
+              if ($ev) {
+                $evText = ($ev | ForEach-Object { ($_.ProviderName + ": " + (($_.Message -split "`r?`n" | Select-Object -First 6) -join " ")) }) -join " || "
+                $diag = "$diag | $evText"
+              }
+            } catch {}
+            # Bisect test classes with a 20s timeout each to pinpoint hangs or native crashes.
+            try {
+              $classes = @(
+                'AssistantBotConfigTests', 'CommandCenterTests', 'ConfigTests', 'EventManagerTests',
+                'HardeningRegressionTests', 'MultiCharTests', 'MultiCharPhase2Tests', 'MultiCharPhase3Tests',
+                'MultiCharPhase4Tests', 'PacketAndFileReaderTests', 'ProfileManagerTests', 'RepairHammerTests',
+                'SummaryOverlayTests', 'UiDesignAndPerfTests'
+              )
+              $bad = @()
+              foreach ($cls in $classes) {
+                $cp = Start-Process -FilePath $testExe -ArgumentList @('--filter-class', "RSBot.Core.Tests.$cls") `
+                  -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "$cls.out") `
+                  -RedirectStandardError (Join-Path $env:RUNNER_TEMP "$cls.err")
+                if (-not $cp.WaitForExit(20000)) {
+                  try { $cp.Kill($true) } catch {}
+                  $bad += "$cls(TIMEOUT)"
+                } elseif ($cp.ExitCode -ne 0) {
+                  $bad += "$cls($($cp.ExitCode))"
+                }
+              }
+              if ($bad.Count -gt 0) { $diag = "$diag | FAIL_CLASSES: $($bad -join ', ')" }
+            } catch {}
+            $esc = ($diag -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3800) { $esc = $esc.Substring(0, 3800) }
+            Write-Host "::error title=Core Tests failed::$esc"
+            exit 1
+          }
+          $benchFile = Join-Path $env:TEMP 'oasisbot-phase3-bench.txt'
+          if (Test-Path $benchFile) {
+            $benchText = (Get-Content -Path $benchFile -Raw).Trim()
+            $tail = "$tail`n$benchText"
+          }
+          $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+          if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+          Write-Host "::notice title=Core Tests::$esc"
+
+      # Keeps the complete Core test output (stdout and stderr) for failed-test names, even when tests fail.
+      - name: Upload Core test output
+        id: upload_test_output
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-test-output
+          path: |
+            ${{ runner.temp }}/core-tests.log
+            ${{ runner.temp }}/core-tests.err
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Stage 7 — Security (dependency vulnerability audit across all managed .csproj files)
+      - name: Audit NuGet packages for known vulnerabilities
+        id: security
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $csprojs = @(Get-ChildItem -Path . -Recurse -Filter '*.csproj' -File |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj|Build)[\\/]' -and $_.FullName -notmatch '[\\/]SDUI[\\/]Examples[\\/]' } |
+            Sort-Object FullName)
+          Write-Host "Auditing $($csprojs.Count) managed .csproj projects (skipping native .vcxproj projects)..."
+
+          $findings = @()
+          $auditErrors = @()
+          foreach ($proj in $csprojs) {
+            $rel = [System.IO.Path]::GetRelativePath((Get-Location).Path, $proj.FullName)
+            $reportPath = Join-Path $env:RUNNER_TEMP ("vuln-" + [Guid]::NewGuid().ToString('N') + ".json")
+            $stderrPath = $reportPath + ".err"
+            dotnet list $proj.FullName package --vulnerable --include-transitive --format json 1> $reportPath 2> $stderrPath
+            $listExit = $LASTEXITCODE
+            if ($listExit -ne 0) {
+              $rawErr = (Get-Content $stderrPath -Raw -ErrorAction SilentlyContinue)
+              $rawOut = (Get-Content $reportPath -Raw -ErrorAction SilentlyContinue)
+              $auditErrors += "${rel}: exit=$listExit $rawErr $rawOut".Trim()
+              continue
+            }
+            $rawJson = Get-Content $reportPath -Raw
+            try {
+              $report = $rawJson | ConvertFrom-Json
+            } catch {
+              $auditErrors += "${rel}: JSON parse error: $($_.Exception.Message)"
+              continue
+            }
+            foreach ($project in $report.projects) {
+              foreach ($fw in ($project.frameworks | Where-Object { $_ -ne $null })) {
+                foreach ($pkg in @($fw.topLevelPackages) + @($fw.transitivePackages)) {
+                  if ($null -eq $pkg) { continue }
+                  foreach ($vuln in @($pkg.vulnerabilities)) {
+                    if ($null -eq $vuln) { continue }
+                    $findings += [pscustomobject]@{
+                      Project  = [System.IO.Path]::GetFileName($project.path)
+                      TFM      = $fw.framework
+                      Package  = $pkg.id
+                      Version  = $pkg.resolvedVersion
+                      Severity = $vuln.severity
+                      Advisory = $vuln.advisoryurl
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if ($auditErrors.Count -gt 0) {
+            $errMsg = ($auditErrors | Select-Object -First 10) -join "`n"
+            Write-Host $errMsg
+            $esc = ($errMsg -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 2500) { $esc = $esc.Substring(0, 2500) }
+            Write-Host "::error title=NuGet Audit errors ($($auditErrors.Count))::$esc"
+            exit 1
+          }
+
+          # Summarize findings and deduplicate entries only for the concise annotation text
+          $highOrCritical = @($findings | Where-Object { $_.Severity -in @('High', 'Critical') })
+          $summaryText = "Projects=$($csprojs.Count), Total=$($findings.Count), HighOrCritical=$($highOrCritical.Count)"
+          "security_status=$summaryText" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          if ($findings.Count -gt 0) {
+            $tbl = ($findings | Format-Table -AutoSize | Out-String).Trim()
+            Write-Host "Vulnerable package findings:`n$tbl"
+            $unique = @($findings | Sort-Object Package, Version, Severity -Unique)
+            $detail = ($unique | Select-Object -First 10 | ForEach-Object { "$($_.Package) $($_.Version) [$($_.Severity)] ($($_.Advisory))" }) -join '; '
+          } else {
+            Write-Host "No vulnerable NuGet packages reported."
+            $detail = "No vulnerable NuGet packages reported."
+          }
+
+          if ($highOrCritical.Count -gt 0) {
+            Write-Host "::error title=NuGet Audit failed::$summaryText | $detail"
+            exit 1
+          }
+          Write-Host "::notice title=NuGet Audit::$summaryText | $detail"
+
+      # Stage 8 — Artifacts (distributable Release package only; exclude symbols/temp/user files)
+      - name: Stage Release distributable files
+        id: stage_artifact
+        if: ${{ success() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stageDir = Join-Path $env:RUNNER_TEMP 'oasisbot-release-stage'
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          New-Item -ItemType Directory -Path $stageDir | Out-Null
+
+          Get-ChildItem -Path 'Build' -Recurse -File | ForEach-Object {
+            $relative = [System.IO.Path]::GetRelativePath((Resolve-Path 'Build').Path, $_.FullName)
+            if ($relative -match '^(User)[\\/]' -or $_.Extension -in @('.pdb', '.tmp', '.log', '.iobj', '.ipdb')) {
+              return
+            }
+            $dest = Join-Path $stageDir $relative
+            $destDir = Split-Path -Parent $dest
+            if (-not (Test-Path $destDir)) {
+              New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+            }
+            Copy-Item -Path $_.FullName -Destination $dest -Force
+          }
+
+          $artifactName = "OasisBot-$env:TARGET_FRAMEWORK-$env:TARGET_ARCH-Release"
+          "artifact_name=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "stage_dir=$stageDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Staged artifact directory: $stageDir"
+
+      - name: Upload Release build artifact
+        id: upload_artifact
+        if: ${{ success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage_artifact.outputs.artifact_name }}
+          path: ${{ steps.stage_artifact.outputs.stage_dir }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # Stage 9 — Summary
+      - name: Write workflow summary
+        if: always()
+        shell: pwsh
+        run: |
+          $summary = @(
+            "### OasisBot Windows CI Summary",
+            "",
+            "| Field | Value |",
+            "| --- | --- |",
+            "| Target Framework | ``$env:TARGET_FRAMEWORK`` |",
+            "| Target Architecture | ``$env:TARGET_ARCH`` (native C++: ``Win32``) |",
+            "| SDK Version | ``${{ steps.verify_env.outputs.sdk_version || 'unavailable' }}`` |",
+            "| Configurations | ``Debug``, ``Release`` |",
+            "| Restore | ``${{ steps.restore.outcome }}`` |",
+            "| Formatting (CSharpier) | ``${{ steps.format.outcome }}`` |",
+            "| Debug Build | ``${{ steps.build_debug.outcome }}`` |",
+            "| Release Build | ``${{ steps.build_release.outcome }}`` |",
+            "| Core Tests (MTP / xunit.v3) | ``${{ steps.tests.outcome }}`` |",
+            "| NuGet Security Audit | ``${{ steps.security.outcome }}`` (${{ steps.security.outputs.security_status || 'not run' }}) |",
+            "| Artifact | ``${{ steps.stage_artifact.outputs.artifact_name || 'not uploaded' }}`` (``${{ steps.upload_artifact.outcome }}``) |"
+          )
+          $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

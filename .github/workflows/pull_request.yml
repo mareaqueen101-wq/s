@@ -1,0 +1,83 @@
+name: Pull Request
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install .NET 10 SDK (x64)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          dotnet-quality: ga
+          cache: true
+          cache-dependency-path: |
+            global.json
+            .config/dotnet-tools.json
+            **/*.csproj
+
+      - name: Install .NET 10 Windows Desktop Runtime (x86)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installScript = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installScript
+          & $installScript -Runtime windowsdesktop -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "DOTNET_ROOT(x86)=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DOTNET_ROOT_X86=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Setup MSBuild.exe
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Handle dependencies
+        run: dotnet restore OasisBot.sln
+
+      - name: Run CSharpier
+        shell: pwsh
+        run: |
+          dotnet tool restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool run csharpier check .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the application
+        shell: pwsh
+        run: |
+          msbuild /p:Configuration=Release /p:Platform=x86 OasisBot.sln
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild /p:Configuration=Release /p:Platform=Win32 Library/RSBot.XigncodeHost/XigncodeHost.vcxproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Core tests
+        shell: pwsh
+        run: |
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          $env:DOTNET_ROOT = $x86Root
+          $env:DOTNET_ROOT_X86 = $x86Root
+          $testExe = 'tests\RSBot.Core.Tests\bin\x86\Release\net10.0-windows\RSBot.Core.Tests.exe'
+          if (-not (Test-Path $testExe)) { throw "Expected Release x86 test executable not found at $testExe" }
+          & $testExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

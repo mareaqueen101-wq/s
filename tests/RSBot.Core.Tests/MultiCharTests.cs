@@ -1,0 +1,542 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using RSBot.Core;
+using RSBot.Core.MultiChar;
+using RSBot.Core.PlayerConfigProfile;
+using Xunit;
+
+namespace RSBot.Core.Tests;
+
+[Collection("GlobalConfigIsolation")]
+public sealed class MultiCharTests : IDisposable
+{
+    private readonly string _tempRoot;
+    private readonly string _configRoot;
+    private readonly string _userRoot;
+
+    public MultiCharTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"OasisBot_MultiCharTests_{Guid.NewGuid():N}");
+        _configRoot = Path.Combine(_tempRoot, "Configurations");
+        _userRoot = Path.Combine(_tempRoot, "User");
+        Directory.CreateDirectory(_configRoot);
+        Directory.CreateDirectory(_userRoot);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempRoot))
+                Directory.Delete(_tempRoot, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup of isolated test directory.
+        }
+    }
+
+    private sealed class FakeBotRuntime : IBotInstanceRuntime
+    {
+        private int _startCalls;
+        private int _stopCalls;
+        private int _pauseCalls;
+        private int _resumeCalls;
+
+        public bool IsCurrentProcess { get; init; }
+        public bool SupportsPause { get; init; } = true;
+        public BotInstanceStatus ReportedStatus { get; set; } = BotInstanceStatus.Stopped;
+        public int ReportedPid { get; set; } = 1234;
+        public long ReportedMemory { get; set; } = 64 * 1024 * 1024;
+        public string ReportedArea { get; set; } = "Jangan";
+        public int ReportedHp { get; set; } = 1000;
+        public int ReportedMaxHp { get; set; } = 1200;
+        public int ReportedMp { get; set; } = 800;
+        public int ReportedMaxMp { get; set; } = 1000;
+        public Exception StartException { get; set; }
+        public Exception StopException { get; set; }
+        public Exception PollException { get; set; }
+        public int StartDelayMs { get; set; }
+        public CharacterConfiguration LastConfiguration { get; private set; }
+
+        public int StartCalls => Volatile.Read(ref _startCalls);
+        public int StopCalls => Volatile.Read(ref _stopCalls);
+        public int PauseCalls => Volatile.Read(ref _pauseCalls);
+        public int ResumeCalls => Volatile.Read(ref _resumeCalls);
+
+        public event Action<string, LogLevel> LogEmitted;
+
+        public async Task StartAsync(
+            CharacterProfile profile,
+            CharacterConfiguration configuration,
+            CancellationToken token
+        )
+        {
+            Interlocked.Increment(ref _startCalls);
+            LastConfiguration = configuration?.DeepClone();
+
+            if (StartDelayMs > 0)
+                await Task.Delay(StartDelayMs, token).ConfigureAwait(false);
+
+            if (StartException != null)
+                throw StartException;
+
+            ReportedStatus = BotInstanceStatus.Running;
+            LogEmitted?.Invoke($"Fake started {profile.CharacterName}", LogLevel.Notify);
+        }
+
+        public Task StopAsync(CancellationToken token)
+        {
+            Interlocked.Increment(ref _stopCalls);
+            if (StopException != null)
+                throw StopException;
+
+            ReportedStatus = BotInstanceStatus.Stopped;
+            LogEmitted?.Invoke("Fake stopped", LogLevel.Notify);
+            return Task.CompletedTask;
+        }
+
+        public Task PauseAsync(CancellationToken token)
+        {
+            Interlocked.Increment(ref _pauseCalls);
+            if (!SupportsPause)
+                throw new NotSupportedException("Pause unsupported.");
+
+            ReportedStatus = BotInstanceStatus.Paused;
+            return Task.CompletedTask;
+        }
+
+        public Task ResumeAsync(CancellationToken token)
+        {
+            Interlocked.Increment(ref _resumeCalls);
+            if (!SupportsPause)
+                throw new NotSupportedException("Resume unsupported.");
+
+            ReportedStatus = BotInstanceStatus.Running;
+            return Task.CompletedTask;
+        }
+
+        public BotRuntimePollResult PollStatus()
+        {
+            if (PollException != null)
+                throw PollException;
+
+            return new BotRuntimePollResult
+            {
+                Status = ReportedStatus,
+                ProcessId = ReportedStatus == BotInstanceStatus.Stopped ? 0 : ReportedPid,
+                MemoryBytes = ReportedStatus == BotInstanceStatus.Stopped ? 0 : ReportedMemory,
+                ActivityState = ReportedStatus == BotInstanceStatus.Running ? "Hunting" : string.Empty,
+                AreaName = ReportedArea,
+                Level = 90,
+                Health = ReportedHp,
+                MaxHealth = ReportedMaxHp,
+                Mana = ReportedMp,
+                MaxMana = ReportedMaxMp,
+            };
+        }
+
+        public void EmitLog(string message, LogLevel level) => LogEmitted?.Invoke(message, level);
+
+        public void Dispose() { }
+    }
+
+    private static CharacterProfile MakeProfile(
+        string name,
+        string server = "Aege",
+        string profileName = "Default",
+        BotLaunchMode mode = BotLaunchMode.Headless
+    ) =>
+        new()
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            CharacterName = name,
+            ServerName = server,
+            ProfileName = profileName,
+            LaunchMode = mode,
+        };
+
+    [Fact]
+    public void ConfigurationIsolation_EditingOneCharacterNeverAffectsAnother()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+
+        var charA = manager.AddCharacter(MakeProfile("WarriorA"));
+        var charB = manager.AddCharacter(MakeProfile("WizardB"));
+
+        var cfgA = manager.GetConfiguration(charA.Id);
+        cfgA.Settings.Training.Areas.Add(
+            new TrainingAreaConfig
+            {
+                Name = "Alexandria",
+                Region = 24001,
+                Radius = 60,
+                IsActive = true,
+            }
+        );
+        cfgA.Settings.Protection.MinHpPotionPercent = 82;
+        cfgA.Settings.Skills.BuffSkills.Add(1001);
+        cfgA.Settings.Pickup.PickupEverything = true;
+        cfgA.Settings.Party.MasterCharacterName = "LeaderA";
+        manager.SaveConfiguration(charA.Id, cfgA);
+
+        // Mutate the caller's object after save to verify no shared reference leaks back.
+        cfgA.Settings.Protection.MinHpPotionPercent = 12;
+        cfgA.Settings.Skills.BuffSkills.Add(9999);
+
+        var loadedA = manager.GetConfiguration(charA.Id);
+        var loadedB = manager.GetConfiguration(charB.Id);
+
+        Assert.Equal("Alexandria", loadedA.Settings.Training.Areas[0].Name);
+        Assert.Equal(82, loadedA.Settings.Protection.MinHpPotionPercent);
+        Assert.Equal(new uint[] { 1001 }, loadedA.Settings.Skills.BuffSkills);
+        Assert.True(loadedA.Settings.Pickup.PickupEverything);
+        Assert.Equal("LeaderA", loadedA.Settings.Party.MasterCharacterName);
+
+        Assert.Empty(loadedB.Settings.Training.Areas);
+        Assert.Equal(75, loadedB.Settings.Protection.MinHpPotionPercent);
+        Assert.Empty(loadedB.Settings.Skills.BuffSkills);
+        Assert.False(loadedB.Settings.Pickup.PickupEverything);
+        Assert.Equal(string.Empty, loadedB.Settings.Party.MasterCharacterName);
+    }
+
+    [Fact]
+    public void LegacyMigration_ImportsOnceWithoutModifyingSourceFiles()
+    {
+        var legacyDir = Path.Combine(_userRoot, "MainProfile");
+        Directory.CreateDirectory(legacyDir);
+        var legacyFile = Path.Combine(legacyDir, "Troy_BowMan.json");
+        var originalSettings = new PlayerConfig.PlayerConfigProfile
+        {
+            Protection = new ProtectionConfig { MinHpPotionPercent = 66 },
+            Pickup = new PickupConfig { PickupGold = false },
+        };
+        var originalJson = JsonConvert.SerializeObject(originalSettings, Formatting.Indented);
+        File.WriteAllText(legacyFile, originalJson);
+
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+
+        var snapshots = manager.GetSnapshots();
+        Assert.Single(snapshots);
+        Assert.Equal("BowMan", snapshots[0].CharacterName);
+        Assert.Equal("Troy", snapshots[0].ServerName);
+        Assert.Equal("MainProfile", snapshots[0].ProfileName);
+
+        var importedConfig = manager.GetConfiguration(snapshots[0].InstanceId);
+        Assert.Equal(66, importedConfig.Settings.Protection.MinHpPotionPercent);
+        Assert.False(importedConfig.Settings.Pickup.PickupGold);
+
+        // Repeated imports are idempotent and leave legacy file untouched.
+        Assert.Equal(0, manager.ImportLegacyProfiles());
+        Assert.Equal(originalJson, File.ReadAllText(legacyFile));
+    }
+
+    [Fact]
+    public void CorruptFiles_AreBackedUpAndRecoverGracefully()
+    {
+        var store = new CharacterConfigStore(_configRoot, _userRoot);
+        Directory.CreateDirectory(_configRoot);
+        File.WriteAllText(store.ManifestPath, "{ invalid json");
+
+        var manifest = store.LoadManifest(out var manifestWarning);
+        Assert.NotNull(manifestWarning);
+        Assert.NotNull(manifest);
+        Assert.Empty(manifest.Characters);
+        Assert.True(File.Exists(store.ManifestPath + ".corrupt"));
+
+        var id = "abc123def456";
+        var charPath = store.GetCharacterConfigPath(id);
+        Directory.CreateDirectory(store.CharactersRoot);
+        File.WriteAllText(charPath, "<<<corrupt>>>");
+
+        var cfg = store.LoadConfiguration(id, out var cfgWarning);
+        Assert.NotNull(cfgWarning);
+        Assert.Equal(id, cfg.CharacterId);
+        Assert.NotNull(cfg.Settings);
+        Assert.True(File.Exists(charPath + ".corrupt"));
+    }
+
+    [Fact]
+    public void PathTraversalIds_AreRejected()
+    {
+        var store = new CharacterConfigStore(_configRoot, _userRoot);
+        Assert.Throws<ArgumentException>(() => store.GetCharacterConfigPath("../evil"));
+        Assert.Throws<ArgumentException>(() => store.GetCharacterConfigPath("..\\evil"));
+        Assert.Throws<ArgumentException>(() => store.GetCharacterConfigPath("CON"));
+        Assert.Throws<ArgumentException>(() => store.GetCharacterConfigPath("a/b"));
+        Assert.False(CharacterProfileValidator.IsValidCharacterId(""));
+        Assert.False(CharacterProfileValidator.IsValidCharacterId(".."));
+    }
+
+    [Fact]
+    public async Task RemoveCharacter_DeletesOnlyTargetConfigurationAndPreservesLegacy()
+    {
+        var legacyDir = Path.Combine(_userRoot, "Default");
+        Directory.CreateDirectory(legacyDir);
+
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+
+        var charA = manager.AddCharacter(MakeProfile("CharA"));
+        var charB = manager.AddCharacter(MakeProfile("CharB"));
+
+        // Write a legacy User/ config file for CharA after Load() (so auto-migration didn't duplicate it)
+        // and verify deleting CharA removes only Configurations/Characters/<idA>.json.
+        var legacyFile = Path.Combine(legacyDir, "Aege_CharA.json");
+        File.WriteAllText(legacyFile, "{}");
+
+        var pathA = manager.Store.GetCharacterConfigPath(charA.Id);
+        var pathB = manager.Store.GetCharacterConfigPath(charB.Id);
+        Assert.True(File.Exists(pathA));
+        Assert.True(File.Exists(pathB));
+
+        Assert.True(await manager.RemoveCharacterAsync(charA.Id));
+        Assert.False(File.Exists(pathA));
+        Assert.True(File.Exists(pathB));
+        Assert.True(File.Exists(legacyFile));
+        Assert.Single(manager.GetSnapshots());
+    }
+
+    [Fact]
+    public async Task LifecycleAndPauseSupport_WorkAsExpected()
+    {
+        var runtimes = new ConcurrentDictionary<string, FakeBotRuntime>();
+        using var manager = new BotManager(
+            _configRoot,
+            _userRoot,
+            (profile, _) =>
+            {
+                var rt = new FakeBotRuntime { SupportsPause = profile.LaunchMode == BotLaunchMode.AttachCurrent };
+                runtimes[profile.Id] = rt;
+                return rt;
+            }
+        );
+        manager.Load();
+
+        var local = manager.AddCharacter(MakeProfile("LocalChar", mode: BotLaunchMode.AttachCurrent));
+        var child = manager.AddCharacter(MakeProfile("ChildChar", mode: BotLaunchMode.Headless));
+
+        Assert.Equal(BotInstanceStatus.Running, (await manager.StartInstanceAsync(local.Id)).Status);
+        Assert.Equal(BotInstanceStatus.Paused, (await manager.PauseInstanceAsync(local.Id)).Status);
+        Assert.Equal(BotInstanceStatus.Running, (await manager.ResumeInstanceAsync(local.Id)).Status);
+        Assert.Equal(BotInstanceStatus.Running, (await manager.RestartInstanceAsync(local.Id)).Status);
+        Assert.Equal(BotInstanceStatus.Stopped, (await manager.StopInstanceAsync(local.Id)).Status);
+
+        Assert.Equal(2, runtimes[local.Id].StartCalls);
+        Assert.Equal(1, runtimes[local.Id].PauseCalls);
+        Assert.Equal(1, runtimes[local.Id].ResumeCalls);
+        Assert.Equal(2, runtimes[local.Id].StopCalls);
+
+        Assert.True((await manager.StartInstanceAsync(child.Id)).Success);
+        var unsupportedPause = await manager.PauseInstanceAsync(child.Id);
+        Assert.False(unsupportedPause.Success);
+        Assert.Contains("not supported", unsupportedPause.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DuplicateConcurrentStart_StartsRuntimeExactlyOnce()
+    {
+        FakeBotRuntime runtime = null;
+        using var manager = new BotManager(
+            _configRoot,
+            _userRoot,
+            (_, _) =>
+            {
+                runtime = new FakeBotRuntime { StartDelayMs = 60 };
+                return runtime;
+            }
+        );
+        manager.Load();
+
+        var profile = manager.AddCharacter(MakeProfile("Solo"));
+        var tasks = Enumerable.Range(0, 6).Select(_ => manager.StartInstanceAsync(profile.Id)).ToArray();
+        var results = await Task.WhenAll(tasks);
+
+        Assert.All(results, r => Assert.True(r.Success));
+        Assert.Equal(1, runtime.StartCalls);
+        Assert.Equal(BotInstanceStatus.Running, manager.GetSnapshot(profile.Id).Status);
+    }
+
+    [Fact]
+    public async Task ErrorIsolation_OneFailingCharacterDoesNotAffectOthers()
+    {
+        var runtimes = new ConcurrentDictionary<string, FakeBotRuntime>();
+        using var manager = new BotManager(
+            _configRoot,
+            _userRoot,
+            (profile, _) =>
+            {
+                var rt = new FakeBotRuntime
+                {
+                    StartException =
+                        profile.CharacterName == "Broken" ? new InvalidOperationException("Simulated failure") : null,
+                };
+                runtimes[profile.Id] = rt;
+                return rt;
+            }
+        );
+        manager.Load();
+
+        var broken = manager.AddCharacter(MakeProfile("Broken"));
+        var healthy = manager.AddCharacter(MakeProfile("Healthy"));
+
+        var startResults = await manager.StartAllAsync();
+        Assert.False(startResults.Single(r => r.InstanceId == broken.Id).Success);
+        Assert.True(startResults.Single(r => r.InstanceId == healthy.Id).Success);
+
+        Assert.Equal(BotInstanceStatus.Error, manager.GetSnapshot(broken.Id).Status);
+        Assert.Contains("Simulated failure", manager.GetSnapshot(broken.Id).LastError);
+        Assert.Equal(BotInstanceStatus.Running, manager.GetSnapshot(healthy.Id).Status);
+
+        runtimes[broken.Id].PollException = new IOException("Poll exploded");
+        var refreshed = manager.RefreshStatuses();
+        Assert.Equal(BotInstanceStatus.Error, refreshed.Single(s => s.InstanceId == broken.Id).Status);
+        Assert.Equal(BotInstanceStatus.Running, refreshed.Single(s => s.InstanceId == healthy.Id).Status);
+    }
+
+    [Fact]
+    public async Task MaxConcurrentInstances_EnforcesConfiguredLimit()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+        manager.SetMaxConcurrentInstances(2);
+
+        var c1 = manager.AddCharacter(MakeProfile("C1"));
+        var c2 = manager.AddCharacter(MakeProfile("C2"));
+        var c3 = manager.AddCharacter(MakeProfile("C3"));
+
+        Assert.True((await manager.StartInstanceAsync(c1.Id)).Success);
+        Assert.True((await manager.StartInstanceAsync(c2.Id)).Success);
+        var blocked = await manager.StartInstanceAsync(c3.Id);
+        Assert.False(blocked.Success);
+        Assert.Contains("limit reached", blocked.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+
+        // Removing the limit allows unlimited instances.
+        manager.SetMaxConcurrentInstances(0);
+        Assert.True((await manager.StartInstanceAsync(c3.Id)).Success);
+        Assert.Equal(3, manager.GetSummary().RunningCount);
+    }
+
+    [Fact]
+    public void CharacterLogBuffer_IsBoundedAndIsolated()
+    {
+        var buffer = new CharacterLogBuffer(capacity: 3);
+        buffer.Add("id1", "Alpha", LogLevel.Notify, "m1");
+        buffer.Add("id1", "Alpha", LogLevel.Warning, "m2");
+        buffer.Add("id1", "Alpha", LogLevel.Error, "m3");
+        buffer.Add("id1", "Alpha", LogLevel.Debug, "m4");
+
+        var entries = buffer.GetEntries();
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(new[] { "m2", "m3", "m4" }, entries.Select(e => e.Message).ToArray());
+
+        buffer.Clear();
+        Assert.Equal(0, buffer.Count);
+    }
+
+    [Fact]
+    public void ProcessBotRuntime_BuildArguments_MatchesOasisBotCli()
+    {
+        var headless = new CharacterProfile
+        {
+            Id = "id1",
+            CharacterName = "Hunter One",
+            ServerName = "Troy",
+            ProfileName = "FarmProfile",
+            AccountName = "acc1",
+            LaunchMode = BotLaunchMode.Headless,
+        };
+        var args = ProcessBotRuntime.BuildArguments(headless);
+        Assert.Equal(
+            new[] { "-p", "FarmProfile", "-a", "acc1", "-c", "Hunter One", "--headless", "--launch-client" },
+            args
+        );
+
+        var clientless = headless.Clone();
+        clientless.AccountName = string.Empty;
+        clientless.LaunchMode = BotLaunchMode.Clientless;
+        Assert.Equal(
+            new[] { "-p", "FarmProfile", "-c", "Hunter One", "--launch-clientless" },
+            ProcessBotRuntime.BuildArguments(clientless)
+        );
+
+        var client = headless.Clone();
+        client.LaunchMode = BotLaunchMode.Client;
+        Assert.Contains("--launch-client", ProcessBotRuntime.BuildArguments(client));
+    }
+
+    [Fact]
+    public async Task ConcurrentConfigReadWrite_AcrossManyCharacters_StaysConsistent()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+
+        var profiles = Enumerable.Range(1, 12).Select(i => manager.AddCharacter(MakeProfile($"Bot{i:D2}"))).ToArray();
+
+        var tasks = profiles.Select(
+            (profile, idx) =>
+                Task.Run(() =>
+                {
+                    for (var round = 0; round < 5; round++)
+                    {
+                        var cfg = manager.GetConfiguration(profile.Id);
+                        cfg.Settings.Protection.MinHpPotionPercent = 40 + idx + round;
+                        cfg.Settings.Training.FollowDistance = 5 + idx;
+                        manager.SaveConfiguration(profile.Id, cfg);
+                        _ = manager.GetSnapshots();
+                        _ = manager.RefreshStatuses();
+                    }
+                })
+        );
+
+        await Task.WhenAll(tasks);
+
+        for (var idx = 0; idx < profiles.Length; idx++)
+        {
+            var finalCfg = manager.GetConfiguration(profiles[idx].Id);
+            Assert.Equal(44 + idx, finalCfg.Settings.Protection.MinHpPotionPercent);
+            Assert.Equal(5 + idx, finalCfg.Settings.Training.FollowDistance);
+        }
+    }
+
+    [Fact]
+    public void SaveConfiguration_SyncsLegacyPlayerConfigFile()
+    {
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => new FakeBotRuntime());
+        manager.Load();
+
+        var profile = manager.AddCharacter(MakeProfile("SyncChar", server: "Olympus", profileName: "AltProfile"));
+        var cfg = manager.GetConfiguration(profile.Id);
+        cfg.Settings.Pickup.PickupBlueItems = false;
+        cfg.Settings.Protection.MinMpPotionPercent = 58;
+        manager.SaveConfiguration(profile.Id, cfg, syncLegacyFile: true);
+
+        var syncedPath = Path.Combine(_userRoot, "AltProfile", "Olympus_SyncChar.json");
+        Assert.True(File.Exists(syncedPath));
+        var synced = JsonConvert.DeserializeObject<PlayerConfig.PlayerConfigProfile>(File.ReadAllText(syncedPath));
+        Assert.False(synced.Pickup.PickupBlueItems);
+        Assert.Equal(58, synced.Protection.MinMpPotionPercent);
+    }
+
+    [Fact]
+    public void Bot_PauseAndResume_NoOpWhenNotRunning()
+    {
+        var bot = new Bot();
+        Assert.False(bot.Running);
+        Assert.False(bot.Paused);
+
+        bot.Pause();
+        Assert.False(bot.Paused);
+
+        bot.Resume();
+        Assert.False(bot.Paused);
+    }
+}
