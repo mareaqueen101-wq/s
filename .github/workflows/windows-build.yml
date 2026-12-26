@@ -489,3 +489,89 @@ jobs:
             "| Artifact | ``${{ steps.stage_artifact.outputs.artifact_name || 'not uploaded' }}`` (``${{ steps.upload_artifact.outcome }}``) |"
           )
           $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  changelog-script:
+    # Runs scripts/generate_changelog.ps1 the way release.yml runs it (empty base SHA, full history), then checks
+    # the commit_log.md it writes. Errors are printed as annotations so they can be read through the API.
+    name: Changelog script (real run, full history)
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Diagnose the paginated GitHub commits response
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $raw = (gh api "repos/$env:GITHUB_REPOSITORY/commits?per_page=100" --paginate) -join "`n"
+          "gh exit code: $LASTEXITCODE; characters: $($raw.Length)"
+          $boundaries = [regex]::Matches($raw, '\]\s*\[').Count
+          "JSON array boundaries in the output: $boundaries"
+          try {
+            $null = $raw | ConvertFrom-Json
+            Write-Output "Diagnosis: ConvertFrom-Json parsed the paginated output."
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=ConvertFrom-Json on paginated output::$msg"
+          }
+
+      - name: Run generate_changelog.ps1 as release.yml does (empty base SHA)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item -Path commit_log.md -ErrorAction SilentlyContinue
+          try {
+            & ./scripts/generate_changelog.ps1 -BaseSha ''
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=generate_changelog.ps1 failed::$msg"
+            throw
+          }
+
+      - name: Check commit_log.md (and self-test that an empty file fails)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Every commit in the history must have one entry, and the file must not be empty or over GitHub's limit.
+          function Test-Changelog([string]$Path, [string[]]$ExpectedPrefixes) {
+              if (-not (Test-Path -Path $Path)) { throw "$Path was not written." }
+              $text = Get-Content -Path $Path -Raw -Encoding UTF8
+              if ([string]::IsNullOrWhiteSpace($text)) { throw "$Path is empty." }
+              $entries = ([regex]::Matches($text, '(?m)^- \[')).Count
+              if ($entries -ne $ExpectedPrefixes.Count) {
+                  throw "Expected $($ExpectedPrefixes.Count) entries, found $entries."
+              }
+              foreach ($prefix in $ExpectedPrefixes) {
+                  if (-not $text.Contains($prefix)) { throw "Missing or altered entry: $prefix" }
+              }
+              if ($text.Length -gt 125000) { throw "$Path is $($text.Length) characters; the limit is 125000." }
+          }
+
+          $expected = @(git log HEAD --format='%H|%s' | ForEach-Object {
+              $sha, $subject = $_.Split('|', 2)
+              "- [$subject](https://github.com/$env:GITHUB_REPOSITORY/commit/$sha) - "
+          })
+          if ($expected.Count -le 100) {
+              throw "History has $($expected.Count) commits; it must exceed 100 so that paging is tested."
+          }
+
+          Test-Changelog -Path 'commit_log.md' -ExpectedPrefixes $expected
+          Write-Output "commit_log.md OK: $($expected.Count) entries."
+
+          $empty = Join-Path $env:RUNNER_TEMP 'empty-commit_log.md'
+          Set-Content -Path $empty -Value '' -NoNewline
+          $rejected = $false
+          try { Test-Changelog -Path $empty -ExpectedPrefixes $expected } catch { $rejected = $true }
+          if (-not $rejected) { throw 'Self-test failed: an empty commit_log.md passed the check.' }
+          Write-Output 'Self-test OK: an empty commit_log.md fails the check.'
