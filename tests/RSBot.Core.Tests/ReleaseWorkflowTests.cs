@@ -48,6 +48,16 @@ public class ReleaseWorkflowTests
         Assert.Contains("exit 1", guardBlock);
     }
 
+    [Fact]
+    public void Release_IsManualOnly_WithNoScheduleTrigger()
+    {
+        var workflow = ReadWorkflow("release.yml");
+
+        Assert.Contains("workflow_dispatch:", workflow);
+        Assert.DoesNotContain("schedule:", workflow);
+        Assert.DoesNotContain("cron:", workflow);
+    }
+
     private static string ReadWorkflow(string fileName)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

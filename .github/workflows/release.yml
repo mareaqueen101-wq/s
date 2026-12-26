@@ -11,8 +11,6 @@ on:
         required: true
         type: boolean
         default: true
-  schedule:
-    - cron: "0 0 */3 * *"
 
 jobs:
   build:
@@ -53,7 +51,7 @@ jobs:
           echo "latest_tag=$latest_tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
           # Only proceed if changes occurred in these core directories since the last tag.
-          # Without a tag, no change list is used: a scheduled run stays off, as before (an empty "..HEAD" range is empty).
+          # Without a tag, no change list is used. Only a manual dispatch proceeds. There is no schedule trigger.
           if ($noTags) {
             $relevantChanges = @()
           } else {
