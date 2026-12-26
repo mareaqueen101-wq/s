@@ -489,3 +489,142 @@ jobs:
             "| Artifact | ``${{ steps.stage_artifact.outputs.artifact_name || 'not uploaded' }}`` (``${{ steps.upload_artifact.outcome }}``) |"
           )
           $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  changelog-script:
+    # Runs scripts/generate_changelog.ps1 the way release.yml runs it (empty base SHA, full history), then checks
+    # the commit_log.md it writes. Failures are printed as ::error annotations so they can be read through the API.
+    name: Changelog script (real run, full history)
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run generate_changelog.ps1 as release.yml does (empty base SHA)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item -Path commit_log.md -ErrorAction SilentlyContinue
+          try {
+            & ./scripts/generate_changelog.ps1 -BaseSha ''
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=generate_changelog.ps1 failed::$msg"
+            throw
+          }
+
+      - name: A failed gh api call warns and uses git author names
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GH_TOKEN: invalid-token-for-test
+          GITHUB_TOKEN: invalid-token-for-test
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'changelog-fallback.md'
+          Remove-Item -Path $out -ErrorAction SilentlyContinue
+          try {
+            # Stream 3 carries the warnings, so they can be counted.
+            $warnings = @(& ./scripts/generate_changelog.ps1 -BaseSha '' -OutputFile $out 3>&1 |
+                Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+            if ($warnings.Count -eq 0) { throw 'No warning was written when the GitHub API call failed.' }
+            $text = Get-Content -Path $out -Raw -Encoding UTF8
+            $entries = ([regex]::Matches($text, '(?m)^- \[')).Count
+            $commits = @(git log HEAD --format='%H').Count
+            if ($entries -ne $commits) { throw "Fallback wrote $entries entries for $commits commits." }
+            if ($text -match '\) - @') { throw 'Fallback output contains API author logins.' }
+            Write-Output "Fallback OK: $($warnings.Count) warning, $entries entries with git author names."
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=gh api fallback::$msg"
+            throw
+          }
+
+      - name: A git failure must fail the script
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP ('not-a-repo-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Push-Location $dir
+          try {
+            git rev-parse --git-dir *> $null
+            if ($LASTEXITCODE -eq 0) { throw "Test setup: $dir is inside a git repository." }
+            $failed = $false
+            try {
+              & "$env:GITHUB_WORKSPACE/scripts/generate_changelog.ps1" -BaseSha '' -OutputFile (Join-Path $dir 'x.md')
+            }
+            catch { $failed = $true }
+            if (-not $failed) { throw 'git log failed, but generate_changelog.ps1 did not fail.' }
+            Write-Output "::notice title=git failure test::Passed: the script failed as required. LASTEXITCODE is $LASTEXITCODE."
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=git failure test::$msg"
+            throw
+          }
+          finally { Pop-Location }
+          # Every assertion above has run. The git call that failed on purpose leaves a non-zero LASTEXITCODE, which
+          # would otherwise fail this step on its own.
+          exit 0
+
+      - name: Check commit_log.md (and self-test that an empty file fails)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            # Every commit in the history must have one entry whose text is exactly the subject, and the file must
+            # not be empty or over GitHub's release body limit.
+            function Test-Changelog([string]$Path, [string[]]$ExpectedPrefixes) {
+                if (-not (Test-Path -Path $Path)) { throw "$Path was not written." }
+                $text = Get-Content -Path $Path -Raw -Encoding UTF8
+                if ([string]::IsNullOrWhiteSpace($text)) { throw "$Path is empty." }
+                $entries = ([regex]::Matches($text, '(?m)^- \[')).Count
+                if ($entries -ne $ExpectedPrefixes.Count) {
+                    throw "Expected $($ExpectedPrefixes.Count) entries, found $entries."
+                }
+                foreach ($prefix in $ExpectedPrefixes) {
+                    if (-not $text.Contains($prefix)) {
+                        $sha = ($prefix -split '/commit/')[1].Split(')')[0]
+                        $actual = (($text -split "`r?`n") | Where-Object { $_.Contains($sha) }) -join ' / '
+                        throw "Missing or altered entry: $prefix Actual line for ${sha}: $actual"
+                    }
+                }
+                if ($text.Length -gt 125000) { throw "$Path is $($text.Length) characters; the limit is 125000." }
+                return $text.Length
+            }
+
+            $expected = @(git log HEAD --format='%H|%s' | ForEach-Object {
+                $sha, $subject = $_.Split('|', 2)
+                "- [$subject](https://github.com/$env:GITHUB_REPOSITORY/commit/$sha) - "
+            })
+            if ($expected.Count -le 100) {
+                throw "History has $($expected.Count) commits; it must exceed 100 so that paging is tested."
+            }
+
+            $size = Test-Changelog -Path 'commit_log.md' -ExpectedPrefixes $expected
+            Write-Output "::notice title=commit_log.md::$($expected.Count) entries, $size characters (release body limit 125000)."
+            Write-Output "commit_log.md OK: $($expected.Count) entries."
+
+            $empty = Join-Path $env:RUNNER_TEMP 'empty-commit_log.md'
+            Set-Content -Path $empty -Value '' -NoNewline
+            $rejected = $false
+            try { Test-Changelog -Path $empty -ExpectedPrefixes $expected | Out-Null } catch { $rejected = $true }
+            if (-not $rejected) { throw 'Self-test failed: an empty commit_log.md passed the check.' }
+            Write-Output 'Self-test OK: an empty commit_log.md fails the check.'
+          }
+          catch {
+            $msg = $_.Exception.Message -replace "`r?`n", ' '
+            Write-Output "::error title=commit_log.md check::$msg"
+            throw
+          }
