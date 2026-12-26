@@ -45,16 +45,20 @@ jobs:
           $latest_tag = git describe --tags --abbrev=0 2>$null
           $noTags = ($LASTEXITCODE -ne 0) -or [string]::IsNullOrWhiteSpace($latest_tag)
           if ($noTags) {
-            Write-Host "No tags found: there is no previous release, so the whole history is new."
+            Write-Host "No tags found: there is no previous release to compare with. Only a manual run proceeds."
             $latest_tag = ''
           }
           $latestTagCommitSha = git rev-list --tags --max-count=1
           $latestCommitSha = git rev-parse HEAD
           echo "latest_tag=$latest_tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-          # Only proceed if changes occurred in these core directories since the last tag
-          $range = if ($noTags) { 'HEAD' } else { "$latestTagCommitSha..HEAD" }
-          $relevantChanges = @(git log $range --oneline -- Application Botbases Dependencies Library Plugins SDUI)
+          # Only proceed if changes occurred in these core directories since the last tag.
+          # Without a tag, no change list is used: a scheduled run stays off, as before (an empty "..HEAD" range is empty).
+          if ($noTags) {
+            $relevantChanges = @()
+          } else {
+            $relevantChanges = @(git log "$latestTagCommitSha..HEAD" --oneline -- Application Botbases Dependencies Library Plugins SDUI)
+          }
           if ($relevantChanges.Count -gt 0 -or "${{ github.event_name }}" -eq "workflow_dispatch") {
             echo "has_new_commits=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             echo "latest_tag_sha=$latestTagCommitSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
