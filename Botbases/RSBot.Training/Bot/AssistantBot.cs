@@ -37,6 +37,9 @@ internal sealed class AssistantBot
     private bool _hasLastMoveDestination;
     private float _lastDodgeAngle;
     private bool _loggedMoveBlocked;
+    private readonly SettleDeadline _summonSettle = new();
+    private List<NavigationWaypoint> _pendingCrossMapRoute;
+    private Position _pendingCrossMapTarget;
 
     public bool IsNavigating => _navigator.IsActive;
 
@@ -53,6 +56,8 @@ internal sealed class AssistantBot
         _lastNavigationAttempt = DateTime.MinValue;
         _lastDodgeAngle = 0f;
         _loggedMoveBlocked = false;
+        _summonSettle.Clear();
+        _pendingCrossMapRoute = null;
         SetState(AssistantState.Following);
     }
 
@@ -254,6 +259,19 @@ internal sealed class AssistantBot
 
     private void TryNavigateCrossMap(string masterName, Position masterPos, bool sameRegion)
     {
+        //The mount is still being summoned. Set the route once it settles, without blocking the tick (PERF-02)
+        if (_summonSettle.IsPending())
+            return;
+
+        if (_pendingCrossMapRoute != null)
+        {
+            var route = _pendingCrossMapRoute;
+            _pendingCrossMapRoute = null;
+            _navigator.SetRoute(route, _pendingCrossMapTarget);
+            _navigator.Tick();
+            return;
+        }
+
         var elapsed = DateTime.UtcNow - _lastNavigationAttempt;
         if (elapsed < TimeSpan.FromSeconds(NavigationRetryCooldownSeconds))
         {
@@ -281,7 +299,10 @@ internal sealed class AssistantBot
         if (Bundles.Loop.Config?.UseVehicle == true && !Game.Player.HasActiveVehicle && !Game.Player.IsInDungeon)
         {
             Game.Player.SummonVehicle();
-            Thread.Sleep(1000);
+            _summonSettle.Start(SettleDeadline.VehicleMilliseconds);
+            _pendingCrossMapRoute = waypoints;
+            _pendingCrossMapTarget = masterPos;
+            return;
         }
 
         _navigator.SetRoute(waypoints, masterPos);

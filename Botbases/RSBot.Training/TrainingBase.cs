@@ -121,6 +121,7 @@ namespace RSBot.Training
             {
                 Container.Bot?.Navigator?.Clear();
                 Container.Bot?.Assistant?.Stop();
+                Container.Bot?.ClearVehicleSettle();
                 Bundles.Stop();
             }
         }

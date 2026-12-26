@@ -7,10 +7,19 @@ namespace RSBot.Training;
 /// </summary>
 public sealed class SettleDeadline
 {
+    /// <summary>
+    ///     How long a dismount or summon takes to settle (PERF-02). Was a 1000 ms blocking sleep.
+    /// </summary>
+    public const int VehicleMilliseconds = 1000;
+
     private readonly Func<long> _clock;
+    private readonly object _lock = new();
+    private long _until;
 
     public SettleDeadline()
-        : this(() => Environment.TickCount64) { }
+    {
+        _clock = () => Environment.TickCount64;
+    }
 
     public SettleDeadline(Func<long> clock)
     {
@@ -18,17 +27,35 @@ public sealed class SettleDeadline
     }
 
     /// <summary>
-    ///     Holds for <paramref name="milliseconds"/> from now. Seam: no hold yet.
+    ///     Holds for <paramref name="milliseconds"/> from now.
     /// </summary>
-    public void Start(int milliseconds) { }
+    public void Start(int milliseconds)
+    {
+        lock (_lock)
+        {
+            _until = _clock() + milliseconds;
+        }
+    }
 
     /// <summary>
-    ///     True while the hold is active. Seam: never pending yet.
+    ///     True while the hold is active. Never blocks.
     /// </summary>
-    public bool IsPending() => false;
+    public bool IsPending()
+    {
+        lock (_lock)
+        {
+            return _until != 0 && _clock() < _until;
+        }
+    }
 
     /// <summary>
     ///     Releases the hold.
     /// </summary>
-    public void Clear() { }
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _until = 0;
+        }
+    }
 }

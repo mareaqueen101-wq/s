@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
@@ -24,6 +23,8 @@ internal class Botbase
     ///     Gets the assistant bot state machine used when AssistantModeEnabled is active.
     /// </summary>
     public AssistantBot Assistant { get; } = new();
+
+    private readonly SettleDeadline _vehicleSettle = new();
 
     /// <summary>
     ///     Gets the dynamic navigator used to steer toward the training area without generated scripts.
@@ -62,6 +63,11 @@ internal class Botbase
     /// <summary>
     ///     Returns whether the speed drug is enabled in the given loop configuration.
     /// </summary>
+    /// <summary>
+    ///     Releases the dismount hold. Called when the bot stops (PERF-02).
+    /// </summary>
+    public void ClearVehicleSettle() => _vehicleSettle.Clear();
+
     internal static bool ShouldUseSpeedDrug(LoopConfig config)
     {
         return config?.UseSpeedDrug == true;
@@ -80,11 +86,14 @@ internal class Botbase
             && Assistant.IsNavigating
             && Bundles.Loop.Config?.UseVehicle == true;
 
-        if (Game.Player.HasActiveVehicle && !keepMount)
+        //Dismount once; hold the dependent actions below until it settles, without blocking the tick (PERF-02)
+        if (Game.Player.HasActiveVehicle && !keepMount && !_vehicleSettle.IsPending())
         {
             Game.Player.Vehicle.Dismount();
-            Thread.Sleep(1000);
+            _vehicleSettle.Start(SettleDeadline.VehicleMilliseconds);
         }
+
+        var vehicleSettling = _vehicleSettle.IsPending();
 
         //Wait for the pickup manager to finish
         if (PickupManager.RunningPlayerPickup)
@@ -105,10 +114,12 @@ internal class Botbase
         if (PlayerConfig.Profile.Training.AssistantModeEnabled)
         {
             Bundles.Protection.Invoke();
-            Bundles.Resurrect.Invoke();
+            if (!vehicleSettling)
+                Bundles.Resurrect.Invoke();
             Bundles.Buff.Invoke();
             Bundles.PartyBuff.Invoke();
-            Assistant.Tick();
+            if (!vehicleSettling)
+                Assistant.Tick();
             return;
         }
 
@@ -117,8 +128,9 @@ internal class Botbase
         //Check for protection
         Bundles.Protection.Invoke();
 
-        //Resurrect party members if needed
-        Bundles.Resurrect.Invoke();
+        //Resurrect party members if needed (moves, so it waits for the dismount)
+        if (!vehicleSettling)
+            Bundles.Resurrect.Invoke();
 
         //Cast buffs
         Bundles.Buff.Invoke();
@@ -126,21 +138,23 @@ internal class Botbase
         // Buff the configured party members if needed
         Bundles.PartyBuff.Invoke();
 
-        //Loot items
-        Bundles.Loot.Invoke();
+        //Loot items (moves, so it waits for the dismount)
+        if (!vehicleSettling)
+            Bundles.Loot.Invoke();
 
         //Select next target
-        if (!noAttack)
+        if (!noAttack && !vehicleSettling)
             Bundles.Target.Invoke();
 
         //Check for berzerk
         Bundles.Berzerk.Invoke();
 
         //Cast skill against enemy
-        if (!noAttack)
+        if (!noAttack && !vehicleSettling)
             Bundles.Attack.Invoke();
 
         //Move around (maybe)
-        Bundles.Movement.Invoke();
+        if (!vehicleSettling)
+            Bundles.Movement.Invoke();
     }
 }

@@ -1,5 +1,4 @@
 using System.IO;
-using System.Threading;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Objects;
@@ -10,6 +9,7 @@ namespace RSBot.Training.Bundle.Loop;
 internal class LoopBundle : IBundle
 {
     private System.DateTime _lastAutopathAttempt = System.DateTime.MinValue;
+    private readonly SettleDeadline _summonSettle = new();
 
     /// <summary>
     ///     Gets the configuration.
@@ -43,12 +43,16 @@ internal class LoopBundle : IBundle
         if (!Running)
             return;
 
-        if (Config.UseVehicle && !Game.Player.HasActiveVehicle && !Game.Player.IsInDungeon)
+        //Summon once; buffs keep running while the vehicle spawns (PERF-02)
+        if (
+            Config.UseVehicle
+            && !Game.Player.HasActiveVehicle
+            && !Game.Player.IsInDungeon
+            && !_summonSettle.IsPending()
+        )
         {
             Game.Player.SummonVehicle();
-
-            //Wait for the vehicle to spawn
-            Thread.Sleep(1000);
+            _summonSettle.Start(SettleDeadline.VehicleMilliseconds);
         }
 
         //We don't need to use buffs in town...
@@ -73,6 +77,8 @@ internal class LoopBundle : IBundle
 
     public void Stop()
     {
+        _summonSettle.Clear();
+
         if (ScriptManager.Running)
             ScriptManager.Stop();
 
