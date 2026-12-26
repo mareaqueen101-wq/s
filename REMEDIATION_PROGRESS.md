@@ -32,7 +32,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | Finding 2 (`Start` before `OnEnterGame`) | P2 | open | — | — | Record only. |
 | Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
 | Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
-| TEST-01 | P1 | pending | — | — | Test project now references RSBot.General (SEC-01) and RSBot.Core (ReleaseSelector). |
+| TEST-01 | P1 | **Code done; CI not green** (only the benchmark fails) | 16926fc (rules + tests; CI 51899948978 red, CS0266 test-only error), 454b81e (`byte` fix; CI 51900296582: 293 total, 1 failed) | 51900296582 red: only `ScalabilityBenchmark_ConcurrentIpcChannels_MeasuresLatencyAndCleansUp` (N=1 359.0 ms avg, warmup 0.9 ms, maxPing 999.10 ms). Not green until the benchmark decision. | T10 berserk entry and buff cast: `BerzerkEntryRules` and `BuffCastRules`, with 16 pure tests. Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`). Test project already references RSBot.Training. |
 | UX-01 / DEF-07 | P2 | pending | — | — | |
 | DEF-05, DEF-06, SIL-03, PERF-02, PERF-03, PERF-04, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending | — | — | Propose smallest fix + test before editing where the audit has no §21 instruction (DAT-03, PERF-02, PERF-03, CODE-01). |
 
@@ -263,6 +263,16 @@ Run on a live client, with the bot in a training area, unless noted.
 7. **DEF-02, speed drug:** with a loop config not yet loaded, the bot should keep running its other bundles on the first ticks, instead of aborting each tick.
 8. **Finding 2:** Start before entering the game, with an area already saved, may still stop the bot with "configure the training area". This is pre-existing and not fixed.
 
+
+## Branch reset log
+
+Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
+
+1. **Earlier occurrence (details not preserved).** Recorded in the session memory as a "HEAD-reset recurrence". No date or SHA was kept.
+2. **2026-12-19, prior turn.** The reflog shows a clone from `7896215`, then `checkout: moving from main to arena/2976d879-s` at `3dd4b24`. The local branch was at `3dd4b24`, while the working tree and origin were at `f24a92a`. The check compared all 1183 origin blobs with the working tree (all identical, no extra files). Then `git reset origin/arena/2976d879-s` (mixed) to `f24a92a`. **No backup ref was created before this reset.** This did not follow the rule. Because the tree was verified, no work was lost.
+3. **2026-12-19, this turn.** At the start, HEAD equalled origin (`9a8620e`) and the tree was clean. No reset was needed.
+
+Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
 - DEF-04: seam and red `f915b0f` (CI `51841931722`: 2 of 267 failed, named: `AttackingPlayer_AfterMemoryWindow_IsFalse` and the benchmark flake). Build failure `eda16be` (CS0102). Fix `aa8f101` → CI `51843002391`, 267/267.
