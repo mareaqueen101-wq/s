@@ -699,6 +699,12 @@ Workflows and triggers that would be active on `main` after the merge:
 - The fix would use `gh api --paginate --slurp`, which returns one JSON array of pages. An empty `commit_log.md` must fail the job.
 - If the job passes on the current script, this diagnosis is wrong and work stops.
 
+**CI result of the red test (`ebcebf7`, run `51957749827`, job `160643849500`) — diagnosis wrong**
+- The "Create changelog" step failed with: `Cannot bind argument to parameter 'BaseSha' because it is an empty string.` The script stops at parameter binding: `[Parameter(Mandatory = $true)] [string]$BaseSha` rejects an empty string. The paging and parse logic never runs.
+- The diagnostic step raised no error annotation, so `ConvertFrom-Json` parsed the paginated output. The paging theory is withdrawn. The step's printed lines are in the job log, which cannot be downloaded through the API here.
+- The failed release run `51955194451` stopped at the same step. With no tags, `release.yml` passes `-BaseSha ""`, so the release hits this error before any build. The earlier entry "Fixed in `generate_changelog.ps1`" was wrong: the empty-base path was added but the mandatory attribute blocks it.
+- Work stopped here, as the user required when the diagnosis is wrong. No fix pushed. Waiting for the user's decision.
+
 ## Branch reset log
 
 Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
