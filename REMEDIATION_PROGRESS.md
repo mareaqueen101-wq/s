@@ -18,7 +18,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | SEC-01 | P0 | **Fixed** | de2c674 (tests), 0126997 (fix) | 51819683947 — 204/204 | DPAPI `OAS2` blob; legacy migration via temp+move; saves refused after a failed load; decrypt failures logged. See downgrade risk below. |
 | SEC-02 | P0 | **Fixed** (UI not unit-tested) | a3df2aa, 2b335ff, 4fc976c (official-repo version); 8c05222 (test-first fork), fd04822 (fork fix) | 51821826163 — 226/226 (official); **51825398451 — 237/237 (fork fix, fd04822)** | Notify-only. No download, no installer execution, `Process.Start` only on a trusted fork release URL. Quiet when there is no release. Signed auto-update: **Deferred**. |
 | DAT-02 | P2 | **Fixed** (by SEC-02 change) | 2b335ff | 51821826163 | `releases[0]` no longer used; highest stable version tag selected. Covered by ReleaseSelectorTests. |
-| UX-02 | P3 | not touched | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. |
+| UX-02 | P3 | not touched (not in batches A–C) | — | — | Rides with DAT-02 in plan; `DateTime.Now` rate limit left as is. Open. |
 | SEC-03 | P1 | **Fixed** | f33b33c (test-first), 484374a (fix) | 51829029972 (test-first: 2 red as intended, plus CSharpier red on my formatting); **51829731818 — 244/244 green, CSharpier passed (484374a)** | `clean_nightlies.yml` pinned to `jay2610/delete-older-releases@727a6f47fc7e3cf1b88e817882b71d259b305098 # 1.0.0` (tag 1.0.0, verified commit). Job-level `permissions: contents: write`. Not run. See SEC-03 section. |
 | SIL-02 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | 51830458508 (test-first: 4 red, count-confirmed; one name visible); **51831303499 — 247/247 green, CSharpier passed (717bb25)** | `WithFileLock` returns bool and skips the action on timeout or mutex failure. Callers check the result. See SIL/DAT section. |
 | SIL-01 | P1 | **Fixed** | 204d008 (test-first), 717bb25 (fix) | as SIL-02 (51831303499, 247/247) | `Config<T>.Save` returns true only when the lock was taken and the write succeeded. Failures log at Error. `PlayerConfig.Save` and `GlobalConfig.Save` do not announce success on failure. |
@@ -36,12 +36,17 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | UX-01 / DEF-07 | P2 | **Fixed**; live check pending | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
 | DEF-05 | P2 | **Fixed**; live check pending (wrap itself is not observable live) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
 | PERF-04 | P2 | **Fixed**; live check pending | 771faa2 (red), 5305230 (fix) | red 51908412233 (`ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval`, named); **51909535689 — 300/300** | Updater waits 100 ms while `Game.Ready` is false, 10 ms otherwise. |
-| PERF-02 | P2 | **Fixed**; live check pending | 83abe9f (red), 2072521 (fix) | red 51911426157 (`SettleDeadlineTests.Start_HoldsUntilDeadline`, named); **51911930853 — 311/311** | Dismount and summon hold a 1 s tick deadline instead of `Thread.Sleep`. `Player.cs:734` is out of scope (recorded below). See the PERF-02 / PERF-03 outcome. |
-| PERF-03 | P2 | **Fixed**; live check pending | 83abe9f (red), b9f729e (fix) | red 51911426157 (`ErrorLogOnceTests.RepeatedError_IsLoggedOnce` and `DistinctErrors_EachLoggedOnce`, named; `MissingLootConfig_DoesNotPickUp` not confirmed by name); **51911930853 — 311/311** | Caught errors are logged once per distinct error (`Log.FatalOnce`). Pet pickup while stopped is kept, by design. See the PERF-02 / PERF-03 outcome. |
-| DEF-06 | P2 | **Fixed**; live check pending | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
-| SIL-03 | P2 | **Fixed**; live check pending | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
+| PERF-02 | P2 | **Fixed**; live check passed (reported by the user, batch B) | 83abe9f (red), 2072521 (fix) | red 51911426157 (`SettleDeadlineTests.Start_HoldsUntilDeadline`, named); **51911930853 — 311/311** | Dismount and summon hold a 1 s tick deadline instead of `Thread.Sleep`. `Player.cs:734` is out of scope (recorded below). See the PERF-02 / PERF-03 outcome. |
+| PERF-03 | P2 | **Fixed**; live check passed (reported by the user, batch B) | 83abe9f (red), b9f729e (fix) | red 51911426157 (`ErrorLogOnceTests.RepeatedError_IsLoggedOnce` and `DistinctErrors_EachLoggedOnce`, named; `MissingLootConfig_DoesNotPickUp` not confirmed by name); **51911930853 — 311/311** | Caught errors are logged once per distinct error (`Log.FatalOnce`). Pet pickup while stopped is kept, by design. See the PERF-02 / PERF-03 outcome. |
+| DEF-06 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 1edde60 (fix), bd9bae9 (test-only: lock the dispatched packet) | red 51912477865 (6 of 317; `RegisterHandler`/`RegisterHook` reds not confirmed by name in that run); 51912982007 (1 failed, a test defect: unlocked packet, fixed in bd9bae9); **51913447133 — 317/317** | Handler and hook lists are copy-on-write. Registration from inside dispatch no longer throws. See the batch B section. |
+| SIL-03 | P2 | **Fixed**; live check passed (reported by the user, batch B) | c4f9e0a (red), 925fff2 (fix), 7de46e2 (doc) | red 51912477865 (3 named: `FlaggedPacketThread_DispatchesAsync`, `UnflaggedThread_WithPacketThreadName_DispatchesSynchronously`, `ParameterCountMismatch_IsLoggedOnce`; `ParameterCountMismatch_IsLoggedAsWarning` not named); **51913447133 — 317/317** | A parameter-count mismatch logs a warning once per listener and event. Async dispatch follows the `EventManager.IsPacketThread` flag, set by the packet loop. See the batch B section. |
 | CODE-01 | P2 | **Fixed (hardening, not a reproduced bug)**; live check not needed | 2373e21 (red), 9f226e5 (fix) | red 51914966602 (`ContainerLockTests.Lock_HasNoSetter` and `Lock_IsNotNull_BeforeRegister`, both named, 2 of 319); **51915474555 — 319/319** | `Container.Lock` is get-only and created where it is declared. Assigned nowhere else. See the batch B section. |
-| DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending (batch C) | — | — | Check each still applies before editing. Propose first where the audit has no fix (DAT-03). DAT-02 is already fixed (SEC-02). |
+| DAT-03 | P2 | **Proposal only**; awaiting approval | — | — | The write order already prevents the audit's manifest-first case. Residual gap: a listed character with a missing config file loads silently with defaults. See the DAT-03 section. No edits. |
+| DOC-01 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`PlayerConfigSaveDoc_DoesNotClaimAnEditingScopeNoOp`, named); **51918497097 — 323/323 green** | `PlayerConfig.Save` doc states the real behaviour. The stale `<param>` tag is removed. |
+| DOC-02 | P2 | **Fixed**; no live check needed | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`LiveValidationDoc_DoesNotInstructTheRemovedConfigureDialog`, named); **51918497097 — 323/323 green** | The Configure window, its live-query action, the Config dialog status text, and the `Save Character Config` step (its button no longer exists) are removed from the doc. |
+| DEP-01 | P3 | **Fixed**; live check pending (run `build.ps1` with OasisBot open) | 8325330 (red), 3ae8d06 (fix) | red 51918013314 (`BuildScript_AsksBeforeStoppingProcesses_AndNeverPromptsWhenNonInteractive`, named); **51918497097 — green** | `build.ps1` asks before stopping `OasisBot`/`sro_client`. `-Force` skips the question. Non-interactive runs (redirected input) exit with a message and never prompt. See the batch C section. |
+| DEP-02 | P3 | **Fixed**; release.yml not dispatched | 8325330 (red), 3ae8d06 (fix), 76a8c2b (correction) | red 51918013314 (`ReleaseCommitCheck_HandlesARepositoryWithoutTags`, named); **51919066064 — green** | The no-tags case is explicit. The no-tag rule is unchanged: only a manual run proceeds. See the batch C section. |
+| DEP-03 | P3 | **Documented** (no code) | — | — | Submodule pin policy in the DEP-03 section. |
 
 ## SEC-02 — what was built (decisions applied)
 
@@ -438,6 +443,137 @@ Each step lists the setup, the expected result, and what to send if it fails. Fo
 - **Hardening record:** no caller reassigns `Lock` today. The hazard is a second `Register()` replacing the lock while another thread holds the old one. The fix removes that path. It is not a reproduced bug.
 - Out of scope, recorded as a follow-up: `Container.Bot` is still settable (`TrainingNullWindowTests` writes it).
 
+## P2 batch B — live check (reported by the user)
+
+The user reported that the batch B live checks passed, including the PERF-02 / PERF-03 list. The user did not name the build tested. The last code commit in batch B is `9f226e5` (CI `51915474555`, 319/319). Recorded as reported.
+
+## P2 batch C — DOC-01, DOC-02, DEP-01, DEP-02 fixed; DAT-03 proposed; DEP-03 documented
+
+**Red and fix:**
+- Red `8325330`: `tests/RSBot.Core.Tests/DocsAndScriptConsistencyTests.cs`, four text checks. CI `51918013314`: 4 failed, all four named by the new per-test annotations (first use of the `windows-build.yml` change below).
+- Fix `3ae8d06` (DOC-01, DOC-02, DEP-02, DEP-01). CI `51918497097`: 323/323 green, CSharpier passed, Release 806 and Debug 808 warning lines (unchanged).
+- Correction `76a8c2b` (DEP-02). CI `51919066064`: 323/323 green.
+
+**DOC-01:** `PlayerConfig.Save` documented an editing-scope no-op. The code has no such check (`8a155b7` removed the window). The doc now states the real behaviour: it logs, and fires `OnSavePlayerConfig` only when the write succeeded. The `<param name="file">` tag on a method with no parameters is also removed. (XML documentation is not generated, so the tag was not a warning.)
+
+**DOC-02:** `docs/phase4-live-validation.md` section 1 is marked as no longer runnable from the UI. The Configure path, the "Config dialog live status bar" text, and the `Save Character Config` step are removed. That button no longer exists in code. The step now says "save it" and does not name a button. **Not re-verified:** whether a save still pushes `reload_config` to a running client. That is a live-check item.
+
+**DEP-02 (verified by reasoning and a local git check; the workflow step was not run):**
+- Before: `git describe --tags --abbrev=0` fails with exit 128 on a repository with no tags. The error is not checked. The change range `..HEAD` is empty, so `has_new_commits` is false for a scheduled run and true only for a manual run.
+- A local test confirmed that `git log ..HEAD` returns 0 commits, and that `git describe` exits 128 with no tags.
+- My first change treated a tagless repository as all-new history. That would have started scheduled releases on a tagless repo. `76a8c2b` restores the rule exactly: no tags means no change list, so only a manual run proceeds. Both paths are now explicit in the step.
+- The fork has 0 tags (`gh api repos/mareaqueen101-wq/s/tags`), so this path applies to the fork today.
+
+**DEP-01:** `build.ps1` now declares `[switch]$Force`. It lists the running `OasisBot` and `sro_client` processes. Without `-Force`: if input is redirected, it writes an error and exits 1; if interactive, it asks `[y/N]` and exits 1 on anything but yes. Nothing is stopped without a yes or `-Force`. CI runs the script with no such processes, so CI is unchanged. **Not run here** (no PowerShell on this sandbox). Live check: run `scripts\build.ps1` with OasisBot open, answer no, and confirm the bot keeps running.
+
+**`windows-build.yml` (failed test names):** commit `e6482b7` changed only the Core test failure path. It parses the failed names from xUnit's `failed <name> (<time>)` lines (ANSI removed), prints one `::error title=Failed test` annotation per name (up to 50), and appends the full list to the job summary. The old combined message is still printed. `contents: read` is unchanged. Verified by CI `51918013314`: four separate `Failed test` annotations.
+
+## DAT-03 — proposal (no edits; awaiting approval)
+
+**Audit claim:** a crash between the config write and the manifest write leaves the manifest pointing to a missing config, or the reverse.
+
+**What the code does (checked):**
+- Add (`BotManager.AddCharacter`): writes the config first, then adds to the manifest and saves it. A crash in between leaves an orphan `Characters/<id>.json` that no manifest entry references. The character is simply not added.
+- Delete: removes the entry and saves the manifest first, then deletes the file (`DeleteConfiguration`). A crash in between leaves an orphan file.
+- Settings update: writes the config only.
+- Legacy migration: writes configs one by one; the manifest is saved afterwards by the caller. A crash leaves orphans only.
+- So the audit's manifest-first case does not happen on these paths.
+
+**The real residual gap:** `LoadConfiguration` returns default settings with **no warning** when a listed character's file is missing (`CharacterConfigStore.cs`, the `File.Exists` and empty-file paths). The character then runs on defaults, and a later save writes those defaults. This is the audit's "present but empty" case.
+
+**Proposed fix (smallest):**
+1. Keep the write order. Add a comment at each site that states the invariant (config before manifest on add; manifest before file on delete).
+2. In `LoadConfiguration`, when the file does not exist, set `warning` to "Character config '<id>' has no file; default settings are in use." Still return defaults. Warn once per character per process, using the same once-per-key approach as `ErrorLogOnce`, so a repeated load does not spam the log.
+3. Do not delete orphan files automatically. Reporting them is a follow-up; it is not in this change.
+4. Confirm each `LoadConfiguration` caller logs a non-empty warning (the `BotManager` callers do). Check that a brand-new character is not loaded before its first save.
+
+**Tests (test-first, using temp directories):** `LoadConfiguration_WhenFileMissing_ReportsAWarning` (red today: the warning is null), and `SaveThenLoad_ReportsNoWarning` (green; a regression guard).
+
+**Decision needed:** approve steps 1–4, or close DAT-03 as "mitigated by the write order; residual warning only" with no code change.
+
+## DEP-03 — submodule pin policy (documented)
+
+- `.gitmodules` sets `branch = main` for `SDUI`. That is a hint for `git submodule update --remote`, not the build's pin.
+- The build's pin is the gitlink in the tree: `a965d1943ba19e66171d82bab507f788f8d13f72`. CI uses `submodules: recursive`, which checks out the gitlink. The CI toolchain line prints the SDUI commit, and it matches the gitlink.
+- Rule: move the pin on purpose. Run `git -C SDUI fetch`, then `git -C SDUI checkout <sha>`, then `git add SDUI`, and commit with the reason. Do not run `git submodule update --remote` before a release, and do not commit a moved pin without a CI run.
+
+## CI warning count: batch B +6 — not identified
+
+- Release went 800 → 806 and Debug 802 → 808 at `c4f9e0a`. The rise is in the first commit that added the batch B tests and the `IsPacketThread` seam.
+- Every warning count so far is even. That fits MSBuild printing each warning twice (in the compile output and in the end-of-build summary), which would make six lines about three unique warnings.
+- The CI annotations show at most 20 warnings per run, and the visible ones are existing `RSBot.NavMeshApi` warnings. The new ones are not among them.
+- Job logs and build output are not reachable from this sandbox. Reading `EventManager.cs` (the seam), `EventManagerDiagnosticsTests.cs`, and `PacketRegistrationTests.cs` did not show a compiler-warning pattern. The test project has nullable disabled. An xUnit analyzer warning is possible but **unverified**.
+- **Status: not identified, not fixed.** To identify it, run on a Windows machine: `msbuild OasisBot.sln /p:Configuration=Release /p:Platform=x86 | findstr /C:": warning "` and send the lines that do not mention `RSBot.NavMeshApi`. Note that `scripts\build.ps1` stops `OasisBot` and `sro_client`; use the msbuild command above to avoid that.
+
+## Audit register (every finding, as of batch C)
+
+Status key: **Fixed** (CI green, test-first); **Fixed (hardening)**; **Covered by X** (fixed through another finding); **Open** (not in batches A–C; not started); **Proposal** (awaiting approval); **Deferred** (decision in force); **Documented**; **Verified** (checked, no change needed).
+
+| ID | Pri | Status |
+|---|---|---|
+| SEC-01 | P0 | Fixed (`0126997`; release downgrade risk in the checklist) |
+| SEC-02 | P0 | Fixed (notify-only, fork only; end-to-end check needs a stable fork release you publish) |
+| DAT-01 | P1 | Fixed (`717bb25`, `bb4b212`) |
+| SIL-01 | P1 | Fixed (`717bb25`) |
+| SIL-02 | P1 | Fixed (`717bb25`) |
+| DEF-01 | P1 | Fixed (`4151fca` and related; `TryGetEntities` kept always-true, documented) |
+| DEF-02 | P1 | Fixed (guard; `730a15f`) |
+| DEF-03 | P1 | Fixed (guards; the missing-area NRE was not reproduced, see its section) |
+| DEF-04 | P1 | Fixed (`aa8f101`; 10 s window, no clearing on death or target change) |
+| PERF-01 | P1 | Fixed (`391c228`) |
+| SEC-03 | P1 | Fixed (pinned to `727a6f47…`; not run) |
+| UX-01 | P2 | Fixed (`c361487`); batch A live check passed |
+| DEF-05 | P2 | Fixed (`60254b6`); batch A live check passed |
+| DEF-06 | P2 | Fixed (`1edde60`, `bd9bae9`); batch B live check passed |
+| SIL-03 | P2 | Fixed (`925fff2`); batch B live check passed |
+| PERF-02 | P2 | Fixed (`2072521`); batch B live check passed. `Player.cs:734` separated (see the PERF-02 section) |
+| PERF-03 | P2 | Fixed (`b9f729e`); batch B live check passed |
+| DEF-07 | P2 | Fixed with UX-01 (`c361487`) |
+| DAT-02 | P2 | Covered by SEC-02 (`releases[0]` no longer used; re-checked this batch) |
+| CODE-01 | P2 | Fixed (hardening, not a reproduced bug; `9f226e5`) |
+| DOC-01 | P2 | Fixed (`3ae8d06`) |
+| DOC-02 | P2 | Fixed (`3ae8d06`); the live-data check is retired from the doc |
+| DAT-03 | P2 | **Proposal** (awaiting approval) |
+| DEP-01 | P3 | Fixed (`3ae8d06`); live check pending |
+| DEP-02 | P3 | Fixed (`3ae8d06`, `76a8c2b`); release.yml not dispatched |
+| DEP-03 | P3 | Documented (pin policy above) |
+| TEST-01 | P1 | Fixed (`16926fc`, `454b81e`, `e11239a`) |
+| SEC-04 | P2 in table, Wave 3 in plan | Open (plugin loading, by design; not in batches; table and Wave 3 disagree on priority) |
+| SEC-05 | P3 | Open (needs verification) |
+| SEC-06 | P3 | Open |
+| UX-02 | P3 | Open |
+| CODE-02 | P3 | Open |
+| CODE-03 | P3 | Open |
+| UX-03 | §11 | Open (not reviewed; the DEF-03 guard changed `Start`, so re-check) |
+| UX-04 | §11 | Open (not reviewed) |
+| UX-05 | §11 | Open (not reviewed) |
+| API-01 | §12 | Open (not reviewed) |
+| API-02 | §12 | Open (not reviewed) |
+| API-03 | §12 | Open (not reviewed) |
+| DAT-04 | §13 | Open (missing file creates defaults silently; overlaps DAT-03's proposal) |
+| PERF-05 | Wave 3 | Open |
+| PERF-06 | Wave 3 | Open |
+| ENH-01 | roadmap | Covered by SIL-01 and DAT-01 |
+| ENH-02 | roadmap | Deferred (out of scope per DEF-04 decision) |
+| ENH-03 | roadmap | Covered by PERF-01 |
+| ENH-04 | roadmap | Deferred (signed updates; decision 3) |
+| ENH-05 | roadmap | Covered by SEC-01 |
+| ENH-06 | Wave 2 | Partly: mismatch logging is SIL-03; typed events are **Open** |
+| ENH-07 | roadmap | Open |
+| ENH-08 | roadmap | Covered by DEF-05 |
+| FEAT-01 – FEAT-06 | roadmap | Open (not started) |
+| INC-08 | §17 (incomplete functionality) | Open: confirm the `MoveTo` IPC removal is intended |
+| Finding 1 | own | Fixed; live check passed on `2548f65` (reported) |
+| Finding 2 | own | Open |
+| Finding 3 | own | Open |
+| Finding 4 | own | Open |
+
+**Not reviewed in this pass** (UX-03–05, API-01–03, DAT-04, PERF-05/06): their status is "Open" because nothing in batches A–C addressed them. Their current code was not re-checked.
+
+## CI tooling — failed test names
+
+`windows-build.yml`, Core test failure path (`e6482b7`): every failed test name is printed as its own annotation, and the full list is in the job summary. Verified by CI `51918013314`. `contents: read` is unchanged.
+
 ## Branch reset log
 
 Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
@@ -450,6 +586,7 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch C (2026-12-26): batch B live checks recorded as reported by the user. `e6482b7`: failed test names printed per test in `windows-build.yml`. Red `8325330` → CI `51918013314`: 4 failed, all named, all shown as separate annotations. Fix `3ae8d06` → CI `51918497097`: 323/323. Correction `76a8c2b` (DEP-02, keeps the no-tag rule) → CI `51919066064`: 323/323. Warning +6 not identified (see its section). DAT-03 proposed, awaiting approval. DEP-03 documented. The reflog shows no reset this turn.
 - P2 batch B, CODE-01 (2026-12-26): approved by the user with conditions (verify the test reference, init where declared, confirm nothing depends on the null `Lock` before `Register()`, record as hardening). Red `2373e21` → CI `51914966602`: 2 of 319 failed, both named. Fix `9f226e5` → CI `51915474555`: **319/319 green**, CSharpier passed, warning lines unchanged.
 - P2 batch B (2026-12-26): HEAD matched origin at the start (the push was a fast-forward). Reflog shows no reset this turn. **No new reset occurrence.** Red `c4f9e0a` → CI `51912477865` (6 of 317). Fixes `1edde60`, `925fff2`, doc `7de46e2` → CI `51912982007` (1 test defect). Test fix `bd9bae9` → CI `51913447133`, **317/317 green**. Warning lines rose by 6 from the red commit (cause not determined). CODE-01 proposed, not edited.
 - PERF-02 / PERF-03 log: the PERF-02 fix is `2072521` and the PERF-03 fix is `b9f729e`. The earlier note that combined them under `b9f729e` was wrong.
