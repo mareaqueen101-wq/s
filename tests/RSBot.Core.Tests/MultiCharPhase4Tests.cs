@@ -537,7 +537,8 @@ public sealed class MultiCharPhase4Tests : IDisposable
         var missingId = Guid.NewGuid().ToString("N");
 
         var cfg = store.LoadConfiguration(missingId, out var warning);
-        Assert.Null(warning);
+        // DAT-03: a missing file is now reported (defaults are still returned, and nothing is backed up).
+        Assert.Contains(missingId, warning);
         Assert.NotNull(cfg);
 
         var backups = Directory.Exists(store.CharactersRoot)
