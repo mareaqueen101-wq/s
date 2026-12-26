@@ -7,7 +7,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 ## Approvals in force
 
 - HEAD repaired to origin `a8db439` by mixed reset (done).
-- CI: push to `arena/2976d879-s` allowed. Only `windows-build.yml` is push-triggered (contents:read; build/test/audit + artifact; no release, tag, publish or delete). `release.yml` and `clean_nightlies.yml` are workflow_dispatch/schedule only; `docs.yml` is main-only. No force push, no merges, no manual runs.
+- CI: push to `arena/2976d879-s` allowed. Only `windows-build.yml` is push-triggered (contents:read; build/test/audit + artifact; no release, tag, publish or delete). `release.yml` and `clean_nightlies.yml` are workflow_dispatch only (`release.yml`'s schedule was removed in `a460958`); `docs.yml` is main-only. No force push, no merges, no manual runs.
 - Test-first: a failing test is confirmed in CI before the fix. Nothing is "Fixed" until CI is green.
 - SEC-02: no signing, no Authenticode enforcement. Updater is notify-only: shows the version and opens a release page of this fork (`mareaqueen101-wq/s`); never downloads or runs a file. Owner/repo is changed in one place (`ReleaseSelector.RepositoryOwner/RepositoryName`). The official project is not used.
 
@@ -31,7 +31,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | Finding 1 (walk toward (0,0) with no area loaded) | P1 | **Fixed**; live check passed (checklist 2–3 on `2548f65`, user report) | cd37c76 (seam, red), e7b841d (CSharpier fix to red test), 6958574 (fix) | red 51844747574 (3 of 277; benchmark flake plus 2 named); e7b841d 51845232528 (2 failed, both intended); **51845893739 — 277/277** | Resolved before release, per the open-finding rule. Code-level only; the live client must confirm. See the Finding 1 section. |
 | Finding 2 (`Start` before `OnEnterGame`) | P2 | open | — | — | Record only. |
 | Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
-| Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
+| Finding 4 (clearing or deactivating the active area leaves the old area in use) | P2 | open | — | — | Record only. Re-checked in the rechecks section. |
 | TEST-01 | P1 | **Fixed** (CI green); live passed (checklist 8) | 16926fc (rules and tests), 454b81e (`byte` fix), 35c1235 (docs), e11239a (benchmark in its own non-parallel collection) | **51901457260 — 293/293 green at e11239a** | T10: `BerzerkEntryRules` and `BuffCastRules` (16 pure tests). Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`); covered by the live checklist. |
 | UX-01 / DEF-07 | P2 | **Fixed**; live check passed (batch A, user report) | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
 | DEF-05 | P2 | **Fixed**; live check passed (batch A, user report; the wrap itself was not observed directly) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
@@ -67,7 +67,7 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 - [x] **Tag matches the built commit — implemented in b6170e2 (CI 51834786471 green, 256/256); not dispatched, so verify on the first stable release that the tag points to the built commit (verified):** `release.yml` does not set `target_commitish`, so the tag is created at the default branch tip (`main`, `7896215`), not at the commit that was built. The approved change for this branch (set `target_commitish` to the post-bump SHA from `git rev-parse HEAD`, and fail before any push when dispatched from `main` without source) is implemented in `b6170e2` on this branch. It reaches `main` only with the release.yml move (see the release plan). Stays unchecked until a stable release shows the tag at the built commit.
 - [ ] **Release blocker — `release.yml` is not on `main` (deferred by user decision):** GitHub only registers and schedules workflows from the default branch, so `release.yml` cannot be dispatched or scheduled until it is on `main`. Moving it onto `main` needs approval. When reached, list every workflow and schedule a merge would activate, and ask first.
 - [ ] **Tag matches the app version:** `versioner.py` writes the same version to `OasisBot.csproj` (`AssemblyVersion` and `InformationalVersion`) and to `scripts/OasisBot.iss`, and the tag is the same input. After publishing, confirm the installed build reports the tag. Do not publish a stable version with a suffix such as `-rc1`: the updater skips non-plain tags and logs a warning.
-- [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; the schedule (every 3 days) would publish date-tag prereleases, but only from the default branch; and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
+- [x] **release.yml check (done):** it allows a stable release. `prerelease` is passed as `inputs.prerelease != 'false'`, so unchecking gives a stable release, and `tag_name` is the `version` input. Caveats: the `prerelease` default is checked; nothing beyond `versioner.py` validates the version; (the schedule was removed in `a460958`); and the version bump is pushed before the release step, so a failed release leaves that commit on the branch.
 - [x] **No earlier tags (checked):** before the first version tag, `git describe` fails and `..HEAD` is empty. A dispatch with a version used to produce no `commit_log.md`, and the release step fails on a missing `body_path`. Fixed in `generate_changelog.ps1` (empty base uses the whole history; the file is always written). Scheduled runs do nothing until a tag exists, because `has_new_commits` is false. This clears after the first version release. The PowerShell script itself has not been run here (no `pwsh` in the sandbox); only its git commands were tested.
 - [ ] **SEC-02:** releases are still unsigned. The updater only opens the release page; users install manually. Re-verify the page opens to the correct tag after the first stable release.
 - [ ] **SEC-02 limitation:** only the first 100 releases are read. Once more than 100 releases exist, an older stable release could fall outside the list. Revisit (paginate or use `/releases/latest`) before that point.
@@ -139,7 +139,7 @@ Checked with read-only API calls and the docs. Nothing was dispatched, merged, o
 
 **Decisions needed from you before the checklist is final:**
 1. Accept the `release.yml` change above (tag the built commit), and approve the `target_commitish` edit.
-2. Decide how `release.yml` reaches `main`, since it is not there today. Options: merge the working branch into `main` (you said not without asking), or add only the workflow file to `main`. Either choice affects scheduled runs, which then need the default branch to contain source.
+2. Decide how `release.yml` reaches `main`. Chosen: the PR from this branch to `main`, merged by the user (merge commit). The schedule is removed, so no scheduled runs follow.
 
 ## SEC-03 — what was done
 
@@ -568,7 +568,7 @@ Status key: **Fixed; live passed** (the user reported the live check); **Fixed; 
 | Finding 1 | own | Fixed; live passed (checklist 2–3, `2548f65`) | `6958574`. |
 | Finding 2 | own | Open | `Start` before `OnEnterGame`. The "Please configure…" message is pre-existing. |
 | Finding 3 | own | Open | `Position.X == 0` is treated as unconfigured. |
-| Finding 4 | own | Open | `Botbase.Reload()` keeps the old area. |
+| Finding 4 | own | Open | If the active area is cleared or deactivated, `Botbase.Reload()` logs an error and keeps the previous `Area`. The walk-back check (`LoopBundle.cs:177-178`) keeps using it until restart. Changing to a different active area does update it. |
 | ENH-01 | roadmap | Covered by SIL-01 and DAT-01 | |
 | ENH-02 | roadmap | Deferred (out of scope per the DEF-04 decision) | |
 | ENH-03 | roadmap | Covered by PERF-01 | |
@@ -581,7 +581,7 @@ Status key: **Fixed; live passed** (the user reported the live check); **Fixed; 
 | SEC-05 | P3 | Open (needs verification) | Predictable pipe names. |
 | SEC-06 | P3 | Open | `DebugEnvironment` runtime flag unlocks loopback updates. |
 | UX-02 | P3 | Open | Update rate limit uses local time. |
-| UX-03 | §11 | Open | `TrainingBase.Start()` warns and calls `Stop()`, but has no `return`, so the rest of `Start` still runs. |
+| UX-03 | §11 | Not reproduced (cosmetic) | `TrainingBase.Start()` calls `Stop()` and then ends. Nothing runs after it. The worker exits on the cancelled token before its first `Tick()`. A missing `return` is a code-clarity issue only. |
 | UX-04 | §11 | Open (not reviewed) | |
 | UX-05 | §11 | Open (not reviewed) | |
 | API-01 | §12 | Open (not reviewed) | |
@@ -654,37 +654,33 @@ After publishing, verify SEC-02 end to end (step 8). It is not a blocker to publ
 6. Verify the release: `gh release view 2.10.2 --repo mareaqueen101-wq/s --json tagName,isPrerelease,isDraft,targetCommitish,assets`. Expect `isPrerelease: false`, `isDraft: false`, and two assets (`OasisBot-Portable-2.10.2.zip`, `OasisBot-Setup-2.10.2.exe`). Check `git ls-remote --tags origin` shows `2.10.2` at the bump commit from step 4.
 7. Verify the build: the installed app reports version `2.10.2` (`InformationalVersion`).
 8. Verify SEC-02 live. On a 2.10.1 install, the updater should show 2.10.2 and open `https://github.com/mareaqueen101-wq/s/releases/tag/2.10.2`. It must not download or run anything. With no newer release, it stays quiet.
-9. Expect later scheduled runs (see below) to create nightly prereleases. The updater ignores prereleases.
+9. There are no scheduled runs (the schedule was removed in `a460958`). The updater ignores any prerelease a manual run might create.
 
-### What moving release.yml to `main` would change
+### What moving release.yml to `main` would change (option B, chosen by the user)
 
-The histories are unrelated. `main` has one commit, `7896215 Initial commit`, which contains only `README.md` (`# s`). The arena branch has 121 commits and no common ancestor (`git merge-base` returns nothing). So a merge needs `--allow-unrelated-histories`, and `README.md` must be resolved. `main` is not protected.
+**Correction (this turn):** the earlier note said the histories were unrelated. That was wrong. The clone was shallow, so `git merge-base` found nothing. After `git fetch --unshallow`, `main` (`7896215 Initial commit`) is an ancestor of the branch. The GitHub compare API agrees: `main...arena/2976d879-s` is `ahead_by` 235, `behind_by` 0, 300 changed files. No `--allow-unrelated-histories` is needed.
 
-**Option A: release.yml file only.** Add `.github/workflows/release.yml` to `main` and nothing else.
-- Activates: the Release button (dispatch), and the schedule `0 0 */3 * *` (00:00 UTC on days 1, 4, 7 … of each month).
-- The scheduled run uses `main`'s copy. The guard fails on `main` because there is no source. So scheduled runs fail (red) and publish nothing.
-- Dispatching from the arena branch would use that branch's workflow file. This is expected but **not verified**, and I did not test it.
-- Not recommended: it adds a red run every few days.
+What the merge adds to `main`:
+- All 235 commits of this branch, including the history of `arena/191c619f-s`.
+- `README.md` changes from `# s` to the full OasisBot README. It links to the official project's site, Discord, issues, and releases. Those links are the branding follow-up; they were not changed.
+- The `SDUI` submodule pointer (`a965d19`), all workflows, scripts, docs, and tests.
 
-**Option B: source import (recommended if the first release should come from `main`).** Squash the arena branch into `main` as one commit, with `--allow-unrelated-histories`, and resolve `README.md`.
-- Adds the whole repository: about 1,200 files, the `SDUI` submodule pointer (`a965d19`), all five workflows, and the scripts.
-- Every workflow and schedule that would activate on `main`:
-  - **release.yml:** the Release button (dispatch) and the schedule `0 0 */3 * *`. A scheduled run does nothing until a tag exists, because the change list is empty without one. After the first stable tag, a scheduled run with new source commits publishes a **nightly prerelease** with a date tag. The updater ignores these, but they appear on the releases page.
-  - **windows-build.yml:** runs on every push to `main`, every PR to `main`, and dispatch. It is CI only. It does not release.
-  - **pull_request.yml:** runs a build on every PR to `main`.
-  - **docs.yml:** runs on a push to `main` that touches `docs/**`, and on dispatch. It deploys to GitHub Pages. Pages is **not enabled** on the fork (`/pages` returns 404), so it fails until Pages is enabled. Enabling Pages is a settings change, and it is your decision.
-  - **clean_nightlies.yml:** dispatch only, no schedule. It is pinned to `727a6f47…` and keeps the 2 newest prereleases. It could never delete a stable release.
-  - **Schedules activated:** only `release.yml`'s cron.
-- The version bump commit is pushed with `GITHUB_TOKEN`, so it should not start new runs. Not verified.
+Workflows and triggers that would be active on `main` after the merge:
+- **release.yml:** a manual dispatch only (Release button). **The schedule was removed in `a460958`**, so there are no scheduled runs.
+- **windows-build.yml:** on every push to `main`, every PR to `main`, and dispatch. It is CI only and does not release.
+- **pull_request.yml:** a build on every PR to `main`.
+- **docs.yml:** on a push to `main` that changes `docs/**`. The merge itself adds `docs/`, so **the merge push triggers a Pages deploy.** Pages is not enabled on the fork (`/pages` returns 404), so the deploy is expected to fail until Pages is enabled.
+- **clean_nightlies.yml:** dispatch only, pinned to `727a6f47…`. It keeps the 2 newest prereleases and cannot delete a stable release.
+- **Schedules activated:** none.
+- `_tmp_csharpier_format.yml` (registered by GitHub, no file on this branch) is unaffected.
 
-**Undo (Option B).**
-1. Revert the import commit on `main` with a new commit (`git revert -m 1` if it is a merge, or `git revert` of the squash). Do not force-push `main`. This removes all five workflows from `main`, which stops the schedule.
-2. Immediate stop without a file change: Actions → each workflow → **Disable workflow**.
-3. Any tags or releases a run created are not reverted by a commit. Delete them by hand (`gh release delete <tag> --cleanup-tag --repo mareaqueen101-wq/s`) after you decide which to keep.
-4. Version-bump commits on `main` stay until reverted in step 1.
-5. Pages: if Pages was enabled, disable it in Settings.
+**Undo:**
+1. Revert the merge commit on `main` with a new commit (`git revert -m 1 <merge>`). Do not force-push `main`. This removes the workflows and the docs.
+2. For an immediate stop with no file change: Actions → each workflow → **Disable workflow**.
+3. Tags or releases created by a run are not reverted by a commit. Delete them by hand (`gh release delete <tag> --cleanup-tag --repo mareaqueen101-wq/s`).
+4. If Pages was enabled, disable it in Settings.
 
-**Decision needed:** Option A or B, whether to squash, and how to resolve `README.md`. I will not merge until you approve.
+**Decision needed:** none for the merge plan; the user will merge the PR. Option A (workflow file only) was not chosen. It would have left scheduled red runs, and the schedule is now removed.
 
 
 ## Branch reset log
@@ -698,7 +694,16 @@ Each occurrence of the local branch ref or index falling back to the base commit
 
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
+## Rechecks (this turn, after the batch C report)
+
+- **History claim corrected.** The clone was shallow, so `git merge-base origin/main HEAD` returned nothing. After `git fetch --unshallow origin`, `origin/main` (`7896215`) is an ancestor of the branch. The compare API shows `main...arena/2976d879-s`: ahead 235, behind 0, 300 files. The earlier "unrelated histories" statement was wrong and is withdrawn.
+- **schedule removed (`a460958`).** `release.yml` is manual dispatch only. `ReleaseWorkflowTests.Release_IsManualOnly_WithNoScheduleTrigger` asserts no `schedule:` and no `cron:`. CI run `51927130655` was in progress at this entry; see the log entry for the result.
+- **Finding 4 re-checked.** Trigger: the active area is cleared or deactivated (not changed to another area). `Botbase.Reload()` (`Botbases/RSBot.Training/Bot/Botbase.cs:45-61`) then logs "No active training area found!" and returns without clearing `Area`. Two readers disagree: the walk-back check uses the stale `Container.Bot.Area` (`LoopBundle.cs:177-178`), while `NavigationManager.CalculatePathToTrainingArea` reads the live active area and returns null. Result: the bot can keep walking to the removed area's position until restart. A different active area is picked up correctly.
+- **UX-03 re-checked.** `TrainingBase.Start()` (`TrainingBase.cs:99-112`) ends after the `Kernel.Bot.Stop()` branch, so no code runs after `Stop()`. `Kernel.Bot.Stop()` sets `Running = false` and cancels the token. `Bot.RunAsync` calls `Botbase.Start()` once, then its loop checks the cancelled token before any `Tick()`. So the audit's stated concern does not occur. Status: not reproduced. A `return` would be a clarity change only, not a fix.
+- **Release notes drafted:** `release-notes/2.10.2.md`. The workflow sets the release body to `commit_log.md`, so after the run, replace the body with this file.
+
 ## Log
+- Rechecks (this turn): unshallowed clone; history claim corrected (main is an ancestor, 235 ahead, 0 behind). schedule removed from `release.yml` (`a460958`). Finding 4 and UX-03 re-checked (see Rechecks). Release notes drafted (`release-notes/2.10.2.md`). PR to `main` opened for the user to merge.
 - P2 batch C live checks reported by the user: DEP-01 pass, DOC-02 pass, DAT-03 pass. Recorded as reported. Audit register rebuilt so every audit ID has a status. Release plan and release.yml-to-main plan written (not executed). Stale notes corrected: fork release state (0 releases, 0 tags) and the target-commit line. CI on `2917c8b` (`51921747830`) green. No code changes, no dispatch, no merge, no release.
 - P2 batch C, DAT-03 (2026-12-26): approved by the user with three conditions (see the section). Red `a9e3125` → CI `51920806540`: 3 named failures. Fix `8d92524` → CI `51921256809`: **327/327 green**, CSharpier passed, warning lines unchanged. One existing assertion changed on purpose (`MultiCharPhase4Tests`, missing file now warns). No reset in this turn.
 - P2 batch C (2026-12-26): batch B live checks recorded as reported by the user. `e6482b7`: failed test names printed per test in `windows-build.yml`. Red `8325330` → CI `51918013314`: 4 failed, all named, all shown as separate annotations. Fix `3ae8d06` → CI `51918497097`: 323/323. Correction `76a8c2b` (DEP-02, keeps the no-tag rule) → CI `51919066064`: 323/323. Warning +6 not identified (see its section). DAT-03 proposed, awaiting approval. DEP-03 documented. The reflog shows no reset this turn.
