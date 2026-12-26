@@ -504,24 +504,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Diagnose the paginated GitHub commits response
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $raw = (gh api "repos/$env:GITHUB_REPOSITORY/commits?per_page=100" --paginate) -join "`n"
-          "gh exit code: $LASTEXITCODE; characters: $($raw.Length)"
-          $boundaries = [regex]::Matches($raw, '\]\s*\[').Count
-          "JSON array boundaries in the output: $boundaries"
-          try {
-            $null = $raw | ConvertFrom-Json
-            Write-Output "Diagnosis: ConvertFrom-Json parsed the paginated output."
-          }
-          catch {
-            $msg = $_.Exception.Message -replace "`r?`n", ' '
-            Write-Output "::error title=ConvertFrom-Json on paginated output::$msg"
-          }
-
       - name: Run generate_changelog.ps1 as release.yml does (empty base SHA)
         shell: pwsh
         env:
@@ -567,6 +549,8 @@ jobs:
           }
 
           Test-Changelog -Path 'commit_log.md' -ExpectedPrefixes $expected
+          $size = (Get-Content -Path 'commit_log.md' -Raw -Encoding UTF8).Length
+          Write-Output "::notice title=commit_log.md::$($expected.Count) entries, $size characters (release body limit 125000)."
           Write-Output "commit_log.md OK: $($expected.Count) entries."
 
           $empty = Join-Path $env:RUNNER_TEMP 'empty-commit_log.md'

@@ -1,5 +1,7 @@
 param(
+    # Mandatory, but an empty value is valid: it means there is no earlier tag, so the whole history is used.
     [Parameter(Mandatory = $true)]
+    [AllowEmptyString()]
     [string]$BaseSha,
     [string]$OutputFile = "commit_log.md"
 )
