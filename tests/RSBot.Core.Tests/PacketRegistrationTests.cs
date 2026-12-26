@@ -18,7 +18,7 @@ public class PacketRegistrationTests
 
         try
         {
-            Action dispatch = () => PacketManager.CallHandler(new Packet(TestOpcode), PacketDestination.Client);
+            Action dispatch = () => PacketManager.CallHandler(LockedPacket(), PacketDestination.Client);
             var exception = Record.Exception(dispatch);
 
             Assert.Null(exception);
@@ -39,7 +39,7 @@ public class PacketRegistrationTests
 
         try
         {
-            Action dispatch = () => PacketManager.CallHook(new Packet(TestOpcode), PacketDestination.Client);
+            Action dispatch = () => PacketManager.CallHook(LockedPacket(), PacketDestination.Client);
             var exception = Record.Exception(dispatch);
 
             Assert.Null(exception);
@@ -49,6 +49,14 @@ public class PacketRegistrationTests
             PacketManager.RemoveHook(first);
             PacketManager.RemoveHook(late);
         }
+    }
+
+    // Dispatch rewinds the packet after each handler, so the packet must be locked as real traffic is.
+    private static Packet LockedPacket()
+    {
+        var packet = new Packet(TestOpcode);
+        packet.Lock();
+        return packet;
     }
 
     private sealed class NoopHandler : IPacketHandler
