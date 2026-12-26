@@ -246,7 +246,9 @@ Path 2 and path 3 are the assistant-mode route in finding 1. `Start()` returns e
 
 **Change (approved by the user, `warm-up ping only`):** one untimed ping per channel before the measured rounds. The warm-up is excluded from the averages and the threshold. Its timings are logged, along with `maxPing` for each case, in the `[BENCH]` line. The threshold (`< 250`) and the averaging are unchanged.
 
-**Status:** mitigated, not fixed. One green run does not prove it. The next failure should be read from its `[BENCH]` line. If `warmup` is high, the cause is cold start. If `warmup` is low and `maxPing` is high, the cause is a stall. The user said not to raise the threshold if it fails again. The next step is to propose a non-parallel collection, which needs approval for the test project config.
+**First logged run, `5c67a83` (CI `51897423126`, 277/277 green):** N=1 `warmup=1.0ms`, `avgPing=180.10ms`, `maxPing=893.69ms`. The slow ping came in a measured round, after a fast warm-up. So the cold-start hypothesis does not fit this case, and the stall hypothesis (runner or thread-pool) does. N=4, 8, and 12 had `maxPing` under 3 ms.
+
+**Status:** mitigated, not fixed. One green run does not prove it. The 180 ms average is close to the 250 ms threshold. The next failure should be read from its `[BENCH]` line. If `warmup` is high, the cause is cold start. If `warmup` is low and `maxPing` is high, the cause is a stall. The user said not to raise the threshold if it fails again. The next step is to propose a non-parallel collection, which needs approval for the test project config.
 
 ## Live-client checklist (DEF-04, PERF-01, finding 1, DEF-03)
 
@@ -269,6 +271,7 @@ Run on a live client, with the bot in a training area, unless noted.
 - `Start_WithoutActiveArea` (read-only check, no rerun): the only test writers of `Kernel.Bot` and `Container.Bot` are in `TrainingNullWindowTests`, which is in `GlobalConfigIsolation`. No other test reads them. `EventManager.InvokeSafely` catches listener exceptions and logs them with `Log.Fatal`, so it does not rethrow. `Dispose` restores both statics. The cause of the earlier `618f17f` failure is still unproven. The collection isolation (`e99ce8c`) has been green since.
 - Benchmark flake: `f24a92a` (docs only) CI `51847026058` failed on N=1 (329 ms, p95 1640 ms). User decision: warm-up ping only, threshold unchanged, log warm-up and max ping. See its section.
 - Branch state, 2026-12-19: the local branch ref and index had been reset to the base commit `3dd4b24` while the working tree and origin were at `f24a92a`. Before any reset, all 1183 origin blobs were compared byte for byte with the working tree, and no extra files were found. Then `git reset origin/arena/2976d879-s` (mixed). Status is clean at `f24a92a`.
+- Benchmark warm-up `5c67a83` → CI `51897423126`: 277/277 green. Logged N=1 warm-up 1.0 ms, max measured ping 893.69 ms. Points to a stall, not cold start. Status: mitigated.
 - Benchmark flake, see its section. Not fixed; options await a decision.
 - DEF-03 / DEF-02 seam: `335a9f7` (red, CI `51838666662`: 4 of 262 failed; named: ResolveArea null, Tick null). Fix `730a15f` (CI `51839131009`: 262/262, formatting passed). Replaces the earlier blocked decision. Option chosen by the user: test seam, with limits.
 
