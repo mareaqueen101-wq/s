@@ -591,7 +591,11 @@ jobs:
                     throw "Expected $($ExpectedPrefixes.Count) entries, found $entries."
                 }
                 foreach ($prefix in $ExpectedPrefixes) {
-                    if (-not $text.Contains($prefix)) { throw "Missing or altered entry: $prefix" }
+                    if (-not $text.Contains($prefix)) {
+                        $sha = ($prefix -split '/commit/')[1].Split(')')[0]
+                        $actual = (($text -split "`r?`n") | Where-Object { $_.Contains($sha) }) -join ' / '
+                        throw "Missing or altered entry: $prefix Actual line for ${sha}: $actual"
+                    }
                 }
                 if ($text.Length -gt 125000) { throw "$Path is $($text.Length) characters; the limit is 125000." }
                 return $text.Length
