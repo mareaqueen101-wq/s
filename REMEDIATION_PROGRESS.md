@@ -33,8 +33,12 @@ Backup ref of the pre-reset local branch: `refs/backup/arena-2976d879-pre-reset-
 | Finding 3 (`Position.X == 0` treated as unconfigured) | P3 | open | — | — | Record only. The `IsConfigured` check adopts the same rule. |
 | Finding 4 (`Botbase.Reload()` keeps old area) | P2 | open | — | — | Record only. |
 | TEST-01 | P1 | **Fixed** (CI green) | 16926fc (rules and tests), 454b81e (`byte` fix), 35c1235 (docs), e11239a (benchmark in its own non-parallel collection) | **51901457260 — 293/293 green at e11239a** | T10: `BerzerkEntryRules` and `BuffCastRules` (16 pure tests). Bundles call the rules. No end-to-end `Invoke` test (needs a live `Player`); covered by the live checklist. |
-| UX-01 / DEF-07 | P2 | pending | — | — | |
-| DEF-05, DEF-06, SIL-03, PERF-02, PERF-03, PERF-04, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending | — | — | Propose smallest fix + test before editing where the audit has no §21 instruction (DAT-03, PERF-02, PERF-03, CODE-01). |
+| UX-01 / DEF-07 | P2 | **Fixed**; live check pending | 771faa2 (red), 1526195 (harness fix), c361487 (fix) | red 51909016714 (3 named); **51909535689 — 300/300** | A Start during a finishing worker waits for it to exit, then starts exactly one worker. Stop cancels a pending start and works with no botbase. See the batch A section. |
+| DEF-05 | P2 | **Fixed**; live check pending (wrap itself is not observable live) | 771faa2 (red), 60254b6 (fix) | red 51909016714 (`ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448); **51909535689 — 300/300** | `Kernel.TickCount` (masked int) removed; `TickCount64` (long) used by all consumers in 12 files. |
+| PERF-04 | P2 | **Fixed**; live check pending | 771faa2 (red), 5305230 (fix) | red 51908412233 (`ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval`, named); **51909535689 — 300/300** | Updater waits 100 ms while `Game.Ready` is false, 10 ms otherwise. |
+| PERF-02 | P2 | **Proposal only**; awaiting approval | — | — | `Thread.Sleep(1000)` in `Botbase.Tick` and `LoopBundle.Invoke`. See the PERF-02 / PERF-03 proposals. No edits. |
+| PERF-03 | P2 | **Proposal only**; awaiting approval | — | — | Timer handler and `async void` target. See the PERF-02 / PERF-03 proposals. No edits. |
+| DEF-06, SIL-03, CODE-01, DAT-03, DOC-01, DOC-02, DEP-01, DEP-02, DEP-03 | P2/P3 | pending (batches B and C) | — | — | Check each still applies before editing. Propose first where the audit has no fix (DAT-03, CODE-01). DAT-02 is already fixed (SEC-02). |
 
 ## SEC-02 — what was built (decisions applied)
 
@@ -339,6 +343,48 @@ Each step lists the setup, the expected result, and what to send if it fails. Fo
 6. Note that DPAPI works only for the same Windows user account.
 
 
+## P2 batch A — lifecycle and timing (UX-01, DEF-05, PERF-04 fixed; PERF-02, PERF-03 proposed)
+
+**Commits and CI:** red tests and seams `771faa2` (CI `51908412233`, see below). Harness fix `1526195` (CI `51909016714`: 3 named reds, shown below). Fixes `60254b6` (DEF-05), `5305230` (PERF-04), `c361487` (UX-01). CI `51909535689` on `c361487`: **300/300 green**, CSharpier passed, benchmark passed (`N=1 avgPing=0.39 ms`).
+
+**Red, first run (`771faa2`, CI `51908412233`):** 4 failed. By name from the annotation: `ComponentUpdaterCadenceTests.Delay_WhenGameNotReady_IsIdleInterval` (`Idle delay was 10 ms`) and `BotLifecycleTests.Start_StopThenStart_WhileWorkerFinishing_EndsRunning`. The lifecycle failure was `First worker did not enter Botbase.Start` after 2 s. **That was a harness failure, not a valid red for UX-01.** The cause is unknown. It may be thread-pool scheduling under the parallel runner, but this is unproven. Commit `1526195` allowed 15 s and added state to the messages.
+
+**Red, second run (`1526195`, CI `51909016714`, valid):** 4 failed, 3 named in the annotation:
+- `TickDeltaTests.ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`: expected 200, actual -2147483448 (DEF-05 reproduced).
+- `BotLifecycleTests.Stop_WithNullBotbase_StillStopsRunningWorker`: `Assert.False` failed, `Running` stayed true (UX-01 / DEF-07 reproduced).
+- `BotLifecycleTests.Start_StopThenStart_WhileWorkerFinishing_EndsRunning`: `Running=False, StartCalls=1, WorkerTask=RanToCompletion` (UX-01 reproduced).
+- The fourth failure is not in this annotation. The annotation was cut off. The idle-delay test was named as red in `51908412233`, and its code has not changed since.
+- Passing guard: `Start_WhenAlreadyRunning_DoesNotStartSecondWorker` (green before and after the fix; it guards "never two workers").
+
+**What changed:**
+- UX-01 / DEF-07 (`Bot.cs`): `Start` during a worker that is still finishing sets `_startPending` and attaches a continuation to the worker task. The continuation starts exactly one new worker after the old one exits. `Stop` clears `_startPending`, returns early only when not running, and cancels the worker even when `Botbase` is null. `Botbase?.Name` and `Botbase?.Stop()` are null-safe.
+- DEF-05: `Kernel.TickCount` (masked int, wraps about every 24.85 days) is removed. `Kernel.TickCount64` returns `Environment.TickCount64`. Stored tick fields and `ref` tick parameters are now `long` in 12 files: AttackBundle, ResurrectBundle, TargetBundle, Growth, Player (potion and pill ticks, `UsePotion` `ref long`), SkillInfo, SpawnedEntity (its field was already long), PendingWindow (`PrintTime` takes `long`), UseItemAtTrainplaceSubscriber, AutoPartyBundle, DurabilityLowHandler, and the Kernel loop. `Kernel.ElapsedSince(last, now)` computes the 64-bit delta, clamped to `int` for `Update(int)`. Public `Player._lastHpPotionTick` also became `long`. No other code referenced it.
+- PERF-04: `Kernel.ComponentUpdaterDelay(gameReady)` is 10 ms when ready and 100 ms when not.
+
+**Changes that need a new live check (batch A):**
+1. Start, Stop, Start quickly from the UI and the CLI: exactly one bot runs, and actions are not doubled. Include clicking Start while the bot is still stopping.
+2. Entering the game (not ready to ready): player position, HP, and buff timers update normally. The first update can now lag by up to 100 ms (PERF-04).
+3. Normal-session timing is unchanged: potion reuse, skill cooldown display, resurrect delay, target blacklist expiry, party refresh, durability warnings. The 24.85-day wrap itself cannot be observed in a live session.
+4. Optional: idle CPU with no game client should drop (PERF-04).
+
+**Known remaining edge (not changed):** if `SetBotbase(null)` is called while the worker runs, `Botbase.Tick()` can throw. The worker logs it as Fatal and exits, which is safe. No caller does this today.
+
+## PERF-02 / PERF-03 — proposals (no edits; awaiting approval)
+
+**PERF-02 (`Thread.Sleep(1000)` on the bot worker).**
+- Sites: `Botbase.Tick` after `Game.Player.Vehicle.Dismount()`, and `LoopBundle.Invoke` after `Game.Player.SummonVehicle()`. Both block the worker for a full second, so every other bundle waits.
+- Proposed fix: replace each sleep with a deadline. On dismount or summon, set `_vehicleSettleUntil = Environment.TickCount64 + 1000`. Return early from `Tick` and `Invoke` while the deadline is in the future. Put the decision in a pure helper, `VehicleSettleRules.ShouldWait(now, until)`, so it can be tested.
+- Test: a seam commit first, then a red test on the helper's deadline behaviour. The call sites cannot be unit-tested, because `Player` cannot be built in tests (`681301f`).
+- Outside the audit row, not changed: `AssistantBot.cs:284` and `Player.cs:734` also use `Thread.Sleep`. **Question for you:** fold them into PERF-02 or record them as separate findings?
+
+**PERF-03 (200 ms timer and `async void`).**
+- `TrainingManager` creates `_pickPetTimer` (200 ms) in its constructor and never disposes it. `TrainingBase.Register()` creates one `TrainingManager` per process. So there is one timer today and nothing accumulates. The leak is theoretical.
+- `OnPickPetTimerElapsed` has no try/catch. It reads `Bundles.Loot.Config.UseAbilityPet` after checking only `Bundles.Loop.Config`. `Bundles.Reload()` runs `Loot.Refresh()` before `Loop.Refresh()`, so on the normal path a non-null Loop config implies a non-null Loot config. The window is not reachable today. A guard is still cheap.
+- `RunAbilityPet` is `async void`, but its body is already inside try/catch. Only the flag check before the `try` is outside it, and that check cannot throw.
+- Proposed smallest fix: (a) null-check `Bundles.Loot.Config` and wrap the handler body in try/catch with `Log.Fatal`; (b) keep `RunAbilityPet` as `async void`, because its public signature is unchanged and its body is already guarded; (c) add no `Dispose`, because the timer lives for the process and nothing could call it.
+- Test: a seam commit first. `internal static bool ShouldRunAbilityPet(LootConfig loot, bool loopConfigured, bool pickupRunning, ...)`, implemented with the current unguarded read. Then a red test that passes a null `loot` and expects `false` without throwing. The fix adds the null check.
+- **Question for you:** approve the PERF-03 plan as written, including keeping `async void`?
+
 ## Branch reset log
 
 Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
@@ -351,6 +397,9 @@ Each occurrence of the local branch ref or index falling back to the base commit
 Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$(date +%s) HEAD`.
 
 ## Log
+- P2 batch A (this turn, 2026-12-19): branch state: HEAD `40c8904` matched origin when batch A started. The reflog shows no reset after `40c8904` (occurrence 4 was before that commit). **No new occurrence in batch A.** Red `771faa2` → CI `51908412233` (harness failure on the lifecycle test; see batch A). Harness fix `1526195` → CI `51909016714` (valid reds: `ElapsedSince_AcrossMaskedWrap_ReturnsRealDelta`, `Stop_WithNullBotbase_StillStopsRunningWorker`, `Start_StopThenStart_WhileWorkerFinishing_EndsRunning`). Fixes `60254b6`, `5305230`, `c361487` → CI `51909535689`, 300/300 green.
+- CI note: the push-run for `40c8904` (docs-only, `51908033092`) shows `cancelled`. It was superseded by the next push (`771faa2`). It was not re-run and is not a test result.
+- Artifact download for `core-test-output` fails at the blob layer (`51909016714` run). Annotations used instead.
 - DEF-04: seam and red `f915b0f` (CI `51841931722`: 2 of 267 failed, named: `AttackingPlayer_AfterMemoryWindow_IsFalse` and the benchmark flake). Build failure `eda16be` (CS0102). Fix `aa8f101` → CI `51843002391`, 267/267.
 - PERF-01: red `e23fe1f` → CI `51843512793`, 3 of 271 failed (named: `TryRequest_WithoutReply_DoesNotBlock`, `TryRequest_WithinCooldown_SendsOnce`, `TryRequest_WhenRequestFails_DoesNotThrow`). Fix `391c228` → CI `51844121345`, 271/271.
 - Finding 1: seam `cd37c76` → CI `51844747574`, 3 of 277 failed (2 intended AreaRules reds plus the benchmark flake). CSharpier fix to the test `e7b841d` → CI `51845232528`, 2 failed (both intended by name). Fix `6958574` → CI `51845893739`, 277/277.
