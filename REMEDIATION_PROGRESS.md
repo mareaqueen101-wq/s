@@ -705,6 +705,38 @@ Workflows and triggers that would be active on `main` after the merge:
 - The failed release run `51955194451` stopped at the same step. With no tags, `release.yml` passes `-BaseSha ""`, so the release hits this error before any build. The earlier entry "Fixed in `generate_changelog.ps1`" was wrong: the empty-base path was added but the mandatory attribute blocks it.
 - Work stopped here, as the user required when the diagnosis is wrong. No fix pushed. Waiting for the user's decision.
 
+### Changelog fix (2026-12-26): results by run
+
+Test-first, each step on the branch. All runs are `Changelog script (real run, full history)` unless noted.
+
+| Commit | Run | Result |
+|---|---|---|
+| `ebcebf7` (red test) | `51957749827` | Failed: `Cannot bind argument to parameter 'BaseSha' because it is an empty string.` Paging theory withdrawn (diagnostic step raised no error). |
+| `c4223d3` (fix: `[AllowEmptyString()]`, still mandatory) | `51958724722` | Script passed. Check failed on the `|` subject. |
+| `ce3ce24` (red tests) | `51958848643` | Red, each for its own reason: gh fallback wrote no warning; git failure did not fail the script; `|` entry altered. |
+| `adf3071` (red: check shows the actual line) | `51958951969` | Actual line for `00967f5`: `- [Anchor Protection right-column groups Top](...)`. Subject truncated at `|`. Confirmed. |
+| `8876147` (fix) | `51959058497` | Check passed (256 entries). Fallback passed. Git-failure step failed with no annotation. |
+| `7b0cf91` (step ends after its checks; reports LASTEXITCODE) | `51959657693` | **All six steps pass.** 257 entries, 46,958 characters (limit 125,000). Git-failure notice: `LASTEXITCODE is 128`. |
+
+- **Why the git-failure step failed in `8876147`:** the expected git failure leaves a non-zero `LASTEXITCODE`, and the runner's pwsh step ends with it. The assertion had passed. The step now exits 0 after its checks. The changelog script itself is unchanged on this point.
+- **Fixes in `8876147`:** subjects are split at the first `|` (ConvertFrom-Csv cut `00967f5`); a failed `gh api` call warns and falls back to git author names (it was silent before); a failing `git log` throws (it wrote `No new commits` with exit 0 before).
+- **Still mandatory:** `BaseSha` keeps `[Parameter(Mandatory = $true)]`, with `[AllowEmptyString()]` added.
+
+### Re-run of 2.10.2 with the version already bumped (checked, not dispatched)
+
+- `scripts/versioner.py --version 2.10.2` on the `origin/main` files (from `git archive`, in `/tmp`): no change. Files are LF in git; the check was on LF.
+- `git-auto-commit-action` at `b863ae1` (`entrypoint.sh`): when `git status` is clean it prints `Working tree clean` and exits 0. It does not reach its `git fetch --depth=1`.
+- Changelog on the re-run: the whole history (`HEAD`). CI shows 257 entries and 46,958 characters on this branch, under the 125,000 limit.
+- **Risk for future version-bump runs (not fixed):** when files change (a bump), the auto-commit step runs `git fetch --depth=1`, which cut a full clone to one commit in a local test. The changelog that follows would list only the bump and the tip. The re-run is not affected. Fixing this needs `release.yml` on `main` (for example `skip_fetch: true`, or building the changelog before the bump). Needs a decision.
+
+### Release notes (verified against the code; not committed)
+
+- Corrected text: `/tmp/release-notes-2.10.2-corrected.md` (outside the repo). Corrections: berserk combat rule applies only to "when full"; buffs rule applies only with "cast buffs between attacks"; the "No training area" bullet removed (existing behaviour, not a fix); the update link is `/releases/tag/<version>`; "locked by antivirus" removed (unverified example); timer and dismount wording softened; the live validation guide bullet removed (the guide is not in the repo).
+
+### Progress file tracking
+
+- `REMEDIATION_PROGRESS.md` is kept as an untracked local copy (removed from the index in a later commit; `.git/info/exclude` on this clone). The PR's net diff does not include it. Its earlier commits remain in the branch history.
+
 ## Branch reset log
 
 Each occurrence of the local branch ref or index falling back to the base commit `3dd4b24`. The rule: at the start of each turn, compare HEAD with origin. If they differ, verify the working tree byte for byte against origin, keep a backup ref, and only then reset.
@@ -758,3 +790,4 @@ Backup ref before any future reset: `git update-ref refs/backup/arena-2976d879-$
 - Release-pipeline verification (read-only): see the section above. `release.yml` not registered on the default branch; tag would point to `main`; version-bump target is the dispatch branch.
 - SEC-02: test-first `a3df2aa` (stub) → CI 51820754742 failed 9 (exactly the 9 behavior tests). Fix `2b335ff` → CI 51821302774 failed 1 (test used exact-type `Assert.Throws`; `JsonReaderException` is a subclass). Test fix `4fc976c` → CI 51821826163 green, 226/226.
 - 2026-12-26 (release 2.10.2): progress file restored from `b74949b` (the user had deleted it on `origin` in `481a0d2`); the restore is on this branch only. Corrections and the failed run are in the section "Release 2.10.2: failed run 51955194451". No dispatch, no release, no merge in this entry.
+- 2026-12-26: changelog fix results recorded (table above). Release notes corrected in `/tmp` (not committed). Progress file kept local. PR to `main` opened for the user to merge. No dispatch, no merge, no release.
