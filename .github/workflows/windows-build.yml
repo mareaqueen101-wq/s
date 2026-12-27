@@ -314,6 +314,57 @@ jobs:
           if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
           Write-Host "::notice title=Core Tests::$esc"
 
+      - name: Build bridge console test client and run bridge pipe tests
+        id: bridge_tests
+        timeout-minutes: 5
+        if: ${{ !cancelled() && steps.build_release.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          dotnet build 'tests\RSBot.Bridge.TestClient\RSBot.Bridge.TestClient.csproj' --configuration Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
+          $env:DOTNET_ROOT = $x86Root
+          $env:DOTNET_ROOT_X86 = $x86Root
+          $testExe = 'tests\RSBot.Bridge.Tests\bin\x86\Release\net10.0-windows\RSBot.Bridge.Tests.exe'
+          if (-not (Test-Path $testExe)) {
+            Write-Host "::error title=Bridge Tests failed::Expected test executable not found at $testExe"
+            exit 1
+          }
+          $testLog = Join-Path $env:RUNNER_TEMP 'bridge-tests.log'
+          $errLog = Join-Path $env:RUNNER_TEMP 'bridge-tests.err'
+          $proc = Start-Process -FilePath $testExe -NoNewWindow -PassThru `
+            -RedirectStandardOutput $testLog -RedirectStandardError $errLog
+          $finished = $proc.WaitForExit(240000)
+          if (-not $finished) {
+            try { $proc.Kill($true) } catch {}
+            $exit = -999
+          } else {
+            $exit = $proc.ExitCode
+          }
+          $out = ''
+          if (Test-Path $testLog) { $out += (Get-Content -Path $testLog -Raw) }
+          if (Test-Path $errLog) { $out += "`n" + (Get-Content -Path $errLog -Raw) }
+          Write-Host $out
+          if ($exit -ne 0) {
+            $diag = ($out.Trim() -split "`r?`n" | Select-Object -Last 40) -join "`n"
+            if ([string]::IsNullOrWhiteSpace($diag)) { $diag = "Bridge test runner exit=$exit" }
+            $esc = ($diag -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+            if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+            Write-Host "::error title=Bridge Tests failed::$esc"
+            exit 1
+          }
+          if ($out -notmatch '(?m)\btotal:\s*([1-9][0-9]*)') {
+            Write-Host "::error title=Bridge Tests failed::Test runner exited successfully but reported no executed tests."
+            exit 1
+          }
+          $bridgeTestCount = [int]$Matches[1]
+          $tail = ($out.Trim() -split "`r?`n" | Select-Object -Last 30) -join "`n"
+          $esc = ($tail -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+          if ($esc.Length -gt 3500) { $esc = $esc.Substring(0, 3500) }
+          Write-Host "::notice title=Bridge Tests::Executed $bridgeTestCount test(s). $esc"
+
       # Stage 7 — Security (dependency vulnerability audit across all managed .csproj files)
       - name: Audit NuGet packages for known vulnerabilities
         id: security

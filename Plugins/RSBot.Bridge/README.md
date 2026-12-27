@@ -55,11 +55,14 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --list
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario wrong-token
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario unknown-command
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario oversized
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario status-events
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario disconnect-during-updates
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getStatus
 ```
 
-`wrong-token` checks generic rejection, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, and `disconnect-during-updates` disconnects after receiving updates and reconnects to confirm the server remains usable. `startBot` and `stopBot` are also available with `--command`; use them only in a safe test session.
+`wrong-token` checks generic rejection, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, `status-events` checks the initial status and character-stat snapshots plus a successful `getStatus`, and `disconnect-during-updates` disconnects after receiving updates and reconnects to confirm the server remains usable. `startBot` and `stopBot` are also available with `--command`; use them only in a safe test session.
+
+The Windows Actions workflow runs `tests/RSBot.Bridge.Tests` against the real named-pipe server and production EventManager adapter, using a fake runtime/UI collaborator for game state and side effects. These are CI integration tests, not tests in a running game. They cover command framing, authentication, size limits, command validation, response delivery, snapshots/events, lifecycle outcomes, repeat requests, and reconnect. Cross-user access denial cannot be verified by the same-user CI process.
 
 ## Lifecycle
 

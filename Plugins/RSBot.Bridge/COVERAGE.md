@@ -1,0 +1,37 @@
+# Bridge feature coverage
+
+Status values describe bridge exposure and CI evidence. `Implemented and CI-tested` means the named bridge surface has an automated Windows named-pipe test using fake runtime/event collaborators; it does **not** mean it was tested in a running game. `Partial` means only the stated subset is exposed. No saved credentials or live game account is used by CI.
+
+| Whole-bot feature area | Status | Bridge surface / current scope |
+|---|---|---|
+| Start/stop active botbase | Implemented and CI-tested | `startBot`, `stopBot`; exercised through the real named pipe with fake game/UI runtime. Botbase selection remains profile/UI-controlled. |
+| Runtime status and bot state | Implemented and CI-tested | `getStatus` and `status` snapshots/events, including bot running/paused state and selected botbase name. |
+| Character identity and HP/MP | Implemented and CI-tested | `characterStats` snapshot/event with character name and health/mana values. |
+| Incremental log event stream | Partial | `log` event forwards new log entries; full logs/history/filtering remain unavailable. |
+| Full logs/history | Not implemented | No query/replay/filter command. |
+| Pause/resume control | Not implemented | Paused state is observable; no `pauseBot` or `resumeBot` command. |
+| Client launch, visibility, clientless mode, disconnect, login, character selection, prompts | Not implemented | No bridge commands/events for General client/session flows or captcha/code prompts. |
+| Profiles, botbase selection, General settings | Not implemented | No profile/configuration query or mutation command. |
+| Training botbase features/configuration | Not implemented | No Training-specific controls or configuration surface. |
+| Skills | Not implemented | No skill query/configuration/action surface. |
+| Protection | Not implemented | No protection settings or controls. |
+| Inventory | Not implemented | No inventory query or actions. |
+| Items | Not implemented | No item search/query or actions. |
+| Party | Not implemented | No party query or actions. |
+| Quests | Not implemented | No quest query or actions. |
+| Chat | Not implemented | No chat send/receive surface. |
+| Map | Not implemented | No map/entity/navigation surface. |
+| Lure botbase | Not implemented | No Lure-specific controls or configuration. |
+| Trade botbase | Not implemented | No Trade-specific controls or configuration. |
+| Alchemy botbase | Not implemented | No Alchemy-specific controls or configuration. |
+| Multi-character management | Not implemented | No multi-character management or coordination surface. |
+| Statistics | Not implemented | No statistics/calculator query. |
+| Command Center | Not implemented | Its `help`, `area`, `here`, `buff`, and `show` commands are not exposed by the bridge. |
+| Server Information | Not implemented | No server-information query. |
+| Python plugins/automation | Not implemented | No Python plugin management or automation surface. |
+
+## Stage 0 CI test coverage
+
+`tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. A fake runtime/UI collaborator isolates game state and side effects. Covered cases include authenticated status snapshots, status/stats/log events, start/stop success and repeated requests, wrong-state/failure replies, malformed command fields, unsupported versions/types, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
+
+CI runs these pipe integration tests on Windows x86 after the Release build. The same-user runner does not prove cross-user denial, and no live game, client, account, or server is involved.

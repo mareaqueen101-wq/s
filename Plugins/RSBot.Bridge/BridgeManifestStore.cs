@@ -29,12 +29,17 @@ internal sealed class BridgeManifestStore
     private string _manifestPath;
 
     public BridgeManifestStore()
+        : this(
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OasisBot",
+                "bridge"
+            )
+        ) { }
+
+    internal BridgeManifestStore(string directory)
     {
-        _directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "OasisBot",
-            "bridge"
-        );
+        _directory = directory ?? throw new ArgumentNullException(nameof(directory));
     }
 
     public void PrepareAndWrite(BridgeManifest manifest)

@@ -97,6 +97,38 @@ internal static class Program
                 return 0;
             }
 
+            case "status-events":
+            {
+                using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+                await AuthenticateAsync(connection).ConfigureAwait(false);
+                var receivedStatus = false;
+                var receivedStats = false;
+                var until = DateTime.UtcNow.AddSeconds(8);
+                while ((!receivedStatus || !receivedStats) && DateTime.UtcNow < until)
+                {
+                    using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5))
+                        .ConfigureAwait(false);
+                    if (!message.RootElement.TryGetProperty("type", out var type) || type.GetString() != "event")
+                        continue;
+                    if (!message.RootElement.TryGetProperty("event", out var eventName))
+                        continue;
+                    receivedStatus |= eventName.GetString() == "status";
+                    receivedStats |= eventName.GetString() == "characterStats";
+                }
+                if (!receivedStatus || !receivedStats)
+                    throw new TimeoutException("Did not receive both status and characterStats snapshots.");
+                var response = await SendCommandOnConnectionAsync(connection, "getStatus").ConfigureAwait(false);
+                using (response)
+                {
+                    if (!IsSuccess(response.RootElement))
+                        throw new InvalidDataException("getStatus failed after event snapshots.");
+                }
+                Console.WriteLine(
+                    "PASS: authenticated pipe delivered status and characterStats snapshots and getStatus."
+                );
+                return 0;
+            }
+
             case "disconnect-during-updates":
             {
                 using (var connection = await ConnectAsync(manifest).ConfigureAwait(false))
@@ -131,7 +163,7 @@ internal static class Program
 
             default:
                 throw new ArgumentException(
-                    "Unknown scenario. Use wrong-token, unknown-command, oversized, or disconnect-during-updates."
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, or disconnect-during-updates."
                 );
         }
     }
@@ -337,7 +369,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot] | --pid <pid> --scenario wrong-token|unknown-command|oversized|disconnect-during-updates"
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|disconnect-during-updates"
                     );
                     options.List = true;
                     break;
