@@ -135,8 +135,20 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet tool restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet tool run csharpier format tests/RSBot.Bridge.Tests/BridgePipeIntegrationTests.cs
+          $formattedPath = 'tests/RSBot.Bridge.Tests/BridgePipeIntegrationTests.cs'
+          dotnet tool run csharpier format $formattedPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = [System.IO.File]::ReadAllBytes($formattedPath)
+          $encoded = [Convert]::ToBase64String($source)
+          $chunkSize = 1200
+          $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
+          for ($index = 0; $index -lt $chunkCount; $index++) {
+            $start = $index * $chunkSize
+            $length = [Math]::Min($chunkSize, $encoded.Length - $start)
+            $chunk = $encoded.Substring($start, $length)
+            $chunkNumber = $index + 1
+            Write-Host "::notice title=CSharpier output chunk ${chunkNumber}::${chunkNumber}/${chunkCount}:$chunk"
+          }
 
       - name: TEMP upload formatted bridge tests
         if: ${{ always() && steps.temp_bridge_test_format.outcome == 'success' }}
