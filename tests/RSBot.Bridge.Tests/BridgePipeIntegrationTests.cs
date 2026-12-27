@@ -121,10 +121,11 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(harness.Runtime.WindowVisible);
 
         harness.Runtime.UiFailure = null;
-        using var show = await client.SendCommandAsync("showWindow");
-        using var showAgain = await client.SendCommandAsync("showWindow");
         using var hide = await client.SendCommandAsync("hideWindow");
         using var hideAgain = await client.SendCommandAsync("hideWindow");
+        using var show = await client.SendCommandAsync("showWindow");
+        using var showAgain = await client.SendCommandAsync("showWindow");
+        using var hideOnceMore = await client.SendCommandAsync("hideWindow");
         using var shutdown = await client.SendCommandAsync("shutdown");
         using var shutdownAgain = await client.SendCommandAsync("shutdown");
 
@@ -132,11 +133,12 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(IsSuccess(showAgain.RootElement));
         Assert.True(IsSuccess(hide.RootElement));
         Assert.True(IsSuccess(hideAgain.RootElement));
+        Assert.True(IsSuccess(hideOnceMore.RootElement));
         Assert.True(IsSuccess(shutdown.RootElement));
         Assert.True(IsSuccess(shutdownAgain.RootElement));
         Assert.False(harness.Runtime.WindowVisible);
         Assert.Equal(1, harness.Runtime.WindowShowTransitions);
-        Assert.Equal(1, harness.Runtime.WindowHideTransitions);
+        Assert.Equal(2, harness.Runtime.WindowHideTransitions);
         Assert.Equal(1, harness.Runtime.ShutdownRequests);
     }
 
