@@ -611,7 +611,7 @@ internal sealed class BridgeServer : IDisposable
                 BridgeCommandResult response;
                 try
                 {
-                    if (command.Command is "startBot" or "stopBot")
+                    if (command.Command is "startBot" or "stopBot" or "pauseBot" or "resumeBot")
                         response = await _runtime
                             .ExecuteLifecycleCommandAsync(command.Command, token)
                             .ConfigureAwait(false);
