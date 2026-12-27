@@ -44,7 +44,7 @@ public partial class Main : UIWindow
     private BotManagerForm _botManagerForm;
     private ToolStripMenuItem _menuBotManager;
 
-    internal bool StartHidden { get; set; }
+    internal bool StartHidden;
 
     #endregion Members
 
