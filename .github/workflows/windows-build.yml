@@ -140,7 +140,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $source = [System.IO.File]::ReadAllBytes($formattedPath)
           $encoded = [Convert]::ToBase64String($source)
-          $chunkSize = 1200
+          $chunkSize = 15000
           $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
           for ($index = 0; $index -lt $chunkCount; $index++) {
             $start = $index * $chunkSize
