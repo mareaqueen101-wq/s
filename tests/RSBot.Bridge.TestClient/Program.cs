@@ -1,0 +1,375 @@
+using System;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+internal static class Program
+{
+    private const int ProtocolVersion = 1;
+    private const int MaximumMessageBytes = 65536;
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            var options = ParseArguments(args);
+            var manifests = LoadManifests();
+            if (options.List)
+            {
+                foreach (var entry in manifests)
+                    Console.WriteLine($"PID {entry.ProcessId}: {entry.PipeName} (protocol {entry.ProtocolVersion})");
+                return manifests.Count == 0 ? 1 : 0;
+            }
+
+            var manifest = SelectManifest(manifests, options.ProcessId);
+            if (options.Scenario != null)
+                return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
+
+            var response = await SendCommandAsync(manifest, options.Command ?? "getStatus").ConfigureAwait(false);
+            Console.WriteLine(response.GetRawText());
+            return IsSuccess(response) ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunScenarioAsync(BridgeManifest manifest, string scenario)
+    {
+        switch (scenario)
+        {
+            case "wrong-token":
+                using (var connection = await ConnectAsync(manifest, wrongToken: true).ConfigureAwait(false))
+                {
+                    var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                    if (response.RootElement.GetProperty("type").GetString() != "authenticated")
+                        throw new InvalidDataException("Expected an authentication response.");
+                    if (IsSuccess(response.RootElement))
+                        throw new InvalidDataException("Server accepted the wrong token.");
+                    if (
+                        !response.RootElement.TryGetProperty("error", out var authError)
+                        || authError.GetString() != "Authentication failed."
+                    )
+                        throw new InvalidDataException("Wrong-token response did not use the expected generic error.");
+                    Console.WriteLine("PASS: wrong token rejected with a generic authentication failure.");
+                    response.Dispose();
+                }
+                return 0;
+
+            case "unknown-command":
+            {
+                var response = await SendRawCommandAsync(manifest, "notACommand").ConfigureAwait(false);
+                if (IsSuccess(response.RootElement))
+                    throw new InvalidDataException("Server accepted an unknown command.");
+                if (
+                    !response.RootElement.TryGetProperty("error", out var unknownError)
+                    || string.IsNullOrWhiteSpace(unknownError.GetString())
+                )
+                    throw new InvalidDataException("Unknown command response did not include an error reason.");
+                Console.WriteLine("PASS: unknown command returned a clear error.");
+                response.Dispose();
+                return 0;
+            }
+
+            case "oversized":
+            {
+                using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+                await AuthenticateAsync(connection).ConfigureAwait(false);
+                var oversized = Encoding.UTF8.GetBytes(new string('x', MaximumMessageBytes + 1) + "\n");
+                await connection.Pipe.WriteAsync(oversized.AsMemory()).ConfigureAwait(false);
+                await connection.Pipe.FlushAsync().ConfigureAwait(false);
+                using var response = await ReadUntilTypeAsync(connection.Reader, "error", TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                var sizeErrorText = response.RootElement.TryGetProperty("error", out var sizeError)
+                    ? sizeError.GetString() ?? string.Empty
+                    : string.Empty;
+                if (!sizeErrorText.Contains("limit", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Oversized message response did not explain the size limit.");
+                Console.WriteLine("PASS: oversized message received a protocol error response.");
+                return 0;
+            }
+
+            case "disconnect-during-updates":
+            {
+                using (var connection = await ConnectAsync(manifest).ConfigureAwait(false))
+                {
+                    await AuthenticateAsync(connection).ConfigureAwait(false);
+                    var updates = 0;
+                    var until = DateTime.UtcNow.AddSeconds(5);
+                    while (updates < 3 && DateTime.UtcNow < until)
+                    {
+                        using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                        if (message.RootElement.TryGetProperty("type", out var type) && type.GetString() == "event")
+                            updates++;
+                    }
+                    if (updates < 3)
+                        throw new TimeoutException("Did not receive enough bridge updates before disconnecting.");
+                    Console.WriteLine("Received bridge updates; disconnecting intentionally.");
+                }
+
+                await Task.Delay(150).ConfigureAwait(false);
+                using (var reconnect = await ConnectAsync(manifest).ConfigureAwait(false))
+                {
+                    await AuthenticateAsync(reconnect).ConfigureAwait(false);
+                    var response = await SendCommandOnConnectionAsync(reconnect, "getStatus").ConfigureAwait(false);
+                    if (!IsSuccess(response.RootElement))
+                        throw new InvalidDataException("Bridge did not recover after the update-stream disconnect.");
+                    Console.WriteLine("PASS: bridge accepted a reconnect and getStatus after a mid-update disconnect.");
+                    response.Dispose();
+                }
+                return 0;
+            }
+
+            default:
+                throw new ArgumentException(
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, or disconnect-during-updates."
+                );
+        }
+    }
+
+    private static async Task<JsonDocument> SendCommandAsync(BridgeManifest manifest, string command)
+    {
+        using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+        await AuthenticateAsync(connection).ConfigureAwait(false);
+        return await SendCommandOnConnectionAsync(connection, command).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonDocument> SendRawCommandAsync(BridgeManifest manifest, string command)
+    {
+        using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+        await AuthenticateAsync(connection).ConfigureAwait(false);
+        return await SendCommandOnConnectionAsync(connection, command).ConfigureAwait(false);
+    }
+
+    private static async Task<JsonDocument> SendCommandOnConnectionAsync(PipeConnection connection, string command)
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        await WriteJsonAsync(
+                connection.Writer,
+                new { version = ProtocolVersion, type = "command", requestId, command }
+            )
+            .ConfigureAwait(false);
+
+        var until = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < until)
+        {
+            var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+            var root = message.RootElement;
+            if (
+                root.TryGetProperty("type", out var type)
+                && type.GetString() == "response"
+                && root.TryGetProperty("requestId", out var responseId)
+                && responseId.GetString() == requestId
+            )
+                return message;
+
+            message.Dispose();
+        }
+
+        throw new TimeoutException($"No response received for command '{command}'.");
+    }
+
+    private static async Task<PipeConnection> ConnectAsync(BridgeManifest manifest, bool wrongToken = false)
+    {
+        var pipe = new NamedPipeClientStream(
+            ".",
+            manifest.PipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous
+        );
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try
+        {
+            await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            pipe.Dispose();
+            throw;
+        }
+
+        var reader = new StreamReader(pipe, new UTF8Encoding(false, true), false, 4096, leaveOpen: true);
+        var writer = new StreamWriter(pipe, new UTF8Encoding(false, true), 4096, leaveOpen: true)
+        {
+            AutoFlush = true,
+            NewLine = "\n",
+        };
+        return new PipeConnection(pipe, reader, writer, wrongToken ? "intentionally-wrong-token" : manifest.Token);
+    }
+
+    private static async Task AuthenticateAsync(PipeConnection connection)
+    {
+        await WriteJsonAsync(
+                connection.Writer,
+                new { version = ProtocolVersion, type = "authenticate", token = connection.Token }
+            )
+            .ConfigureAwait(false);
+        using var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        if (
+            !response.RootElement.TryGetProperty("type", out var type)
+            || type.GetString() != "authenticated"
+            || !IsSuccess(response.RootElement)
+        )
+        {
+            var error = response.RootElement.TryGetProperty("error", out var errorElement)
+                ? errorElement.GetString()
+                : "Authentication failed.";
+            throw new InvalidDataException(error);
+        }
+    }
+
+    private static async Task WriteJsonAsync(StreamWriter writer, object message)
+    {
+        await writer.WriteLineAsync(JsonSerializer.Serialize(message)).ConfigureAwait(false);
+        await writer.FlushAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<JsonDocument> ReadUntilTypeAsync(
+        StreamReader reader,
+        string expectedType,
+        TimeSpan timeout
+    )
+    {
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until)
+        {
+            var message = await ReadJsonAsync(reader, timeout).ConfigureAwait(false);
+            if (
+                message.RootElement.TryGetProperty("type", out var type)
+                && string.Equals(type.GetString(), expectedType, StringComparison.Ordinal)
+            )
+                return message;
+            message.Dispose();
+        }
+
+        throw new TimeoutException($"Did not receive a '{expectedType}' message.");
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(StreamReader reader, TimeSpan timeout)
+    {
+        using var cancellation = new CancellationTokenSource(timeout);
+        var line = await reader.ReadLineAsync(cancellation.Token).ConfigureAwait(false);
+        if (line == null)
+            throw new EndOfStreamException("Bridge disconnected before sending a response.");
+        if (Encoding.UTF8.GetByteCount(line) > MaximumMessageBytes)
+            throw new InvalidDataException("Bridge response exceeded the message limit.");
+        return JsonDocument.Parse(line);
+    }
+
+    private static bool IsSuccess(JsonElement element) =>
+        element.TryGetProperty("success", out var property) && property.ValueKind == JsonValueKind.True;
+
+    private static System.Collections.Generic.List<BridgeManifest> LoadManifests()
+    {
+        var directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OasisBot",
+            "bridge"
+        );
+        if (!Directory.Exists(directory))
+            return new System.Collections.Generic.List<BridgeManifest>();
+
+        return Directory
+            .EnumerateFiles(directory, "bridge-*.json", SearchOption.TopDirectoryOnly)
+            .Select(path => JsonSerializer.Deserialize<BridgeManifest>(File.ReadAllText(path), JsonOptions))
+            .Where(manifest => manifest != null && manifest.ProcessId > 0 && !string.IsNullOrWhiteSpace(manifest.PipeName))
+            .ToList();
+    }
+
+    private static BridgeManifest SelectManifest(System.Collections.Generic.List<BridgeManifest> manifests, int? processId)
+    {
+        if (processId.HasValue)
+        {
+            var match = manifests.FirstOrDefault(manifest => manifest.ProcessId == processId.Value);
+            return match ?? throw new InvalidOperationException($"No bridge manifest found for process {processId.Value}.");
+        }
+
+        if (manifests.Count == 1)
+            return manifests[0];
+
+        if (manifests.Count == 0)
+            throw new InvalidOperationException("No bridge manifest found. Is OasisBot running?");
+
+        throw new InvalidOperationException("Several bridge manifests exist. Select one with --pid <process-id>.");
+    }
+
+    private static ClientOptions ParseArguments(string[] args)
+    {
+        var options = new ClientOptions();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--list":
+                    options.List = true;
+                    break;
+                case "--pid" when i + 1 < args.Length:
+                    if (!int.TryParse(args[++i], out var pid) || pid <= 0)
+                        throw new ArgumentException("--pid requires a positive process ID.");
+                    options.ProcessId = pid;
+                    break;
+                case "--scenario" when i + 1 < args.Length:
+                    options.Scenario = args[++i];
+                    break;
+                case "--command" when i + 1 < args.Length:
+                    options.Command = args[++i];
+                    break;
+                case "--help":
+                    Console.WriteLine(
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot] | --pid <pid> --scenario wrong-token|unknown-command|oversized|disconnect-during-updates"
+                    );
+                    options.List = true;
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown or incomplete argument '{args[i]}'. Use --help.");
+            }
+        }
+
+        return options;
+    }
+
+    private sealed class BridgeManifest
+    {
+        public string PipeName { get; set; }
+        public string Token { get; set; }
+        public int ProcessId { get; set; }
+        public int ProtocolVersion { get; set; }
+    }
+
+    private sealed class ClientOptions
+    {
+        public bool List { get; set; }
+        public int? ProcessId { get; set; }
+        public string Scenario { get; set; }
+        public string Command { get; set; }
+    }
+
+    private sealed class PipeConnection : IDisposable
+    {
+        public NamedPipeClientStream Pipe { get; }
+        public StreamReader Reader { get; }
+        public StreamWriter Writer { get; }
+        public string Token { get; }
+
+        public PipeConnection(NamedPipeClientStream pipe, StreamReader reader, StreamWriter writer, string token)
+        {
+            Pipe = pipe;
+            Reader = reader;
+            Writer = writer;
+            Token = token;
+        }
+
+        public void Dispose()
+        {
+            Writer.Dispose();
+            Reader.Dispose();
+            Pipe.Dispose();
+        }
+    }
+}
