@@ -273,10 +273,13 @@ internal static class AutoLogin
     ///     Enters the game.
     /// </summary>
     /// <param name="character">The character.</param>
-    public static void EnterGame(string character)
+    public static bool EnterGame(string character, bool requireAutomatedLogin = true)
     {
-        if (!GlobalConfig.Profile.Bot.EnableAutomatedLogin)
-            return;
+        if (
+            string.IsNullOrWhiteSpace(character)
+            || (requireAutomatedLogin && !GlobalConfig.Profile.Bot.EnableAutomatedLogin)
+        )
+            return false;
 
         var packet = new Packet(0x7001);
         packet.WriteString(character);
@@ -285,5 +288,6 @@ internal static class AutoLogin
         PlayerConfig.Load(character);
 
         EventManager.FireEvent("OnEnterGame");
+        return true;
     }
 }

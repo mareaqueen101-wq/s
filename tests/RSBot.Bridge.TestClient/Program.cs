@@ -129,6 +129,34 @@ internal static class Program
                 return 0;
             }
 
+            case "session-status":
+            {
+                using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+                await AuthenticateAsync(connection).ConfigureAwait(false);
+                var receivedClientState = false;
+                var until = DateTime.UtcNow.AddSeconds(8);
+                while (!receivedClientState && DateTime.UtcNow < until)
+                {
+                    using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5))
+                        .ConfigureAwait(false);
+                    if (
+                        message.RootElement.TryGetProperty("type", out var type)
+                        && type.GetString() == "event"
+                        && message.RootElement.TryGetProperty("event", out var eventName)
+                        && eventName.GetString() == "clientState"
+                    )
+                        receivedClientState = true;
+                }
+                if (!receivedClientState)
+                    throw new TimeoutException("Did not receive the clientState snapshot.");
+                using var response = await SendCommandOnConnectionAsync(connection, "getSessionStatus")
+                    .ConfigureAwait(false);
+                if (!IsSuccess(response.RootElement))
+                    throw new InvalidDataException("getSessionStatus failed.");
+                Console.WriteLine("PASS: authenticated pipe delivered clientState and getSessionStatus.");
+                return 0;
+            }
+
             case "window-controls":
             {
                 foreach (var command in new[] { "showWindow", "hideWindow", "showWindow" })
@@ -175,7 +203,7 @@ internal static class Program
 
             default:
                 throw new ArgumentException(
-                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, window-controls, or disconnect-during-updates."
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, window-controls, or disconnect-during-updates."
                 );
         }
     }
@@ -381,7 +409,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|window-controls|disconnect-during-updates"
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|window-controls|disconnect-during-updates"
                     );
                     options.List = true;
                     break;

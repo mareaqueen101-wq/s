@@ -13,8 +13,13 @@ internal interface IBridgeRuntime
 {
     object CaptureStatus();
     object CaptureCharacterStats();
+    object CaptureSessionStatus();
+    void UpdateSessionStatus(LocalSessionSnapshot status);
+    InteractivePromptDescriptor[] CapturePendingPrompts();
     Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token);
     Task<BridgeCommandResult> ExecuteUiCommandAsync(string command, CancellationToken token);
+    Task<BridgeCommandResult> ExecuteSessionCommandAsync(string command, string characterName, CancellationToken token);
+    BridgeCommandResult SubmitPromptResponse(string requestId, string response);
     void OnCommandResponseSent(string command, bool sent, CancellationToken token);
 }
 
@@ -24,13 +29,21 @@ internal interface IBridgeEventSource
         Action statusChanged,
         Action characterChanged,
         Action statsChanged,
-        Action<string, LogLevel> logAdded
+        Action<string, LogLevel> logAdded,
+        Action<LocalSessionSnapshot> sessionChanged,
+        Action<string[]> charactersAvailable,
+        Action<InteractivePromptDescriptor> promptCreated,
+        Action<string> promptClosed
     );
     void Unsubscribe(
         Action statusChanged,
         Action characterChanged,
         Action statsChanged,
-        Action<string, LogLevel> logAdded
+        Action<string, LogLevel> logAdded,
+        Action<LocalSessionSnapshot> sessionChanged,
+        Action<string[]> charactersAvailable,
+        Action<InteractivePromptDescriptor> promptCreated,
+        Action<string> promptClosed
     );
 }
 
@@ -40,7 +53,11 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         Action statusChanged,
         Action characterChanged,
         Action statsChanged,
-        Action<string, LogLevel> logAdded
+        Action<string, LogLevel> logAdded,
+        Action<LocalSessionSnapshot> sessionChanged,
+        Action<string[]> charactersAvailable,
+        Action<InteractivePromptDescriptor> promptCreated,
+        Action<string> promptClosed
     )
     {
         EventManager.SubscribeEvent("OnStartBot", statusChanged);
@@ -54,13 +71,21 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         EventManager.SubscribeEvent("OnUpdateHPMP", statsChanged);
         EventManager.SubscribeEvent("OnLoadCharacterStats", statsChanged);
         EventManager.SubscribeEvent("OnAddLog", logAdded);
+        EventManager.SubscribeEvent("OnBridgeSessionStateChanged", sessionChanged);
+        EventManager.SubscribeEvent("OnBridgeCharacterList", charactersAvailable);
+        InteractivePromptBroker.PromptCreated += promptCreated;
+        InteractivePromptBroker.PromptClosed += promptClosed;
     }
 
     public void Unsubscribe(
         Action statusChanged,
         Action characterChanged,
         Action statsChanged,
-        Action<string, LogLevel> logAdded
+        Action<string, LogLevel> logAdded,
+        Action<LocalSessionSnapshot> sessionChanged,
+        Action<string[]> charactersAvailable,
+        Action<InteractivePromptDescriptor> promptCreated,
+        Action<string> promptClosed
     )
     {
         EventManager.UnsubscribeEvent("OnStartBot", statusChanged);
@@ -74,6 +99,10 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         EventManager.UnsubscribeEvent("OnUpdateHPMP", statsChanged);
         EventManager.UnsubscribeEvent("OnLoadCharacterStats", statsChanged);
         EventManager.UnsubscribeEvent("OnAddLog", logAdded);
+        EventManager.UnsubscribeEvent("OnBridgeSessionStateChanged", sessionChanged);
+        EventManager.UnsubscribeEvent("OnBridgeCharacterList", charactersAvailable);
+        InteractivePromptBroker.PromptCreated -= promptCreated;
+        InteractivePromptBroker.PromptClosed -= promptClosed;
     }
 }
 
@@ -97,6 +126,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 {
     private static readonly TimeSpan UiCallbackTimeout = TimeSpan.FromSeconds(2);
     private readonly SynchronizationContext _uiContext;
+    private object _sessionStatus = new { generalAvailable = false, statusKnown = false };
     private int _shutdownRequested;
 
     public AppBridgeRuntime(SynchronizationContext uiContext)
@@ -432,6 +462,62 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             maxMana = player?.MaximumMana,
         };
     }
+
+    public object CaptureSessionStatus() => Volatile.Read(ref _sessionStatus);
+
+    public void UpdateSessionStatus(LocalSessionSnapshot status)
+    {
+        object snapshot = status != null ? status : new { generalAvailable = false, statusKnown = false };
+        Volatile.Write(ref _sessionStatus, snapshot);
+    }
+
+    public InteractivePromptDescriptor[] CapturePendingPrompts() => InteractivePromptBroker.GetPendingPrompts();
+
+    public async Task<BridgeCommandResult> ExecuteSessionCommandAsync(
+        string command,
+        string characterName,
+        CancellationToken token
+    )
+    {
+        if (string.Equals(command, "submitPromptResponse", StringComparison.Ordinal))
+            return new BridgeCommandResult(false, error: "A prompt response requires its own request fields.");
+
+        var mapped = command switch
+        {
+            "getSessionStatus" => LocalSessionCommand.GetStatus,
+            "startClient" => LocalSessionCommand.StartClient,
+            "startClientless" => LocalSessionCommand.StartClientless,
+            "switchToClientless" => LocalSessionCommand.SwitchToClientless,
+            "disconnect" => LocalSessionCommand.Disconnect,
+            "showClient" => LocalSessionCommand.SetClientVisible,
+            "hideClient" => LocalSessionCommand.SetClientVisible,
+            "startLogin" => LocalSessionCommand.StartLogin,
+            "selectCharacter" => LocalSessionCommand.SelectCharacter,
+            _ => (LocalSessionCommand?)null,
+        };
+        if (mapped == null)
+            return new BridgeCommandResult(false, error: "Unsupported session command.");
+
+        var request = new LocalSessionControlRequest(
+            mapped.Value,
+            characterName,
+            clientVisible: string.Equals(command, "showClient", StringComparison.Ordinal)
+        );
+        var result = await LocalSessionControl.ExecuteAsync(request, token).ConfigureAwait(false);
+        if (!result.Success)
+            return new BridgeCommandResult(false, error: result.Error);
+        if (result.Status != null)
+            UpdateSessionStatus(result.Status);
+
+        object data =
+            result.Status != null ? result.Status : new { message = result.Message ?? "Session command completed." };
+        return new BridgeCommandResult(true, data: data);
+    }
+
+    public BridgeCommandResult SubmitPromptResponse(string requestId, string response) =>
+        InteractivePromptBroker.TryRespond(requestId, response, out var error)
+            ? new BridgeCommandResult(true, data: new { message = "Prompt response accepted." })
+            : new BridgeCommandResult(false, error: error);
 
     private sealed class UiActionResult
     {

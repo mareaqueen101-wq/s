@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
@@ -22,6 +23,7 @@ internal partial class Main : DoubleBufferedControl
 {
     private bool _clientVisible;
     private bool _clientlessActionPending;
+    private readonly ConcurrentDictionary<string, Form> _emailCodeDialogs = new(StringComparer.Ordinal);
     private static int _reloginSeq;
 
     /// <summary>
@@ -33,6 +35,8 @@ internal partial class Main : DoubleBufferedControl
 
         InitializeComponent();
         SubscribeEvents();
+        InteractivePromptBroker.PromptClosed += OnEmailCodePromptClosed;
+        Disposed += (_, _) => InteractivePromptBroker.PromptClosed -= OnEmailCodePromptClosed;
     }
 
     /// <summary>
@@ -54,6 +58,71 @@ internal partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnExitClient", OnExitClient);
         EventManager.SubscribeEvent("OnClientProcessStarted", OnClientProcessStarted);
         EventManager.SubscribeEvent("OnClientlessProcessStarted", OnClientlessProcessStarted);
+        EventManager.SubscribeEvent(
+            "OnEmailCodePromptForUi",
+            new Action<InteractivePromptDescriptor, string>(OnEmailCodePromptForUi)
+        );
+    }
+
+    private void OnEmailCodePromptForUi(InteractivePromptDescriptor prompt, string email)
+    {
+        this.SafeUi(() => ShowEmailCodePrompt(prompt, email));
+    }
+
+    private void ShowEmailCodePrompt(InteractivePromptDescriptor prompt, string email)
+    {
+        if (prompt == null || !InteractivePromptBroker.IsPending(prompt.RequestId))
+            return;
+
+        string formTitle = LanguageManager.GetLangBySpecificKey(
+            "RSBot.General",
+            "RuSroConfirmationCodeFormTitle",
+            "Confirmation code"
+        );
+        string title = LanguageManager.GetLangBySpecificKey(
+            "RSBot.General",
+            "RuSroConfirmationCodeTitle",
+            "You have got an email with PIN"
+        );
+        string content = LanguageManager.GetLangBySpecificKey(
+            "RSBot.General",
+            "RuSroConfirmationCodeContent",
+            "Enter it and press OK"
+        );
+
+        while (InteractivePromptBroker.IsPending(prompt.RequestId))
+        {
+            using var dialog = new InputDialog(formTitle, title, $"{content}\n{email}");
+            _emailCodeDialogs[prompt.RequestId] = dialog;
+            try
+            {
+                if (dialog.ShowDialog() != DialogResult.OK)
+                {
+                    InteractivePromptBroker.Cancel(prompt.RequestId);
+                    return;
+                }
+
+                string answer = dialog.Value?.ToString()?.Trim();
+                if (InteractivePromptBroker.TryRespond(prompt.RequestId, answer, out _))
+                    return;
+            }
+            finally
+            {
+                _emailCodeDialogs.TryRemove(prompt.RequestId, out _);
+            }
+        }
+    }
+
+    private void OnEmailCodePromptClosed(string requestId)
+    {
+        this.SafeUi(() =>
+        {
+            if (_emailCodeDialogs.TryGetValue(requestId, out var dialog) && !dialog.IsDisposed)
+            {
+                dialog.DialogResult = DialogResult.Cancel;
+                dialog.Close();
+            }
+        });
     }
 
     /// <summary>

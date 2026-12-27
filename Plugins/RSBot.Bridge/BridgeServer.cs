@@ -33,6 +33,10 @@ internal sealed class BridgeServer : IDisposable
     private readonly Action _characterChangedHandler;
     private readonly Action _statsChangedHandler;
     private readonly Action<string, LogLevel> _logHandler;
+    private readonly Action<LocalSessionSnapshot> _sessionChangedHandler;
+    private readonly Action<string[]> _charactersAvailableHandler;
+    private readonly Action<InteractivePromptDescriptor> _promptCreatedHandler;
+    private readonly Action<string> _promptClosedHandler;
 
     private BridgeConnection _activeConnection;
     private NamedPipeServerStream _activePipe;
@@ -53,6 +57,10 @@ internal sealed class BridgeServer : IDisposable
         _characterChangedHandler = OnCharacterChanged;
         _statsChangedHandler = OnStatsChanged;
         _logHandler = OnLogAdded;
+        _sessionChangedHandler = OnSessionChanged;
+        _charactersAvailableHandler = OnCharactersAvailable;
+        _promptCreatedHandler = OnPromptCreated;
+        _promptClosedHandler = OnPromptClosed;
     }
 
     public void Start()
@@ -118,7 +126,16 @@ internal sealed class BridgeServer : IDisposable
         if (_subscribed)
             return;
 
-        _eventSource.Subscribe(_statusChangedHandler, _characterChangedHandler, _statsChangedHandler, _logHandler);
+        _eventSource.Subscribe(
+            _statusChangedHandler,
+            _characterChangedHandler,
+            _statsChangedHandler,
+            _logHandler,
+            _sessionChangedHandler,
+            _charactersAvailableHandler,
+            _promptCreatedHandler,
+            _promptClosedHandler
+        );
         _subscribed = true;
     }
 
@@ -127,7 +144,16 @@ internal sealed class BridgeServer : IDisposable
         if (!_subscribed)
             return;
 
-        _eventSource.Unsubscribe(_statusChangedHandler, _characterChangedHandler, _statsChangedHandler, _logHandler);
+        _eventSource.Unsubscribe(
+            _statusChangedHandler,
+            _characterChangedHandler,
+            _statsChangedHandler,
+            _logHandler,
+            _sessionChangedHandler,
+            _charactersAvailableHandler,
+            _promptCreatedHandler,
+            _promptClosedHandler
+        );
         _subscribed = false;
     }
 
@@ -149,6 +175,27 @@ internal sealed class BridgeServer : IDisposable
     private void OnLogAdded(string message, LogLevel level)
     {
         Volatile.Read(ref _activeConnection)?.QueueLog(message, level);
+    }
+
+    private void OnSessionChanged(LocalSessionSnapshot status)
+    {
+        _runtime.UpdateSessionStatus(status);
+        Volatile.Read(ref _activeConnection)?.QueueSessionStatus();
+    }
+
+    private void OnCharactersAvailable(string[] characters)
+    {
+        Volatile.Read(ref _activeConnection)?.QueueCharacters(characters);
+    }
+
+    private void OnPromptCreated(InteractivePromptDescriptor prompt)
+    {
+        Volatile.Read(ref _activeConnection)?.QueuePrompt(prompt);
+    }
+
+    private void OnPromptClosed(string requestId)
+    {
+        Volatile.Read(ref _activeConnection)?.QueuePromptClosed(requestId);
     }
 
     private async Task AcceptLoopAsync(CancellationToken token)
@@ -371,10 +418,17 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    var optionalFields = command switch
+                    {
+                        "selectCharacter" => new[] { "characterName" },
+                        "submitPromptResponse" => new[] { "promptId", "response" },
+                        _ => Array.Empty<string>(),
+                    };
                     if (
                         root.EnumerateObject()
                             .Any(property =>
                                 property.Name is not "version" and not "type" and not "requestId" and not "command"
+                                && !optionalFields.Contains(property.Name, StringComparer.Ordinal)
                             )
                     )
                     {
@@ -392,12 +446,44 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    var isLifecycleCommand = command is "startBot" or "stopBot";
+                    var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
+                    var isSessionCommand = command is
+                        "getSessionStatus"
+                            or "startClient"
+                            or "startClientless"
+                            or "switchToClientless"
+                            or "disconnect"
+                            or "showClient"
+                            or "hideClient"
+                            or "startLogin"
+                            or "selectCharacter"
+                            or "submitPromptResponse";
+                    if (!isLifecycleCommand && !isUiCommand && !isSessionCommand)
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "Unknown command. Use only a documented bridge command."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
+                    var characterName = BridgeProtocol.GetString(root, "characterName");
+                    var promptId = BridgeProtocol.GetString(root, "promptId");
+                    var promptResponse = BridgeProtocol.GetString(root, "response");
                     if (
-                        !string.Equals(command, "startBot", StringComparison.Ordinal)
-                        && !string.Equals(command, "stopBot", StringComparison.Ordinal)
-                        && !string.Equals(command, "showWindow", StringComparison.Ordinal)
-                        && !string.Equals(command, "hideWindow", StringComparison.Ordinal)
-                        && !string.Equals(command, "shutdown", StringComparison.Ordinal)
+                        command == "selectCharacter"
+                        && (
+                            string.IsNullOrWhiteSpace(characterName)
+                            || characterName.Length > 32
+                            || characterName.Any(char.IsControl)
+                        )
                     )
                     {
                         await connection
@@ -406,14 +492,31 @@ internal sealed class BridgeServer : IDisposable
                                     requestId,
                                     command,
                                     false,
-                                    error: "Unknown command. Allowed commands: getStatus, startBot, stopBot, showWindow, hideWindow, shutdown."
+                                    error: "characterName is required and must be 1-32 characters."
                                 )
                             )
                             .ConfigureAwait(false);
                         continue;
                     }
+                    if (
+                        command == "submitPromptResponse"
+                        && (string.IsNullOrWhiteSpace(promptId) || promptId.Length > 64 || promptId.Any(char.IsControl))
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, false, error: "promptId is invalid."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
 
-                    var work = new QueuedCommand(command, requestId, connection);
+                    var work = new QueuedCommand(
+                        command,
+                        requestId,
+                        connection,
+                        characterName,
+                        promptId,
+                        promptResponse
+                    );
                     try
                     {
                         await _commands.Writer.WriteAsync(work, connection.Token).ConfigureAwait(false);
@@ -476,9 +579,18 @@ internal sealed class BridgeServer : IDisposable
                 BridgeCommandResult response;
                 try
                 {
-                    response = command.Command is "startBot" or "stopBot"
-                        ? await _runtime.ExecuteLifecycleCommandAsync(command.Command, token).ConfigureAwait(false)
-                        : await _runtime.ExecuteUiCommandAsync(command.Command, token).ConfigureAwait(false);
+                    if (command.Command is "startBot" or "stopBot")
+                        response = await _runtime
+                            .ExecuteLifecycleCommandAsync(command.Command, token)
+                            .ConfigureAwait(false);
+                    else if (command.Command is "showWindow" or "hideWindow" or "shutdown")
+                        response = await _runtime.ExecuteUiCommandAsync(command.Command, token).ConfigureAwait(false);
+                    else if (command.Command == "submitPromptResponse")
+                        response = _runtime.SubmitPromptResponse(command.PromptId, command.PromptResponse);
+                    else
+                        response = await _runtime
+                            .ExecuteSessionCommandAsync(command.Command, command.CharacterName, token)
+                            .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -588,6 +700,9 @@ internal sealed class BridgeServer : IDisposable
         {
             QueueStatus();
             QueueCharacterStats();
+            QueueSessionStatus();
+            foreach (var prompt in _runtime.CapturePendingPrompts())
+                QueuePrompt(prompt);
         }
 
         public void QueueStatus()
@@ -598,6 +713,37 @@ internal sealed class BridgeServer : IDisposable
         public void QueueCharacterStats()
         {
             TryQueueEvent("characterStats", _runtime.CaptureCharacterStats());
+        }
+
+        public void QueueSessionStatus()
+        {
+            TryQueueEvent("clientState", _runtime.CaptureSessionStatus());
+        }
+
+        public void QueueCharacters(string[] characters)
+        {
+            TryQueueEvent("characters", new { names = characters ?? Array.Empty<string>() });
+        }
+
+        public void QueuePrompt(InteractivePromptDescriptor prompt)
+        {
+            if (prompt == null)
+                return;
+            TryQueueEvent(
+                "prompt",
+                new
+                {
+                    requestId = prompt.RequestId,
+                    kind = prompt.Kind.ToString(),
+                    expiresAtUtc = prompt.ExpiresAtUtc,
+                }
+            );
+        }
+
+        public void QueuePromptClosed(string requestId)
+        {
+            if (!string.IsNullOrWhiteSpace(requestId))
+                TryQueueEvent("promptResolved", new { requestId });
         }
 
         public void QueueLog(string message, LogLevel level)
@@ -720,14 +866,27 @@ internal sealed class BridgeServer : IDisposable
         public string Command { get; }
         public string RequestId { get; }
         public BridgeConnection Connection { get; }
+        public string CharacterName { get; }
+        public string PromptId { get; }
+        public string PromptResponse { get; }
         public TaskCompletionSource<BridgeWireResponse> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public QueuedCommand(string command, string requestId, BridgeConnection connection)
+        public QueuedCommand(
+            string command,
+            string requestId,
+            BridgeConnection connection,
+            string characterName,
+            string promptId,
+            string promptResponse
+        )
         {
             Command = command;
             RequestId = requestId;
             Connection = connection;
+            CharacterName = characterName;
+            PromptId = promptId;
+            PromptResponse = promptResponse;
         }
     }
 }

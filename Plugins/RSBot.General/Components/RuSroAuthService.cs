@@ -17,6 +17,7 @@ using Newtonsoft.Json.Linq;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Extensions;
+using RSBot.Core.Event;
 using RSBot.General.Views;
 using SDUI.Controls;
 
@@ -194,7 +195,7 @@ internal static class RuSroAuthService
         string emailCode;
         while (true)
         {
-            emailCode = PromptForEmailCode(email);
+            emailCode = await PromptForEmailCodeAsync(email).ConfigureAwait(false);
             if (emailCode != null)
                 break;
 
@@ -344,33 +345,18 @@ internal static class RuSroAuthService
         return content;
     }
 
-    private static string PromptForEmailCode(string email)
+    private static async Task<string> PromptForEmailCodeAsync(string email)
     {
-        string dialogFormTitle = LanguageManager.GetLangBySpecificKey(
-            "RSBot.General",
-            "RuSroConfirmationCodeFormTitle",
-            "Confirmation code"
-        );
-        string dialogTitle = LanguageManager.GetLangBySpecificKey(
-            "RSBot.General",
-            "RuSroConfirmationCodeTitle",
-            "You have got an email with PIN"
-        );
-        string dialogContent = LanguageManager.GetLangBySpecificKey(
-            "RSBot.General",
-            "RuSroConfirmationCodeContent",
-            "Enter it and press OK"
-        );
-
-        var inputDialog = new InputDialog(dialogFormTitle, dialogTitle, $"{dialogContent}\n{email}");
-        if (inputDialog.ShowDialog() != DialogResult.OK)
+        using var prompt = InteractivePromptBroker.CreateEmailCodePrompt();
+        EventManager.FireEvent("OnEmailCodePromptForUi", prompt.Descriptor, email);
+        try
+        {
+            return await prompt.TakeResponseAsync().ConfigureAwait(false);
+        }
+        catch (TaskCanceledException)
+        {
             return null;
-
-        string code = inputDialog.Value?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(code))
-            throw new InvalidOperationException("The email confirmation code is empty.");
-
-        return code;
+        }
     }
 
     private static async Task<string> ResendEmailCodeAsync(

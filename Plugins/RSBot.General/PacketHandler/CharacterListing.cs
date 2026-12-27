@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Threading;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
@@ -9,6 +11,34 @@ namespace RSBot.General.PacketHandler;
 
 internal class CharacterListing : IPacketHandler
 {
+    private static string[] _currentCharacters = Array.Empty<string>();
+
+    public static string[] CurrentCharacters => Volatile.Read(ref _currentCharacters);
+
+    public static void ClearCurrentCharacters()
+    {
+        Volatile.Write(ref _currentCharacters, Array.Empty<string>());
+        EventManager.FireEvent("OnBridgeCharacterList", _currentCharacters);
+    }
+
+    public static bool TrySelectCharacter(string characterName)
+    {
+        var characters = CurrentCharacters;
+        if (string.IsNullOrWhiteSpace(characterName) || !characters.Contains(characterName, StringComparer.Ordinal))
+            return false;
+
+        var account = Accounts.SavedAccounts?.Find(saved =>
+            saved.Username == GlobalConfig.Profile.Bot.AutoLoginAccountUsername
+        );
+        if (account != null)
+        {
+            account.SelectedCharacter = characterName;
+            Accounts.Save();
+        }
+
+        return AutoLogin.EnterGame(characterName, requireAutomatedLogin: false);
+    }
+
     /// <summary>
     ///     Gets or sets the opcode.
     /// </summary>
@@ -111,12 +141,20 @@ internal class CharacterListing : IPacketHandler
             Log.NotifyLang("PlayerDetected", name, level);
         }
 
+        var availableCharacters = lobbyCharacters
+            .Where(character => !string.IsNullOrWhiteSpace(character.name))
+            .Select(character => character.name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        Volatile.Write(ref _currentCharacters, availableCharacters);
+        EventManager.FireEvent("OnBridgeCharacterList", availableCharacters);
+
         var username = GlobalConfig.Profile.Bot.AutoLoginAccountUsername;
         var selectedAccount = Accounts.SavedAccounts?.Find(p => p.Username == username);
         if (selectedAccount == null)
             return;
 
-        selectedAccount.Characters = lobbyCharacters.Select(p => p.name).ToList();
+        selectedAccount.Characters = availableCharacters.ToList();
 
         EventManager.FireEvent("OnCharacterListReceived");
 
