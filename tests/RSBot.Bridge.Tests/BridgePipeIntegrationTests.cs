@@ -345,6 +345,8 @@ public sealed class BridgePipeIntegrationTests
             var json = JsonSerializer.Serialize(request);
             using var expected = JsonDocument.Parse(json);
             var requestId = expected.RootElement.TryGetProperty("requestId", out var id) ? id.GetString() : null;
+            if (string.IsNullOrWhiteSpace(requestId))
+                requestId = null;
             await SendRawLineAsync(json);
             var until = DateTime.UtcNow.AddSeconds(8);
             while (DateTime.UtcNow < until)
