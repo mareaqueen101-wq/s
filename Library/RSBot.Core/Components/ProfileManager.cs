@@ -20,6 +20,7 @@ public class ProfileManager
     private static readonly ObservableCollection<string> _profiles;
 
     private static string _sessionProfileOverride;
+    private static bool _lastProfilesSaveSucceeded = true;
 
     /// <summary>
     ///     Initialize static ctor
@@ -123,7 +124,14 @@ public class ProfileManager
     private static void Profiles_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
         var snapshot = _profiles.ToList();
-        _config.Update(data => data.Profiles = snapshot);
+        try
+        {
+            _lastProfilesSaveSucceeded = _config.TryUpdate(data => data.Profiles = snapshot);
+        }
+        catch
+        {
+            _lastProfilesSaveSucceeded = false;
+        }
     }
 
     /// <summary>
@@ -144,6 +152,51 @@ public class ProfileManager
         _config.Update(data => data.SelectedProfile = profile);
 
         return true;
+    }
+
+    /// <summary>
+    /// Attempts profile selection and reloads the persisted profile index after a save failure.
+    /// </summary>
+    public static bool TrySetSelectedProfile(string profile)
+    {
+        if (!_profiles.Any(p => p.Equals(profile, StringComparison.InvariantCultureIgnoreCase)))
+            return false;
+        if (InstanceRuntimeContext.IsIsolated)
+            return OverrideSelectedProfile(profile);
+
+        try
+        {
+            return _config.TryUpdate(data => data.SelectedProfile = profile);
+        }
+        catch
+        {
+            try
+            {
+                _config.Load();
+            }
+            catch { }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to save the startup profile-dialog preference and restores persisted state on failure.
+    /// </summary>
+    public static bool TrySetShowProfileDialog(bool value)
+    {
+        try
+        {
+            return _config.TryUpdate(data => data.ShowProfileDialog = value);
+        }
+        catch
+        {
+            try
+            {
+                _config.Load();
+            }
+            catch { }
+            return false;
+        }
     }
 
     /// <summary>
@@ -192,6 +245,65 @@ public class ProfileManager
     }
 
     /// <summary>
+    ///     Creates a profile without making it the active profile. This supports callers that need
+    ///     an explicit, separate selection/apply step while preserving the existing Add behavior.
+    /// </summary>
+    public static bool CreateUnselected(string profile, bool useAsBase = false)
+    {
+        if (!IsValidProfileName(profile))
+            return false;
+
+        string[] reservedNames = { "Profiles", "Default", "Settings" };
+        if (reservedNames.Any(n => n.Equals(profile, StringComparison.InvariantCultureIgnoreCase)))
+            return false;
+
+        if (ProfileExists(profile))
+            return false;
+
+        var newProfileDirectory = GetProfileDirectory(profile);
+        var createdDirectory = !Directory.Exists(newProfileDirectory);
+        try
+        {
+            if (createdDirectory)
+                Directory.CreateDirectory(newProfileDirectory);
+            if (useAsBase)
+                CopyOldProfileData(profile);
+            _lastProfilesSaveSucceeded = true;
+            _profiles.Add(profile);
+            if (!_lastProfilesSaveSucceeded)
+            {
+                _profiles.Remove(profile);
+                if (
+                    createdDirectory
+                    && Directory.Exists(newProfileDirectory)
+                    && !Directory.EnumerateFileSystemEntries(newProfileDirectory).Any()
+                )
+                    Directory.Delete(newProfileDirectory);
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            if (_profiles.Contains(profile))
+            {
+                try
+                {
+                    _profiles.Remove(profile);
+                }
+                catch { }
+            }
+            if (
+                createdDirectory
+                && Directory.Exists(newProfileDirectory)
+                && !Directory.EnumerateFileSystemEntries(newProfileDirectory).Any()
+            )
+                Directory.Delete(newProfileDirectory);
+            throw;
+        }
+    }
+
+    /// <summary>
     ///     Remove the profile
     /// </summary>
     /// <param name="profile">The profile</param>
@@ -206,6 +318,33 @@ public class ProfileManager
             _config.Update(data => data.SelectedProfile = "Default");
 
         return removed;
+    }
+
+    /// <summary>
+    /// Removes an inactive profile-list entry only when the updated profile index is persisted.
+    /// User data is intentionally retained.
+    /// </summary>
+    public static bool TryRemoveUnselected(string profile)
+    {
+        if (
+            string.IsNullOrWhiteSpace(profile)
+            || profile.Equals("Default", StringComparison.OrdinalIgnoreCase)
+            || profile.Equals(SelectedProfile, StringComparison.OrdinalIgnoreCase)
+        )
+            return false;
+
+        var existing = _profiles.FirstOrDefault(p => p.Equals(profile, StringComparison.OrdinalIgnoreCase));
+        if (existing == null)
+            return false;
+
+        _lastProfilesSaveSucceeded = true;
+        if (!_profiles.Remove(existing))
+            return false;
+        if (_lastProfilesSaveSucceeded)
+            return true;
+
+        _profiles.Add(existing);
+        return false;
     }
 
     /// <summary>

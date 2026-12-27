@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using RSBot.Core;
@@ -16,10 +18,21 @@ internal interface IBridgeRuntime
     object CaptureInventory();
     object CapturePartyStatus();
     object CaptureQuestStatus();
+    object CaptureProfileStatus();
+    object CaptureBotbaseStatus();
+    object CaptureGeneralSettings();
     object CaptureSessionStatus();
     void UpdateSessionStatus(LocalSessionSnapshot status);
     InteractivePromptDescriptor[] CapturePendingPrompts();
     Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token);
+    Task<BridgeCommandResult> ExecuteConfigurationCommandAsync(
+        string command,
+        string profileName,
+        string botbaseName,
+        string settingName,
+        string settingValue,
+        CancellationToken token
+    );
     Task<BridgeCommandResult> ExecuteUiCommandAsync(string command, CancellationToken token);
     Task<BridgeCommandResult> ExecuteSessionCommandAsync(string command, string characterName, CancellationToken token);
     BridgeCommandResult SubmitPromptResponse(string requestId, string response);
@@ -212,6 +225,611 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         catch (Exception ex)
         {
             Log.Error($"[RSBot.Bridge] Safe shutdown request failed: {ex.Message}");
+        }
+    }
+
+    public async Task<BridgeCommandResult> ExecuteConfigurationCommandAsync(
+        string command,
+        string profileName,
+        string botbaseName,
+        string settingName,
+        string settingValue,
+        CancellationToken token
+    )
+    {
+        try
+        {
+            switch (command)
+            {
+                case "createProfile":
+                    return await InvokeConfigurationOnUiAsync(
+                            () =>
+                            {
+                                if (InstanceRuntimeContext.IsIsolated)
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Profile changes are disabled in an isolated instance."
+                                    );
+                                if (!ProfileManager.CreateUnselected(profileName))
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Profile name is invalid, already exists, or could not be saved."
+                                    );
+                                return new BridgeCommandResult(true, data: new { profileName, created = true });
+                            },
+                            token
+                        )
+                        .ConfigureAwait(false);
+
+                case "deleteProfile":
+                    return await InvokeConfigurationOnUiAsync(
+                            () =>
+                            {
+                                if (InstanceRuntimeContext.IsIsolated)
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Profile changes are disabled in an isolated instance."
+                                    );
+                                if (string.Equals(profileName, "Default", StringComparison.OrdinalIgnoreCase))
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "The Default profile cannot be deleted."
+                                    );
+                                if (
+                                    string.Equals(
+                                        profileName,
+                                        ProfileManager.SelectedProfile,
+                                        StringComparison.OrdinalIgnoreCase
+                                    )
+                                )
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "The active profile cannot be deleted."
+                                    );
+                                if (!ProfileManager.TryRemoveUnselected(profileName))
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Profile does not exist or could not be removed from the persisted profile list."
+                                    );
+                                return new BridgeCommandResult(
+                                    true,
+                                    data: new
+                                    {
+                                        profileName,
+                                        removedFromList = true,
+                                        userDataDeleted = false,
+                                    }
+                                );
+                            },
+                            token
+                        )
+                        .ConfigureAwait(false);
+
+                case "selectProfile":
+                    return await SelectProfileAsync(profileName, token).ConfigureAwait(false);
+
+                case "selectBotbase":
+                    return await SelectBotbaseAsync(botbaseName, token).ConfigureAwait(false);
+
+                case "setProfileDialogPreference":
+                    return await InvokeConfigurationOnUiAsync(
+                            () =>
+                            {
+                                if (InstanceRuntimeContext.IsIsolated)
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Shared profile preferences cannot be changed by an isolated instance."
+                                    );
+                                if (!bool.TryParse(settingValue, out var showDialog))
+                                    return new BridgeCommandResult(false, error: "value must be true or false.");
+                                if (!ProfileManager.TrySetShowProfileDialog(showDialog))
+                                    return new BridgeCommandResult(
+                                        false,
+                                        error: "Profile dialog preference could not be saved."
+                                    );
+                                return new BridgeCommandResult(
+                                    true,
+                                    data: new { showProfileDialog = ProfileManager.ShowProfileDialog }
+                                );
+                            },
+                            token
+                        )
+                        .ConfigureAwait(false);
+
+                case "setGeneralSetting":
+                    return await SetGeneralSettingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                default:
+                    return new BridgeCommandResult(false, error: "Unsupported configuration command.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"[RSBot.Bridge] Configuration command {command} failed: {ex.Message}");
+            return new BridgeCommandResult(false, error: "Configuration operation failed.");
+        }
+    }
+
+    private async Task<BridgeCommandResult> InvokeConfigurationOnUiAsync(
+        Func<BridgeCommandResult> action,
+        CancellationToken token
+    )
+    {
+        BridgeCommandResult result = null;
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    result = action();
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Configuration could not be applied: {dispatch.Error}");
+        return result ?? new BridgeCommandResult(false, error: "Configuration action did not return a result.");
+    }
+
+    private async Task<BridgeCommandResult> SelectProfileAsync(string profileName, CancellationToken token)
+    {
+        if (InstanceRuntimeContext.IsIsolated)
+            return new BridgeCommandResult(false, error: "Profile selection is disabled in an isolated instance.");
+        if (!ProfileManager.IsValidProfileName(profileName) || !ProfileManager.ProfileExists(profileName))
+            return new BridgeCommandResult(false, error: "Profile does not exist or its name is invalid.");
+        if (string.Equals(profileName, ProfileManager.SelectedProfile, StringComparison.OrdinalIgnoreCase))
+            return new BridgeCommandResult(
+                true,
+                data: new { selectedProfile = ProfileManager.SelectedProfile, unchanged = true }
+            );
+
+        var oldClientPath = GlobalConfig.Profile.SilkroadDirectory ?? string.Empty;
+        var newClientPath = GlobalConfig.GetSilkroadDirectoryFromProfile(profileName) ?? string.Empty;
+        if (!string.Equals(oldClientPath, newClientPath, StringComparison.OrdinalIgnoreCase))
+            return new BridgeCommandResult(
+                false,
+                error: "This profile uses a different client path; use the profile window to review its restart confirmation."
+            );
+
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    if (!ProfileManager.TrySetSelectedProfile(profileName))
+                        throw new InvalidOperationException("Profile selection could not be saved.");
+
+                    GeneralConfig.Load();
+                    GlobalConfig.Load();
+                    EventManager.FireEvent("OnProfileChanged");
+                    if (Game.Player != null)
+                    {
+                        PlayerConfig.Load(Game.Player.Name);
+                        EventManager.FireEvent("OnLoadCharacter");
+                    }
+                    EventManager.FireEvent("OnBridgeProfileChanged", ProfileManager.SelectedProfile);
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Could not apply profile: {dispatch.Error}");
+
+        return new BridgeCommandResult(true, data: new { selectedProfile = ProfileManager.SelectedProfile });
+    }
+
+    private async Task<BridgeCommandResult> SelectBotbaseAsync(string botbaseName, CancellationToken token)
+    {
+        if (Kernel.Bot == null)
+            return new BridgeCommandResult(false, error: "Bot is not initialized.");
+        if (Kernel.Bot.Running)
+            return new BridgeCommandResult(false, error: "Stop the bot before changing botbase.");
+
+        var views = Kernel.BotbaseManager?.BotsViews;
+        if (views == null || !views.Values.Any(view => string.Equals(view.Name, botbaseName, StringComparison.Ordinal)))
+            return new BridgeCommandResult(false, error: "Botbase is not loaded or has no selectable window view.");
+
+        var completion = new TaskCompletionSource<(bool Succeeded, string Error)>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    EventManager.FireEvent(
+                        "OnBridgeSelectBotbase",
+                        botbaseName,
+                        new Action<bool, string>((succeeded, error) => completion.TrySetResult((succeeded, error)))
+                    );
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Could not select botbase: {dispatch.Error}");
+
+        try
+        {
+            var result = await completion.Task.WaitAsync(UiCallbackTimeout, token).ConfigureAwait(false);
+            return result.Succeeded
+                ? new BridgeCommandResult(true, data: new { selectedBotbase = botbaseName })
+                : new BridgeCommandResult(false, error: result.Error ?? "Botbase selection failed.");
+        }
+        catch (TimeoutException)
+        {
+            return new BridgeCommandResult(false, error: "The main window did not apply botbase selection.");
+        }
+    }
+
+    private async Task<BridgeCommandResult> SetGeneralSettingAsync(
+        string settingName,
+        string settingValue,
+        CancellationToken token
+    )
+    {
+        if (InstanceRuntimeContext.IsIsolated)
+            return new BridgeCommandResult(
+                false,
+                error: "Shared General settings cannot be changed by an isolated instance."
+            );
+
+        var appliedValue =
+            settingName == "application.themeMode" ? settingValue.Trim().ToLowerInvariant() : settingValue;
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    if (!TryApplyGeneralSetting(settingName, appliedValue, out var validationError))
+                        throw new ArgumentException(validationError);
+                    EventManager.FireEvent("OnBridgeGeneralSettingsChanged", settingName, appliedValue);
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Could not apply setting: {dispatch.Error}");
+
+        return new BridgeCommandResult(true, data: new { setting = settingName, value = appliedValue });
+    }
+
+    private static bool TryApplyGeneralSetting(string settingName, string value, out string error)
+    {
+        error = null;
+        var bot = GlobalConfig.Profile.Bot;
+        bool boolValue;
+        decimal decimalValue;
+        Action rollback = null;
+        switch (settingName)
+        {
+            case "general.language":
+            {
+                var language = LanguageManager
+                    .GetLanguages()
+                    .FirstOrDefault(entry => string.Equals(entry.Key, value, StringComparison.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(language.Key))
+                {
+                    error = "language must match a language installed in OasisBot.";
+                    return false;
+                }
+                if (!GeneralConfig.TryUpdate(settings => settings.Language = language.Key))
+                {
+                    GeneralConfig.Load();
+                    error = "General settings could not be saved.";
+                    return false;
+                }
+                GeneralConfig.Load();
+                return true;
+            }
+
+            case "application.themeMode":
+            {
+                var themeMode = value.Trim().ToLowerInvariant();
+                if (themeMode is not "auto" and not "light" and not "dark")
+                {
+                    error = "themeMode must be auto, light, or dark.";
+                    return false;
+                }
+                var autoTheme = themeMode == "auto";
+                if (!GeneralConfig.TryUpdate(settings => settings.AutoTheme = autoTheme))
+                {
+                    GeneralConfig.Load();
+                    error = "General settings could not be saved.";
+                    return false;
+                }
+                GeneralConfig.Load();
+                return true;
+            }
+
+            case "general.autoUpdate":
+            case "general.showExitDialog":
+            case "general.autoTheme":
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                if (
+                    !GeneralConfig.TryUpdate(settings =>
+                    {
+                        if (settingName == "general.autoUpdate")
+                            settings.AutoUpdate = boolValue;
+                        else if (settingName == "general.showExitDialog")
+                            settings.ShowExitDialog = boolValue;
+                        else
+                            settings.AutoTheme = boolValue;
+                    })
+                )
+                {
+                    GeneralConfig.Load();
+                    error = "General settings could not be saved.";
+                    return false;
+                }
+                GeneralConfig.Load();
+                return true;
+
+            case "application.showSidebar":
+            case "application.showPythonPlugins":
+            case "application.overlayEnabled":
+            {
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                var global = GlobalConfig.Profile;
+                if (settingName == "application.showSidebar")
+                {
+                    var old = global.ShowSidebar;
+                    global.ShowSidebar = boolValue;
+                    rollback = () => global.ShowSidebar = old;
+                }
+                else if (settingName == "application.showPythonPlugins")
+                {
+                    var old = global.ShowPythonPlugins;
+                    global.ShowPythonPlugins = boolValue;
+                    rollback = () => global.ShowPythonPlugins = old;
+                }
+                else
+                {
+                    global.Overlay ??= new RSBot.Core.GlobalConfigProfile.OverlayConfig();
+                    var old = global.Overlay.OverlayEnabled;
+                    global.Overlay.OverlayEnabled = boolValue;
+                    rollback = () => global.Overlay.OverlayEnabled = old;
+                }
+                break;
+            }
+
+            case "bot.clientType":
+            {
+                if (Game.Player != null)
+                {
+                    error = "Client type cannot be changed while a character is loaded.";
+                    return false;
+                }
+                if (
+                    !Enum.TryParse<GameClientType>(value, ignoreCase: true, out var clientType)
+                    || !Enum.IsDefined(clientType)
+                )
+                {
+                    error = "clientType must be a supported GameClientType name.";
+                    return false;
+                }
+                var previousClientType = bot.ClientType;
+                var previousGameClientType = Game.ClientType;
+                bot.ClientType = clientType;
+                Game.ClientType = clientType;
+                rollback = () =>
+                {
+                    bot.ClientType = previousClientType;
+                    Game.ClientType = previousGameClientType;
+                };
+                break;
+            }
+
+            case "bot.enableLog":
+            case "bot.enableAutomatedLogin":
+            case "bot.startBot":
+            case "bot.useReturnScroll":
+            case "bot.stayConnected":
+            case "bot.trayWhenMinimize":
+            case "bot.enableLoginDelay":
+            case "bot.enableWaitAfterDisconnect":
+            case "bot.hideOnStartClient":
+            case "bot.characterAutoSelect":
+            case "bot.characterAutoSelectFirst":
+            case "bot.characterAutoSelectHigher":
+            case "bot.autoHidePendingWindow":
+            case "bot.enableQueueLogs":
+            case "bot.enableQueueNotification":
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                switch (settingName)
+                {
+                    case "bot.enableLog":
+                    {
+                        var old = bot.EnableLog;
+                        bot.EnableLog = boolValue;
+                        rollback = () => bot.EnableLog = old;
+                        break;
+                    }
+                    case "bot.enableAutomatedLogin":
+                    {
+                        var old = bot.EnableAutomatedLogin;
+                        bot.EnableAutomatedLogin = boolValue;
+                        rollback = () => bot.EnableAutomatedLogin = old;
+                        break;
+                    }
+                    case "bot.startBot":
+                    {
+                        var old = bot.StartBot;
+                        bot.StartBot = boolValue;
+                        rollback = () => bot.StartBot = old;
+                        break;
+                    }
+                    case "bot.useReturnScroll":
+                    {
+                        var old = bot.UseReturnScroll;
+                        bot.UseReturnScroll = boolValue;
+                        rollback = () => bot.UseReturnScroll = old;
+                        break;
+                    }
+                    case "bot.stayConnected":
+                    {
+                        var old = bot.StayConnected;
+                        bot.StayConnected = boolValue;
+                        rollback = () => bot.StayConnected = old;
+                        break;
+                    }
+                    case "bot.trayWhenMinimize":
+                    {
+                        var old = bot.TrayWhenMinimize;
+                        bot.TrayWhenMinimize = boolValue;
+                        rollback = () => bot.TrayWhenMinimize = old;
+                        break;
+                    }
+                    case "bot.enableLoginDelay":
+                    {
+                        var old = bot.EnableLoginDelay;
+                        bot.EnableLoginDelay = boolValue;
+                        rollback = () => bot.EnableLoginDelay = old;
+                        break;
+                    }
+                    case "bot.enableWaitAfterDisconnect":
+                    {
+                        var old = bot.EnableWaitAfterDC;
+                        bot.EnableWaitAfterDC = boolValue;
+                        rollback = () => bot.EnableWaitAfterDC = old;
+                        break;
+                    }
+                    case "bot.hideOnStartClient":
+                    {
+                        var old = bot.HideOnStartClient;
+                        bot.HideOnStartClient = boolValue;
+                        rollback = () => bot.HideOnStartClient = old;
+                        break;
+                    }
+                    case "bot.characterAutoSelect":
+                    {
+                        var old = bot.CharacterAutoSelect;
+                        bot.CharacterAutoSelect = boolValue;
+                        rollback = () => bot.CharacterAutoSelect = old;
+                        break;
+                    }
+                    case "bot.characterAutoSelectFirst":
+                    {
+                        var old = bot.CharacterAutoSelectFirst;
+                        bot.CharacterAutoSelectFirst = boolValue;
+                        rollback = () => bot.CharacterAutoSelectFirst = old;
+                        break;
+                    }
+                    case "bot.characterAutoSelectHigher":
+                    {
+                        var old = bot.CharacterAutoSelectHigher;
+                        bot.CharacterAutoSelectHigher = boolValue;
+                        rollback = () => bot.CharacterAutoSelectHigher = old;
+                        break;
+                    }
+                    case "bot.autoHidePendingWindow":
+                    {
+                        var old = bot.AutoHidePendingWindow;
+                        bot.AutoHidePendingWindow = boolValue;
+                        rollback = () => bot.AutoHidePendingWindow = old;
+                        break;
+                    }
+                    case "bot.enableQueueLogs":
+                    {
+                        var old = bot.PendingEnableQueueLogs;
+                        bot.PendingEnableQueueLogs = boolValue;
+                        rollback = () => bot.PendingEnableQueueLogs = old;
+                        break;
+                    }
+                    case "bot.enableQueueNotification":
+                    {
+                        var old = bot.EnableQueueNotification;
+                        bot.EnableQueueNotification = boolValue;
+                        rollback = () => bot.EnableQueueNotification = old;
+                        break;
+                    }
+                }
+                break;
+
+            case "bot.loginDelay":
+            case "bot.waitAfterDisconnect":
+                if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimalValue))
+                {
+                    error = "value must be a number using invariant-culture decimal notation.";
+                    return false;
+                }
+                if (settingName == "bot.loginDelay")
+                {
+                    if (decimalValue is < 1 or > 60)
+                    {
+                        error = "loginDelay must be between 1 and 60 seconds, matching the old window control.";
+                        return false;
+                    }
+                    var old = bot.LoginDelay;
+                    bot.LoginDelay = decimalValue;
+                    rollback = () => bot.LoginDelay = old;
+                }
+                else
+                {
+                    if (decimalValue is < 1 or > 10)
+                    {
+                        error =
+                            "waitAfterDisconnect must be between 1 and 10 minutes, matching the old window control.";
+                        return false;
+                    }
+                    var old = bot.WaitAfterDC;
+                    bot.WaitAfterDC = decimalValue;
+                    rollback = () => bot.WaitAfterDC = old;
+                }
+                break;
+
+            case "bot.queueLeft":
+                if (
+                    !decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimalValue)
+                    || decimalValue is < 0 or > 9999
+                )
+                {
+                    error = "queueLeft must be between 0 and 9999, matching the old window control.";
+                    return false;
+                }
+                var previousQueueLeft = bot.QueueLeft;
+                bot.QueueLeft = decimalValue;
+                rollback = () => bot.QueueLeft = previousQueueLeft;
+                break;
+
+            case "bot.bindIp":
+                if (!IPAddress.TryParse(value, out var address))
+                {
+                    error = "bindIp must be a valid IP address.";
+                    return false;
+                }
+                var previousBindIp = bot.BindIp;
+                bot.BindIp = address.ToString();
+                rollback = () => bot.BindIp = previousBindIp;
+                break;
+
+            default:
+                error = "Setting is not on the bridge allowlist.";
+                return false;
+        }
+
+        try
+        {
+            if (!GlobalConfig.TrySave())
+            {
+                rollback?.Invoke();
+                error = "Global settings could not be saved.";
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            rollback?.Invoke();
+            throw;
         }
     }
 
@@ -600,6 +1218,80 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             statusKnown = questLog != null,
             activeQuests,
             completedQuestIds = questLog?.CompletedQuests ?? Array.Empty<uint>(),
+        };
+    }
+
+    public object CaptureProfileStatus()
+    {
+        return new
+        {
+            profiles = ProfileManager.Profiles,
+            selectedProfile = ProfileManager.SelectedProfile,
+            showProfileDialog = ProfileManager.ShowProfileDialog,
+            isolated = InstanceRuntimeContext.IsIsolated,
+        };
+    }
+
+    public object CaptureBotbaseStatus()
+    {
+        var manager = Kernel.BotbaseManager;
+        var names =
+            manager?.BotsViews?.Values.Select(view => view.Name).OrderBy(name => name).ToArray()
+            ?? Array.Empty<string>();
+        return new
+        {
+            statusKnown = manager?.BotsViews != null,
+            selectedBotbase = Kernel.Bot?.Botbase?.Name,
+            canSelect = Kernel.Bot != null && Kernel.Bot.Running == false,
+            botbases = names,
+        };
+    }
+
+    public object CaptureGeneralSettings()
+    {
+        var general = GeneralConfig.Profile;
+        var global = GlobalConfig.Profile;
+        return new
+        {
+            general = new
+            {
+                autoTheme = general.AutoTheme,
+                autoUpdate = general.AutoUpdate,
+                showExitDialog = general.ShowExitDialog,
+                language = general.Language,
+            },
+            application = new
+            {
+                enableCollisionDetection = global.EnableCollisionDetection,
+                trayWhenMinimize = global.TrayWhenMinimize,
+                showSidebar = global.ShowSidebar,
+                showPythonPlugins = global.ShowPythonPlugins,
+                divisionIndex = global.DivisionIndex,
+                gatewayIndex = global.GatewayIndex,
+                themeColor = global.ThemeColor,
+                overlayEnabled = global.Overlay?.OverlayEnabled ?? false,
+            },
+            bot = new
+            {
+                botbaseName = global.Bot?.BotbaseName,
+                bindIp = global.Bot?.BindIp,
+                enableLog = global.Bot?.EnableLog ?? false,
+                clientType = global.Bot?.ClientType.ToString(),
+                automatedLoginEnabled = global.Bot?.EnableAutomatedLogin ?? false,
+                startBot = global.Bot?.StartBot ?? false,
+                useReturnScroll = global.Bot?.UseReturnScroll ?? false,
+                stayConnected = global.Bot?.StayConnected ?? false,
+                trayWhenMinimize = global.Bot?.TrayWhenMinimize ?? false,
+                hideOnStartClient = global.Bot?.HideOnStartClient ?? false,
+                enableLoginDelay = global.Bot?.EnableLoginDelay ?? false,
+                loginDelay = global.Bot?.LoginDelay ?? 0,
+                enableWaitAfterDisconnect = global.Bot?.EnableWaitAfterDC ?? false,
+                waitAfterDisconnect = global.Bot?.WaitAfterDC ?? 0,
+                autoHidePendingWindow = global.Bot?.AutoHidePendingWindow ?? false,
+                enableQueueLogs = global.Bot?.PendingEnableQueueLogs ?? false,
+                enableQueueNotification = global.Bot?.EnableQueueNotification ?? false,
+                queueLeft = global.Bot?.QueueLeft ?? 0,
+            },
         };
     }
 

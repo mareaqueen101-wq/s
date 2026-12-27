@@ -59,9 +59,39 @@ internal partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnClientProcessStarted", OnClientProcessStarted);
         EventManager.SubscribeEvent("OnClientlessProcessStarted", OnClientlessProcessStarted);
         EventManager.SubscribeEvent(
+            "OnBridgeGeneralSettingsChanged",
+            new Action<string, string>(OnBridgeGeneralSettingsChanged)
+        );
+        EventManager.SubscribeEvent(
             "OnEmailCodePromptForUi",
             new Action<InteractivePromptDescriptor, string>(OnEmailCodePromptForUi)
         );
+    }
+
+    private void OnBridgeGeneralSettingsChanged(string settingName, string settingValue)
+    {
+        this.SafeUi(() =>
+        {
+            var config = GlobalConfig.Profile.Bot;
+            checkStartBot.Checked = config.StartBot;
+            checkUseReturnScroll.Checked = config.UseReturnScroll;
+            checkStayConnected.Checked = config.StayConnected;
+            checkBoxBotTrayMinimized.Checked = config.TrayWhenMinimize;
+            checkEnableAutoLogin.Checked = config.EnableAutomatedLogin;
+            comboBoxClientType.SelectedIndex = (int)config.ClientType;
+            checkEnableLoginDelay.Checked = config.EnableLoginDelay;
+            numLoginDelay.Value = Math.Clamp(config.LoginDelay, numLoginDelay.Minimum, numLoginDelay.Maximum);
+            checkWaitAfterDC.Checked = config.EnableWaitAfterDC;
+            numWaitAfterDC.Value = Math.Clamp(config.WaitAfterDC, numWaitAfterDC.Minimum, numWaitAfterDC.Maximum);
+            checkHideClient.Checked = config.HideOnStartClient;
+            checkCharAutoSelect.Checked = config.CharacterAutoSelect;
+            radioAutoSelectFirst.Checked = config.CharacterAutoSelectFirst;
+            radioAutoSelectHigher.Checked = config.CharacterAutoSelectHigher;
+            checkAutoHidePendingWindow.Checked = config.AutoHidePendingWindow;
+            checkEnableQueueLogs.Checked = config.PendingEnableQueueLogs;
+            checkEnableQueueNotification.Checked = config.EnableQueueNotification;
+            numQueueLeft.Value = Math.Clamp(config.QueueLeft, numQueueLeft.Minimum, numQueueLeft.Maximum);
+        });
     }
 
     private void OnEmailCodePromptForUi(InteractivePromptDescriptor prompt, string email)

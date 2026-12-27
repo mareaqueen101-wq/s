@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -94,6 +95,307 @@ public sealed class BridgePipeIntegrationTests
             9001U,
             quests.RootElement.GetProperty("data").GetProperty("activeQuests")[0].GetProperty("questId").GetUInt32()
         );
+    }
+
+    [Fact]
+    public async Task ProfileBotbaseAndGeneralSettingsQueries_ReturnWhitelistedSnapshots()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var profiles = await client.SendCommandAsync("getProfileStatus");
+        using var botbases = await client.SendCommandAsync("getBotbaseStatus");
+        using var settings = await client.SendCommandAsync("getGeneralSettings");
+
+        Assert.True(IsSuccess(profiles.RootElement));
+        Assert.Equal("Default", profiles.RootElement.GetProperty("data").GetProperty("selectedProfile").GetString());
+        Assert.Equal("TestProfile", profiles.RootElement.GetProperty("data").GetProperty("profiles")[1].GetString());
+        Assert.True(IsSuccess(botbases.RootElement));
+        Assert.Equal("RSBot.Test", botbases.RootElement.GetProperty("data").GetProperty("selectedBotbase").GetString());
+        Assert.True(IsSuccess(settings.RootElement));
+        Assert.Equal(
+            "en_US",
+            settings.RootElement.GetProperty("data").GetProperty("general").GetProperty("language").GetString()
+        );
+        var settingsData = settings.RootElement.GetProperty("data");
+        Assert.False(settingsData.TryGetProperty("proxyPassword", out _));
+        Assert.False(settingsData.GetProperty("bot").TryGetProperty("staticCaptcha", out _));
+        Assert.False(settingsData.GetProperty("bot").TryGetProperty("autoLoginAccountUsername", out _));
+    }
+
+    [Fact]
+    public async Task ProfileAndBotbaseCommands_ValidateStateAndAreSafeToRepeat()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var missingProfileName = await client.SendCommandAsync("createProfile");
+        using var invalidProfileName = await client.SendCommandAsync(
+            "createProfile",
+            new() { ["profileName"] = "../escape" }
+        );
+        using var created = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
+        using var duplicate = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
+        using var profileAfterCreate = await client.SendCommandAsync("getProfileStatus");
+        using var defaultDelete = await client.SendCommandAsync("deleteProfile", new() { ["profileName"] = "Default" });
+        using var selected = await client.SendCommandAsync("selectProfile", new() { ["profileName"] = "TestProfile" });
+        using var activeDelete = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile" }
+        );
+        using var selectedAgain = await client.SendCommandAsync(
+            "selectProfile",
+            new() { ["profileName"] = "TestProfile" }
+        );
+        using var deleteCreated = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "BridgeTest" }
+        );
+        using var badPreference = await client.SendCommandAsync(
+            "setProfileDialogPreference",
+            new() { ["value"] = "maybe" }
+        );
+        using var preference = await client.SendCommandAsync(
+            "setProfileDialogPreference",
+            new() { ["value"] = "false" }
+        );
+        using var preferenceAgain = await client.SendCommandAsync(
+            "setProfileDialogPreference",
+            new() { ["value"] = "false" }
+        );
+        using var invalidBotbase = await client.SendCommandAsync(
+            "selectBotbase",
+            new() { ["botbaseName"] = "Unknown" }
+        );
+
+        Assert.False(IsSuccess(missingProfileName.RootElement));
+        Assert.False(IsSuccess(invalidProfileName.RootElement));
+        Assert.True(IsSuccess(created.RootElement));
+        Assert.False(IsSuccess(duplicate.RootElement));
+        Assert.True(IsSuccess(profileAfterCreate.RootElement));
+        Assert.Equal(
+            "Default",
+            profileAfterCreate.RootElement.GetProperty("data").GetProperty("selectedProfile").GetString()
+        );
+        Assert.False(IsSuccess(defaultDelete.RootElement));
+        Assert.False(IsSuccess(activeDelete.RootElement));
+        Assert.True(IsSuccess(selected.RootElement));
+        Assert.True(IsSuccess(selectedAgain.RootElement));
+        Assert.True(IsSuccess(deleteCreated.RootElement));
+        Assert.False(IsSuccess(badPreference.RootElement));
+        Assert.True(IsSuccess(preference.RootElement));
+        Assert.True(IsSuccess(preferenceAgain.RootElement));
+        Assert.False(IsSuccess(invalidBotbase.RootElement));
+        Assert.False(harness.Runtime.ShowProfileDialog);
+        Assert.Equal("TestProfile", harness.Runtime.SelectedProfile);
+
+        harness.Runtime.BotRunning = true;
+        using var runningBotbase = await client.SendCommandAsync(
+            "selectBotbase",
+            new() { ["botbaseName"] = "RSBot.Test" }
+        );
+        Assert.False(IsSuccess(runningBotbase.RootElement));
+        harness.Runtime.BotRunning = false;
+        using var botbase = await client.SendCommandAsync("selectBotbase", new() { ["botbaseName"] = "RSBot.Other" });
+        using var botbaseAgain = await client.SendCommandAsync(
+            "selectBotbase",
+            new() { ["botbaseName"] = "RSBot.Other" }
+        );
+        Assert.True(IsSuccess(botbase.RootElement));
+        Assert.True(IsSuccess(botbaseAgain.RootElement));
+        Assert.Equal(1, harness.Runtime.BotbaseSelectionCalls);
+
+        harness.Runtime.ConfigurationFailure = new IOException("fake profile operation failure");
+        using var failedCreate = await client.SendCommandAsync(
+            "createProfile",
+            new() { ["profileName"] = "FailedProfile" }
+        );
+        using var failedBotbase = await client.SendCommandAsync(
+            "selectBotbase",
+            new() { ["botbaseName"] = "RSBot.Other" }
+        );
+        Assert.False(IsSuccess(failedCreate.RootElement));
+        Assert.False(IsSuccess(failedBotbase.RootElement));
+        Assert.DoesNotContain("FailedProfile", harness.Runtime.Profiles);
+        Assert.Equal("RSBot.Other", harness.Runtime.SelectedBotbase);
+    }
+
+    [Fact]
+    public async Task GeneralSettingCommands_ValidateAllowlistAndReportPersistenceFailures()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var invalidInput = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.queueLeft", ["value"] = "10000" }
+        );
+        using var invalidBoolean = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.stayConnected", ["value"] = "yes" }
+        );
+        using var invalidDelay = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.loginDelay", ["value"] = "61" }
+        );
+        using var invalidWait = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.waitAfterDisconnect", ["value"] = "0" }
+        );
+        using var invalidBind = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.bindIp", ["value"] = "not-an-ip" }
+        );
+        using var unsupported = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.StaticCaptcha", ["value"] = "secret" }
+        );
+        using var invalidLanguage = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "general.language", ["value"] = "not-installed" }
+        );
+        using var language = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "general.language", ["value"] = "en_US" }
+        );
+        using var activeClientType = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.clientType", ["value"] = "Vietnam" }
+        );
+        harness.Runtime.CharacterLoaded = false;
+        using var invalidClientType = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.clientType", ["value"] = "UnknownClient" }
+        );
+        using var clientType = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.clientType", ["value"] = "Vietnam" }
+        );
+        using var invalidTheme = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.themeMode", ["value"] = "custom-script" }
+        );
+        using var automaticTheme = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.themeMode", ["value"] = "auto" }
+        );
+        using var theme = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.themeMode", ["value"] = "dark" }
+        );
+        using var invalidSidebar = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.showSidebar", ["value"] = "yes" }
+        );
+        using var sidebar = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.showSidebar", ["value"] = "false" }
+        );
+        using var pythonPlugins = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.showPythonPlugins", ["value"] = "false" }
+        );
+        using var overlay = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "application.overlayEnabled", ["value"] = "true" }
+        );
+        using var logging = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.enableLog", ["value"] = "false" }
+        );
+        using var autoLogin = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.enableAutomatedLogin", ["value"] = "false" }
+        );
+        using var changed = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.startBot", ["value"] = "true" }
+        );
+        using var repeated = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.startBot", ["value"] = "true" }
+        );
+        using var queue = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.queueLeft", ["value"] = "100" }
+        );
+        foreach (
+            var (setting, value) in new[]
+            {
+                ("general.autoTheme", "true"),
+                ("general.autoUpdate", "false"),
+                ("general.showExitDialog", "false"),
+                ("bot.useReturnScroll", "true"),
+                ("bot.stayConnected", "true"),
+                ("bot.trayWhenMinimize", "true"),
+                ("bot.enableLoginDelay", "true"),
+                ("bot.enableWaitAfterDisconnect", "true"),
+                ("bot.hideOnStartClient", "true"),
+                ("bot.characterAutoSelect", "true"),
+                ("bot.characterAutoSelectFirst", "true"),
+                ("bot.characterAutoSelectHigher", "false"),
+                ("bot.autoHidePendingWindow", "true"),
+                ("bot.enableQueueLogs", "true"),
+                ("bot.enableQueueNotification", "true"),
+                ("bot.loginDelay", "30"),
+                ("bot.waitAfterDisconnect", "5"),
+                ("bot.bindIp", "127.0.0.1"),
+            }
+        )
+        {
+            using var supportedSetting = await client.SendCommandAsync(
+                "setGeneralSetting",
+                new() { ["setting"] = setting, ["value"] = value }
+            );
+            Assert.True(IsSuccess(supportedSetting.RootElement));
+            Assert.Equal(value, harness.Runtime.GeneralSettings[setting]);
+        }
+        harness.Runtime.ConfigurationFailure = new IOException("fake config persistence failure");
+        using var failure = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.startBot", ["value"] = "false" }
+        );
+        using var afterChanges = await client.SendCommandAsync("getGeneralSettings");
+
+        Assert.False(IsSuccess(invalidInput.RootElement));
+        Assert.False(IsSuccess(invalidBoolean.RootElement));
+        Assert.False(IsSuccess(invalidDelay.RootElement));
+        Assert.False(IsSuccess(invalidWait.RootElement));
+        Assert.False(IsSuccess(invalidBind.RootElement));
+        Assert.False(IsSuccess(unsupported.RootElement));
+        Assert.False(IsSuccess(invalidLanguage.RootElement));
+        Assert.True(IsSuccess(language.RootElement));
+        Assert.False(IsSuccess(activeClientType.RootElement));
+        Assert.False(IsSuccess(invalidClientType.RootElement));
+        Assert.True(IsSuccess(clientType.RootElement));
+        Assert.False(IsSuccess(invalidTheme.RootElement));
+        Assert.True(IsSuccess(automaticTheme.RootElement));
+        Assert.True(IsSuccess(theme.RootElement));
+        Assert.False(IsSuccess(invalidSidebar.RootElement));
+        Assert.True(IsSuccess(sidebar.RootElement));
+        Assert.True(IsSuccess(pythonPlugins.RootElement));
+        Assert.True(IsSuccess(overlay.RootElement));
+        Assert.True(IsSuccess(logging.RootElement));
+        Assert.True(IsSuccess(autoLogin.RootElement));
+        Assert.True(IsSuccess(changed.RootElement));
+        Assert.True(IsSuccess(repeated.RootElement));
+        Assert.True(IsSuccess(queue.RootElement));
+        Assert.False(IsSuccess(failure.RootElement));
+        Assert.True(IsSuccess(afterChanges.RootElement));
+        var changedSettings = afterChanges.RootElement.GetProperty("data");
+        Assert.Equal("false", changedSettings.GetProperty("application").GetProperty("showSidebar").GetString());
+        Assert.Equal("false", changedSettings.GetProperty("application").GetProperty("showPythonPlugins").GetString());
+        Assert.Equal("true", changedSettings.GetProperty("application").GetProperty("overlayEnabled").GetString());
+        Assert.Equal("true", harness.Runtime.GeneralSettings["bot.startBot"]);
+        Assert.Equal("100", harness.Runtime.GeneralSettings["bot.queueLeft"]);
+        Assert.Equal("en_US", harness.Runtime.GeneralSettings["general.language"]);
+        Assert.Equal("Vietnam", harness.Runtime.GeneralSettings["bot.clientType"]);
+        Assert.Equal("dark", harness.Runtime.GeneralSettings["application.themeMode"]);
+        Assert.Equal("false", harness.Runtime.GeneralSettings["application.showSidebar"]);
+        Assert.Equal("false", harness.Runtime.GeneralSettings["application.showPythonPlugins"]);
+        Assert.Equal("true", harness.Runtime.GeneralSettings["application.overlayEnabled"]);
+        Assert.Equal("false", harness.Runtime.GeneralSettings["bot.enableLog"]);
+        Assert.Equal("false", harness.Runtime.GeneralSettings["bot.enableAutomatedLogin"]);
     }
 
     [Fact]
@@ -779,15 +1081,21 @@ public sealed class BridgePipeIntegrationTests
             );
 
         public Task<JsonDocument> SendCommandAsync(string command) =>
-            SendRawAsync(
-                new
-                {
-                    version = BridgeProtocol.Version,
-                    type = "command",
-                    requestId = Guid.NewGuid().ToString("N"),
-                    command,
-                }
-            );
+            SendCommandAsync(command, new Dictionary<string, object>());
+
+        public Task<JsonDocument> SendCommandAsync(string command, Dictionary<string, object> fields)
+        {
+            var request = new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = Guid.NewGuid().ToString("N"),
+                ["command"] = command,
+            };
+            foreach (var field in fields)
+                request[field.Key] = field.Value;
+            return SendRawAsync(request);
+        }
 
         public async Task<JsonDocument> SendRawAsync(object request)
         {
@@ -880,6 +1188,14 @@ public sealed class BridgePipeIntegrationTests
         public bool CharacterLoaded { get; set; } = true;
         public bool BotRunning { get; set; }
         public bool BotPaused { get; set; }
+        public List<string> Profiles { get; } = new() { "Default", "TestProfile" };
+        public string SelectedProfile { get; set; } = "Default";
+        public bool ShowProfileDialog { get; set; } = true;
+        public List<string> Botbases { get; } = new() { "RSBot.Test", "RSBot.Other" };
+        public string SelectedBotbase { get; set; } = "RSBot.Test";
+        public int BotbaseSelectionCalls { get; private set; }
+        public Exception ConfigurationFailure { get; set; }
+        public Dictionary<string, string> GeneralSettings { get; } = new(StringComparer.Ordinal);
         public int PauseCalls { get; private set; }
         public int ResumeCalls { get; private set; }
         public bool UiAvailable { get; set; } = true;
@@ -933,6 +1249,43 @@ public sealed class BridgePipeIntegrationTests
         public object CapturePartyStatus() => PartySnapshot;
 
         public object CaptureQuestStatus() => QuestSnapshot;
+
+        public object CaptureProfileStatus() =>
+            new
+            {
+                profiles = Profiles,
+                selectedProfile = SelectedProfile,
+                showProfileDialog = ShowProfileDialog,
+            };
+
+        public object CaptureBotbaseStatus() =>
+            new
+            {
+                statusKnown = true,
+                selectedBotbase = SelectedBotbase,
+                canSelect = !BotRunning,
+                botbases = Botbases,
+            };
+
+        public object CaptureGeneralSettings() =>
+            new
+            {
+                general = new
+                {
+                    autoTheme = true,
+                    autoUpdate = true,
+                    showExitDialog = true,
+                    language = GeneralSettings.GetValueOrDefault("general.language", "en_US"),
+                },
+                application = new
+                {
+                    themeMode = GeneralSettings.GetValueOrDefault("application.themeMode", "auto"),
+                    showSidebar = GeneralSettings.GetValueOrDefault("application.showSidebar", "true"),
+                    showPythonPlugins = GeneralSettings.GetValueOrDefault("application.showPythonPlugins", "true"),
+                    overlayEnabled = GeneralSettings.GetValueOrDefault("application.overlayEnabled", "false"),
+                },
+                bot = new { botbaseName = "RSBot.Test" },
+            };
 
         public object CaptureSessionStatus() => _sessionStatus;
 
@@ -1025,6 +1378,148 @@ public sealed class BridgePipeIntegrationTests
             {
                 _shutdownWasRequested = true;
                 ShutdownRequests++;
+            }
+        }
+
+        private static bool IsBooleanGeneralSetting(string settingName) =>
+            settingName
+                is "general.autoTheme"
+                    or "general.autoUpdate"
+                    or "general.showExitDialog"
+                    or "application.showSidebar"
+                    or "application.showPythonPlugins"
+                    or "application.overlayEnabled"
+                    or "bot.enableLog"
+                    or "bot.enableAutomatedLogin"
+                    or "bot.startBot"
+                    or "bot.useReturnScroll"
+                    or "bot.stayConnected"
+                    or "bot.trayWhenMinimize"
+                    or "bot.enableLoginDelay"
+                    or "bot.enableWaitAfterDisconnect"
+                    or "bot.hideOnStartClient"
+                    or "bot.characterAutoSelect"
+                    or "bot.characterAutoSelectFirst"
+                    or "bot.characterAutoSelectHigher"
+                    or "bot.autoHidePendingWindow"
+                    or "bot.enableQueueLogs"
+                    or "bot.enableQueueNotification";
+
+        public Task<BridgeCommandResult> ExecuteConfigurationCommandAsync(
+            string command,
+            string profileName,
+            string botbaseName,
+            string settingName,
+            string settingValue,
+            CancellationToken token
+        )
+        {
+            if (ConfigurationFailure != null)
+                return Task.FromResult(new BridgeCommandResult(false, error: "Configuration operation failed."));
+
+            switch (command)
+            {
+                case "createProfile":
+                    if (
+                        !ProfileManager.IsValidProfileName(profileName)
+                        || new[] { "Default", "Profiles", "Settings" }.Contains(
+                            profileName,
+                            StringComparer.OrdinalIgnoreCase
+                        )
+                    )
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile name is invalid."));
+                    if (Profiles.Contains(profileName, StringComparer.OrdinalIgnoreCase))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile already exists."));
+                    Profiles.Add(profileName);
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { profileName, created = true }));
+                case "deleteProfile":
+                    if (
+                        string.Equals(profileName, "Default", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(profileName, SelectedProfile, StringComparison.OrdinalIgnoreCase)
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Profile cannot be deleted in this state.")
+                        );
+                    if (!Profiles.Remove(profileName))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile does not exist."));
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { profileName, userDataDeleted = false })
+                    );
+                case "selectProfile":
+                    if (!Profiles.Contains(profileName, StringComparer.OrdinalIgnoreCase))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile does not exist."));
+                    SelectedProfile = profileName;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { selectedProfile = profileName }));
+                case "selectBotbase":
+                    if (BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Stop the bot before changing botbase.")
+                        );
+                    if (!Botbases.Contains(botbaseName, StringComparer.Ordinal))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Botbase is not loaded."));
+                    if (string.Equals(SelectedBotbase, botbaseName, StringComparison.Ordinal))
+                        return Task.FromResult(new BridgeCommandResult(true));
+                    BotbaseSelectionCalls++;
+                    SelectedBotbase = botbaseName;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { selectedBotbase = botbaseName }));
+                case "setProfileDialogPreference":
+                    if (!bool.TryParse(settingValue, out var showDialog))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "value must be true or false."));
+                    ShowProfileDialog = showDialog;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { showProfileDialog = showDialog }));
+                case "setGeneralSetting":
+                    if (IsBooleanGeneralSetting(settingName) && bool.TryParse(settingValue, out var booleanValue))
+                        GeneralSettings[settingName] = booleanValue.ToString().ToLowerInvariant();
+                    else if (settingName == "general.language" && settingValue == "en_US")
+                        GeneralSettings[settingName] = settingValue;
+                    else if (
+                        settingName == "bot.clientType"
+                        && !CharacterLoaded
+                        && Enum.TryParse<GameClientType>(settingValue, ignoreCase: true, out var clientType)
+                        && Enum.IsDefined(clientType)
+                    )
+                        GeneralSettings[settingName] = clientType.ToString();
+                    else if (
+                        settingName == "application.themeMode"
+                        && new[] { "auto", "light", "dark" }.Contains(settingValue)
+                    )
+                        GeneralSettings[settingName] = settingValue;
+                    else if (
+                        settingName is "bot.loginDelay" or "bot.waitAfterDisconnect" or "bot.queueLeft"
+                        && decimal.TryParse(
+                            settingValue,
+                            System.Globalization.NumberStyles.Number,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out var number
+                        )
+                    )
+                    {
+                        var valid = settingName switch
+                        {
+                            "bot.loginDelay" => number is >= 1 and <= 60,
+                            "bot.waitAfterDisconnect" => number is >= 1 and <= 10,
+                            _ => number is >= 0 and <= 9999,
+                        };
+                        if (valid)
+                            GeneralSettings[settingName] = number.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture
+                            );
+                        else
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Setting value is outside its valid range.")
+                            );
+                    }
+                    else if (settingName == "bot.bindIp" && IPAddress.TryParse(settingValue, out var address))
+                        GeneralSettings[settingName] = address.ToString();
+                    else
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Setting is not allowlisted or value is invalid.")
+                        );
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                    );
+                default:
+                    return Task.FromResult(new BridgeCommandResult(false, error: "Unsupported configuration command."));
             }
         }
 

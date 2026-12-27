@@ -35,7 +35,19 @@ internal static class Program
             if (command is "selectCharacter" or "submitPromptResponse")
                 return await RunInteractiveCommandAsync(manifest, command).ConfigureAwait(false);
 
-            using var response = await SendCommandAsync(manifest, command).ConfigureAwait(false);
+            var fields = new Dictionary<string, object>();
+            if (options.ProfileName != null)
+                fields["profileName"] = options.ProfileName;
+            if (options.BotbaseName != null)
+                fields["botbaseName"] = options.BotbaseName;
+            if (options.Setting != null)
+                fields["setting"] = options.Setting;
+            if (options.Value != null)
+                fields["value"] = options.Value;
+            using var response =
+                fields.Count == 0
+                    ? await SendCommandAsync(manifest, command).ConfigureAwait(false)
+                    : await SendCommandWithFieldsAsync(manifest, command, fields).ConfigureAwait(false);
             Console.WriteLine(response.RootElement.GetRawText());
             return IsSuccess(response.RootElement) ? 0 : 1;
         }
@@ -569,9 +581,21 @@ internal static class Program
                 case "--command" when i + 1 < args.Length:
                     options.Command = args[++i];
                     break;
+                case "--profile-name" when i + 1 < args.Length:
+                    options.ProfileName = args[++i];
+                    break;
+                case "--botbase-name" when i + 1 < args.Length:
+                    options.BotbaseName = args[++i];
+                    break;
+                case "--setting" when i + 1 < args.Length:
+                    options.Setting = args[++i];
+                    break;
+                case "--value" when i + 1 < args.Length:
+                    options.Value = args[++i];
+                    break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|getProfileStatus|getBotbaseStatus|getGeneralSettings|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;
@@ -597,6 +621,10 @@ internal static class Program
         public int? ProcessId { get; set; }
         public string Scenario { get; set; }
         public string Command { get; set; }
+        public string ProfileName { get; set; }
+        public string BotbaseName { get; set; }
+        public string Setting { get; set; }
+        public string Value { get; set; }
     }
 
     private sealed class PipeConnection : IDisposable

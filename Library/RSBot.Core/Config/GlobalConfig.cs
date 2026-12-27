@@ -71,6 +71,19 @@ public static class GlobalConfig
     }
 
     /// <summary>
+    /// Attempts to save current global settings and reports persistence failure.
+    /// </summary>
+    public static bool TrySave()
+    {
+        if (_config == null || !_config.TrySave())
+            return false;
+
+        Log.Notify("[Global] settings have been saved!");
+        EventManager.FireEvent("OnSaveGlobalConfig");
+        return true;
+    }
+
+    /// <summary>
     ///     Saves global settings without firing log or save events (used during shutdown).
     /// </summary>
     public static void SaveSilent()

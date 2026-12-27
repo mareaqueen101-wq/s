@@ -226,6 +226,15 @@ public partial class Main : UIWindow
         EventManager.SubscribeEvent("OnBridgeShowWindow", OnBridgeShowWindow);
         EventManager.SubscribeEvent("OnBridgeHideWindow", OnBridgeHideWindow);
         EventManager.SubscribeEvent("OnBridgeShutdownRequested", OnBridgeShutdownRequested);
+        EventManager.SubscribeEvent("OnBridgeProfileChanged", new Action<string>(OnBridgeProfileChanged));
+        EventManager.SubscribeEvent(
+            "OnBridgeSelectBotbase",
+            new Action<string, Action<bool, string>>(OnBridgeSelectBotbase)
+        );
+        EventManager.SubscribeEvent(
+            "OnBridgeGeneralSettingsChanged",
+            new Action<string, string>(OnBridgeGeneralSettingsChanged)
+        );
         EventManager.SubscribeEvent("OnLoadPlugins", OnLoadPlugins);
         EventManager.SubscribeEvent("OnLoadDivisionInfo", new Action<DivisionInfo>(OnLoadDivisionInfo));
         EventManager.SubscribeEvent("OnLoadBotbases", OnLoadBotbases);
@@ -236,6 +245,111 @@ public partial class Main : UIWindow
         EventManager.SubscribeEvent("OnClientDisconnected", OnAgentServerDisconnected);
         EventManager.SubscribeEvent("OnShowScriptRecorder", new Action<int, bool>(OnShowScriptRecorder));
         EventManager.SubscribeEvent("OnAddSidebarElement", new Action<Control>(OnAddSidebarElement));
+    }
+
+    private void OnBridgeProfileChanged(string profileName)
+    {
+        this.SafeUi(() => menuCurrentProfile.Text = "Profile: " + (profileName ?? string.Empty));
+    }
+
+    private void OnBridgeSelectBotbase(string name, Action<bool, string> complete)
+    {
+        if (complete == null)
+            return;
+        try
+        {
+            if (Kernel.Bot == null)
+            {
+                complete(false, "Bot is not initialized.");
+                return;
+            }
+            if (Kernel.Bot.Running)
+            {
+                complete(false, "Stop the bot before changing botbase.");
+                return;
+            }
+            if (
+                Kernel.BotbaseManager?.BotsViews?.Values.Any(view =>
+                    string.Equals(view.Name, name, StringComparison.Ordinal)
+                ) != true
+            )
+            {
+                complete(false, "Botbase is not loaded or has no selectable window view.");
+                return;
+            }
+
+            var previousBotbaseName = Kernel.Bot.Botbase?.Name;
+            SelectBotbase(name).GetAwaiter().GetResult();
+            var selected = string.Equals(Kernel.Bot.Botbase?.Name, name, StringComparison.Ordinal);
+            if (
+                selected
+                && !string.Equals(previousBotbaseName, name, StringComparison.Ordinal)
+                && !GlobalConfig.TrySave()
+            )
+            {
+                if (!string.IsNullOrWhiteSpace(previousBotbaseName))
+                    SelectBotbase(previousBotbaseName).GetAwaiter().GetResult();
+                complete(false, "Botbase selection could not be saved; the previous botbase was restored.");
+                return;
+            }
+            complete(selected, selected ? null : "The main window did not select the requested botbase.");
+        }
+        catch (Exception ex)
+        {
+            complete(false, $"Botbase selection failed: {ex.Message}");
+        }
+    }
+
+    private void OnBridgeGeneralSettingsChanged(string settingName, string settingValue)
+    {
+        if (settingName == "general.autoTheme" && GeneralConfig.Profile.AutoTheme)
+        {
+            SystemEvents_UserPreferenceChanged(null, new UserPreferenceChangedEventArgs(UserPreferenceCategory.Color));
+            return;
+        }
+
+        if (settingName == "application.themeMode")
+        {
+            if (settingValue == "auto")
+                SystemEvents_UserPreferenceChanged(
+                    null,
+                    new UserPreferenceChangedEventArgs(UserPreferenceCategory.Color)
+                );
+            else
+                SetThemeColor(settingValue == "dark" ? DarkThemeColor : LightThemeColor);
+            return;
+        }
+
+        if (settingName == "application.showSidebar")
+        {
+            menuSidebar.Checked = GlobalConfig.Profile.ShowSidebar;
+            ConfigureSidebar();
+            return;
+        }
+
+        if (settingName == "application.showPythonPlugins")
+        {
+            pyPluginsToolStripMenuItem.Checked = GlobalConfig.Profile.ShowPythonPlugins;
+            ApplyPythonPluginVisibility(pyPluginsToolStripMenuItem.Checked);
+            return;
+        }
+
+        if (settingName == "application.overlayEnabled")
+        {
+            ApplySummaryOverlayConfig();
+            return;
+        }
+
+        if (settingName == "general.language")
+        {
+            var languageItem = languageToolStripMenuItem
+                .DropDownItems.OfType<ToolStripMenuItem>()
+                .FirstOrDefault(item =>
+                    string.Equals(item.Tag?.ToString(), settingValue, StringComparison.OrdinalIgnoreCase)
+                );
+            if (languageItem != null)
+                LanguageDropdown_Click(languageItem, EventArgs.Empty);
+        }
     }
 
     private void OnAddSidebarElement(Control obj)
@@ -1192,22 +1306,26 @@ public partial class Main : UIWindow
         pyPluginsToolStripMenuItem.Checked = !pyPluginsToolStripMenuItem.Checked;
         GlobalConfig.Profile.ShowPythonPlugins = pyPluginsToolStripMenuItem.Checked;
         GlobalConfig.Save();
+        ApplyPythonPluginVisibility(pyPluginsToolStripMenuItem.Checked);
+    }
+
+    private void ApplyPythonPluginVisibility(bool visible)
+    {
         foreach (var plugin in Kernel.PluginManager.ExtensionsViews.Values)
         {
-            if (plugin.InternalName == "RSBot.Python")
-            {
-                var control = plugin.View;
-                var pluginIndex = windowPageControl.Controls.IndexOf(control);
-                var currentIndex = windowPageControl.SelectedIndex;
+            if (plugin.InternalName != "RSBot.Python")
+                continue;
 
-                if (pyPluginsToolStripMenuItem.Checked && !windowPageControl.Controls.Contains(control))
-                    windowPageControl.Controls.Add(control);
-                else if (!pyPluginsToolStripMenuItem.Checked && windowPageControl.Controls.Contains(control))
-                {
-                    windowPageControl.Controls.Remove(control);
-                    if (pluginIndex == currentIndex)
-                        windowPageControl.SelectedIndex = 0;
-                }
+            var control = plugin.View;
+            var pluginIndex = windowPageControl.Controls.IndexOf(control);
+            var currentIndex = windowPageControl.SelectedIndex;
+            if (visible && !windowPageControl.Controls.Contains(control))
+                windowPageControl.Controls.Add(control);
+            else if (!visible && windowPageControl.Controls.Contains(control))
+            {
+                windowPageControl.Controls.Remove(control);
+                if (pluginIndex == currentIndex)
+                    windowPageControl.SelectedIndex = 0;
             }
         }
     }

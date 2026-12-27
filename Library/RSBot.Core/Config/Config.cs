@@ -56,7 +56,29 @@ public class Config<T>
     {
         lock (_syncRoot)
         {
-            ConfigFileLock.WithFileLock(_path, SaveInternal, lockTimeoutMs);
+            ConfigFileLock.WithFileLock(_path, () => SaveInternal(), lockTimeoutMs);
+        }
+    }
+
+    /// <summary>
+    /// Saves current data and reports atomic-write failure, reloading the last persisted state on failure.
+    /// </summary>
+    public bool TrySave(int lockTimeoutMs = ConfigFileLock.DefaultTimeoutMs)
+    {
+        lock (_syncRoot)
+        {
+            var persisted = false;
+            ConfigFileLock.WithFileLock(
+                _path,
+                () =>
+                {
+                    persisted = SaveInternal();
+                    if (!persisted)
+                        LoadInternal();
+                },
+                lockTimeoutMs
+            );
+            return persisted;
         }
     }
 
@@ -79,6 +101,32 @@ public class Config<T>
                     SaveInternal();
                 }
             );
+        }
+    }
+
+    /// <summary>
+    /// Reloads, updates, and persists data, returning false when the atomic file write fails.
+    /// Restores the in-memory data from disk after a failed write.
+    /// </summary>
+    public bool TryUpdate(Action<T> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+
+        lock (_syncRoot)
+        {
+            var persisted = false;
+            ConfigFileLock.WithFileLock(
+                _path,
+                () =>
+                {
+                    LoadInternal();
+                    mutate(Data);
+                    persisted = SaveInternal();
+                    if (!persisted)
+                        LoadInternal();
+                }
+            );
+            return persisted;
         }
     }
 
@@ -111,7 +159,7 @@ public class Config<T>
         }
     }
 
-    private void SaveInternal()
+    private bool SaveInternal()
     {
         string tempPath = null;
         try
@@ -129,10 +177,12 @@ public class Config<T>
 
             ConfigFileLock.MoveWithRetry(tempPath, _path);
             tempPath = null;
+            return true;
         }
         catch (Exception ex)
         {
             Log.Debug($"[Config] Error saving config to '{_path}': {ex.Message}");
+            return false;
         }
         finally
         {

@@ -422,6 +422,10 @@ internal sealed class BridgeServer : IDisposable
                     {
                         "selectCharacter" => new[] { "characterName" },
                         "submitPromptResponse" => new[] { "promptId", "response" },
+                        "createProfile" or "deleteProfile" or "selectProfile" => new[] { "profileName" },
+                        "selectBotbase" => new[] { "botbaseName" },
+                        "setProfileDialogPreference" => new[] { "value" },
+                        "setGeneralSetting" => new[] { "setting", "value" },
                         _ => Array.Empty<string>(),
                     };
                     if (
@@ -446,7 +450,15 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
-                    if (command is "getInventory" or "getPartyStatus" or "getQuestStatus")
+                    if (
+                        command
+                        is "getInventory"
+                            or "getPartyStatus"
+                            or "getQuestStatus"
+                            or "getProfileStatus"
+                            or "getBotbaseStatus"
+                            or "getGeneralSettings"
+                    )
                     {
                         try
                         {
@@ -454,7 +466,10 @@ internal sealed class BridgeServer : IDisposable
                             {
                                 "getInventory" => _runtime.CaptureInventory(),
                                 "getPartyStatus" => _runtime.CapturePartyStatus(),
-                                _ => _runtime.CaptureQuestStatus(),
+                                "getQuestStatus" => _runtime.CaptureQuestStatus(),
+                                "getProfileStatus" => _runtime.CaptureProfileStatus(),
+                                "getBotbaseStatus" => _runtime.CaptureBotbaseStatus(),
+                                _ => _runtime.CaptureGeneralSettings(),
                             };
                             await connection
                                 .TryWriteAsync(MakeResponse(requestId, command, true, data: snapshot))
@@ -478,6 +493,14 @@ internal sealed class BridgeServer : IDisposable
                     }
 
                     var isLifecycleCommand = command is "startBot" or "stopBot" or "pauseBot" or "resumeBot";
+                    var isConfigurationCommand =
+                        command
+                        is "createProfile"
+                            or "deleteProfile"
+                            or "selectProfile"
+                            or "selectBotbase"
+                            or "setProfileDialogPreference"
+                            or "setGeneralSetting";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isSessionCommand =
                         command
@@ -491,7 +514,7 @@ internal sealed class BridgeServer : IDisposable
                             or "startLogin"
                             or "selectCharacter"
                             or "submitPromptResponse";
-                    if (!isLifecycleCommand && !isUiCommand && !isSessionCommand)
+                    if (!isLifecycleCommand && !isConfigurationCommand && !isUiCommand && !isSessionCommand)
                     {
                         await connection
                             .TryWriteAsync(
@@ -509,6 +532,10 @@ internal sealed class BridgeServer : IDisposable
                     var characterName = BridgeProtocol.GetString(root, "characterName");
                     var promptId = BridgeProtocol.GetString(root, "promptId");
                     var promptResponse = BridgeProtocol.GetString(root, "response");
+                    var profileName = BridgeProtocol.GetString(root, "profileName");
+                    var botbaseName = BridgeProtocol.GetString(root, "botbaseName");
+                    var settingName = BridgeProtocol.GetString(root, "setting");
+                    var settingValue = BridgeProtocol.GetString(root, "value");
                     if (
                         command == "selectCharacter"
                         && (
@@ -541,13 +568,79 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    if (
+                        command is "createProfile" or "deleteProfile" or "selectProfile"
+                        && (
+                            string.IsNullOrWhiteSpace(profileName)
+                            || profileName.Length > 64
+                            || profileName.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, false, error: "profileName is required."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "selectBotbase"
+                        && (
+                            string.IsNullOrWhiteSpace(botbaseName)
+                            || botbaseName.Length > 64
+                            || botbaseName.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, false, error: "botbaseName is required."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (command == "setProfileDialogPreference" && !bool.TryParse(settingValue, out _))
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(requestId, command, false, error: "value must be true or false.")
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "setGeneralSetting"
+                        && (
+                            string.IsNullOrWhiteSpace(settingName)
+                            || settingName.Length > 64
+                            || settingName.Any(char.IsControl)
+                            || settingValue == null
+                            || settingValue.Length > 128
+                            || settingValue.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting and value are required and bounded."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
                     var work = new QueuedCommand(
                         command,
                         requestId,
                         connection,
                         characterName,
                         promptId,
-                        promptResponse
+                        promptResponse,
+                        profileName,
+                        botbaseName,
+                        settingName,
+                        settingValue
                     );
                     try
                     {
@@ -614,6 +707,25 @@ internal sealed class BridgeServer : IDisposable
                     if (command.Command is "startBot" or "stopBot" or "pauseBot" or "resumeBot")
                         response = await _runtime
                             .ExecuteLifecycleCommandAsync(command.Command, token)
+                            .ConfigureAwait(false);
+                    else if (
+                        command.Command
+                        is "createProfile"
+                            or "deleteProfile"
+                            or "selectProfile"
+                            or "selectBotbase"
+                            or "setProfileDialogPreference"
+                            or "setGeneralSetting"
+                    )
+                        response = await _runtime
+                            .ExecuteConfigurationCommandAsync(
+                                command.Command,
+                                command.ProfileName,
+                                command.BotbaseName,
+                                command.SettingName,
+                                command.SettingValue,
+                                token
+                            )
                             .ConfigureAwait(false);
                     else if (command.Command is "showWindow" or "hideWindow" or "shutdown")
                         response = await _runtime.ExecuteUiCommandAsync(command.Command, token).ConfigureAwait(false);
@@ -901,6 +1013,10 @@ internal sealed class BridgeServer : IDisposable
         public string CharacterName { get; }
         public string PromptId { get; }
         public string PromptResponse { get; }
+        public string ProfileName { get; }
+        public string BotbaseName { get; }
+        public string SettingName { get; }
+        public string SettingValue { get; }
         public TaskCompletionSource<BridgeWireResponse> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -910,7 +1026,11 @@ internal sealed class BridgeServer : IDisposable
             BridgeConnection connection,
             string characterName,
             string promptId,
-            string promptResponse
+            string promptResponse,
+            string profileName,
+            string botbaseName,
+            string settingName,
+            string settingValue
         )
         {
             Command = command;
@@ -919,6 +1039,10 @@ internal sealed class BridgeServer : IDisposable
             CharacterName = characterName;
             PromptId = promptId;
             PromptResponse = promptResponse;
+            ProfileName = profileName;
+            BotbaseName = botbaseName;
+            SettingName = settingName;
+            SettingValue = settingValue;
         }
     }
 }

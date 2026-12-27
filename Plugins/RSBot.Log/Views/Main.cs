@@ -20,6 +20,10 @@ public partial class Main : DoubleBufferedControl
         LoadConfig();
 
         EventManager.SubscribeEvent("OnAddLog", new Action<string, LogLevel>(AppendLog));
+        EventManager.SubscribeEvent(
+            "OnBridgeGeneralSettingsChanged",
+            new Action<string, string>(OnBridgeGeneralSettingsChanged)
+        );
 
         if (!Kernel.Debug)
         {
@@ -29,6 +33,12 @@ public partial class Main : DoubleBufferedControl
             checkWarning.Visible = false;
             checkDebug.Visible = false;
         }
+    }
+
+    private void OnBridgeGeneralSettingsChanged(string settingName, string settingValue)
+    {
+        if (settingName == "bot.enableLog")
+            checkEnabled.Checked = GlobalConfig.Profile.Bot.EnableLog;
     }
 
     /// <summary>

@@ -79,6 +79,31 @@ public class ProfileManagerTests
     }
 
     [Fact]
+    public void CreateUnselected_AddsProfileWithoutChangingCurrentSelection()
+    {
+        var selected = ProfileManager.SelectedProfile;
+        var name = $"BridgeCreate_{Guid.NewGuid():N}";
+        var directory = ProfileManager.GetProfileDirectory(name);
+        var file = ProfileManager.GetProfileFile(name);
+
+        try
+        {
+            Assert.True(ProfileManager.CreateUnselected(name));
+            Assert.True(ProfileManager.ProfileExists(name));
+            Assert.Equal(selected, ProfileManager.SelectedProfile);
+            Assert.False(ProfileManager.CreateUnselected(name));
+        }
+        finally
+        {
+            ProfileManager.Remove(name);
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+            if (File.Exists(file))
+                File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void Add_ReturnsFalseForInvalidProfileName()
     {
         Assert.False(ProfileManager.Add("..\\evil"));

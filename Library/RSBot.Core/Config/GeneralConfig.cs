@@ -121,6 +121,27 @@ public static class GeneralConfig
     }
 
     /// <summary>
+    /// Attempts an atomic General settings update and reports persistence failure to callers.
+    /// </summary>
+    public static bool TryUpdate(Action<GeneralConfigProfile> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        lock (_sync)
+        {
+            try
+            {
+                _config ??= LoadGeneralConfig();
+                return _config.TryUpdate(mutate);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[GeneralConfig] Could not update settings: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// Saves the specified file.
     /// </summary>
     public static void Save()

@@ -30,7 +30,48 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: each scenario prints `PASS` and exits zero. In particular, `wrong-token` must receive the generic `Authentication failed.` response and then confirm that the unauthenticated pipe closes; a bare disconnect is a failure. The status commands print successful JSON responses. `window-controls` exercises OasisBot's own window; after the scenario, verify the old window/tray behavior is unchanged and restore the window to the user's preferred visible state.
 
-## Stage 4 read-only feature snapshots
+## Authoritative Stage 3 profile, botbase, and General settings
+
+Run the reads first. The General settings snapshot is intentionally redacted: it excludes proxy credentials, saved-account data, and CAPTCHA text.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProfileStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getBotbaseStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getGeneralSettings
+```
+
+Expected: each returns `success: true` with profiles/selected profile/startup-dialog preference, loaded/selected botbases/selectability, or the documented redacted settings snapshot. The reads do not mutate state.
+
+Use a disposable profile and ensure the bot is stopped before these mutations. **Warning:** `bot.enableAutomatedLogin` changes future authentication behavior and may use the locally selected saved account; only test that toggle on a disposable profile. Record the current selected profile, botbase, client executable path, language, and `showProfileDialog` value from the read snapshots/UI before proceeding. Create a profile. Because a new profile has no client path, use the old profile UI to switch to it (decline any restart prompt), set its client path to the same valid executable used by the original profile (decline restart), then switch back to the original profile. The bridge intentionally refuses a profile switch with a different client path because the old UI asks whether to restart. After that preparation, select the disposable profile through the bridge before changing its settings. At cleanup, restore the original profile and startup-dialog preference, then delete the now-inactive disposable profile. Profile deletion removes only its list entry and never deletes files.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command createProfile --profile-name BridgeTest
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProfileStatus
+# Select BridgeTest only after its client path matches the active profile; otherwise skip this live selection check.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command selectProfile --profile-name BridgeTest
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setProfileDialogPreference --value false
+# Replace the example botbase with a loaded, safe botbase and record the original botbase for restoration.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command selectBotbase --botbase-name RSBot.Training
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setGeneralSetting --setting bot.queueLeft --value 30
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setGeneralSetting --setting bot.queueLeft --value 30
+# Use a language code returned by getGeneralSettings / supported by the installed app:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setGeneralSetting --setting general.language --value en_US
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getGeneralSettings
+# Restore the language value recorded from the initial snapshot:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setGeneralSetting --setting general.language --value 'original-language-code'
+# Restore the original profile before cleanup (substitute the name recorded from the first snapshot):
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command selectProfile --profile-name 'original-profile-name'
+# Restore the recorded startup-dialog preference, then remove BridgeTest only after confirming another profile is selected:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setProfileDialogPreference --value 'true'
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProfileStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command deleteProfile --profile-name BridgeTest
+```
+
+Expected: create and valid mutations return success; the repeated queue setting stays at 30; the profile preference and botbase are reflected by the next snapshots. Selection applies General/Global/Player configuration and fires the same profile/character reload events as the old window. Botbase selection fails while the bot is running or when no matching loaded botbase view exists. Invalid profile names, duplicate creation, deletion of `Default` or the active profile, unknown botbase names, non-boolean profile-dialog values, unsupported settings, out-of-range numbers, and invalid bind IPs must return failure without changing persisted values. Do not pass saved-account credentials or CAPTCHA values in arguments; those settings are not allowlisted.
+
+The full current non-secret setting allowlist is `general.language`, `general.autoTheme`, `general.autoUpdate`, `general.showExitDialog`, `application.themeMode`, `application.showSidebar`, `application.showPythonPlugins`, `application.overlayEnabled`, `bot.enableLog`, `bot.clientType`, `bot.enableAutomatedLogin`, `bot.startBot`, `bot.useReturnScroll`, `bot.stayConnected`, `bot.trayWhenMinimize`, `bot.enableLoginDelay`, `bot.loginDelay`, `bot.enableWaitAfterDisconnect`, `bot.waitAfterDisconnect`, `bot.hideOnStartClient`, `bot.characterAutoSelect`, `bot.characterAutoSelectFirst`, `bot.characterAutoSelectHigher`, `bot.autoHidePendingWindow`, `bot.enableQueueLogs`, `bot.enableQueueNotification`, `bot.queueLeft`, and `bot.bindIp`. Booleans accept only `true`/`false`; theme mode is `auto`/`light`/`dark`; language must be installed; `clientType` must be a defined `GameClientType` name and can change only with no character loaded; `loginDelay` is 1–60 seconds, `waitAfterDisconnect` is 1–10 minutes, `queueLeft` is 0–9999, and bind IP must parse as an IP address. Automated-login enable affects future authentication, so do not change it on a normal account. Only use a disposable profile for changes that affect future login behavior. Stage 3 remains incomplete for the settings and UI features explicitly listed as unavailable in `COVERAGE.md`.
+
+## Prior read-only feature snapshots (retained work; not authoritative Stage 5)
 
 These reads are safe to repeat and do not perform game actions:
 
@@ -42,7 +83,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: each returns `success: true` with a credential-free, read-only snapshot. Inventory returns gold/slot counts and item IDs/quantities; party returns membership and member summaries; quests returns active/completed IDs and objective metadata. Missing game state is reported in the snapshot, not interpreted as a successful action. No item, quest, or party mutation is performed.
 
-## Stage 5 reversible bot controls (safe test area only)
+## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
 Use a disposable character/profile with an already selected botbase and stand in a safe area. Starting the bot may move, attack, or consume configured potions; do not run this sequence in a valuable or crowded session.
 
