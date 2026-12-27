@@ -1,7 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -152,10 +152,7 @@ public sealed class BridgePipeIntegrationTests
 
         using var status = await client.SendCommandAsync("getSessionStatus");
         Assert.True(IsSuccess(status.RootElement));
-        Assert.Equal(
-            "TestCharacter",
-            status.RootElement.GetProperty("data").GetProperty("characters")[0].GetString()
-        );
+        Assert.Equal("TestCharacter", status.RootElement.GetProperty("data").GetProperty("characters")[0].GetString());
 
         harness.Runtime.SessionFailure = true;
         using var failure = await client.SendCommandAsync("startClientless");
@@ -167,7 +164,6 @@ public sealed class BridgePipeIntegrationTests
         Assert.False(IsSuccess(wrongState.RootElement));
         Assert.Contains("No connected", Error(wrongState.RootElement), StringComparison.OrdinalIgnoreCase);
 
-        harness.Runtime.SessionAvailable = true;
         using var start = await client.SendCommandAsync("startClient");
         using var startAgain = await client.SendCommandAsync("startClient");
         Assert.True(IsSuccess(start.RootElement));
@@ -231,10 +227,7 @@ public sealed class BridgePipeIntegrationTests
 
         fakeGeneral.PublishCharacters();
         using var characters = await client.ReadUntilEventAsync("characters");
-        Assert.Equal(
-            "TestCharacter",
-            characters.RootElement.GetProperty("data").GetProperty("names")[0].GetString()
-        );
+        Assert.Equal("TestCharacter", characters.RootElement.GetProperty("data").GetProperty("names")[0].GetString());
 
         using var start = await client.SendCommandAsync("startClient");
         using var repeatedStart = await client.SendCommandAsync("startClient");
@@ -616,9 +609,7 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.StartClient:
                     if (_clientRunning || _clientless || _gatewayConnected || _agentConnected)
                     {
-                        request.Complete(
-                            LocalSessionCommandResult.Rejected("A client or session is already active.")
-                        );
+                        request.Complete(LocalSessionCommandResult.Rejected("A client or session is already active."));
                         break;
                     }
                     _clientRunning = true;
