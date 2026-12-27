@@ -71,6 +71,30 @@ Expected: create and valid mutations return success; the repeated queue setting 
 
 The full current non-secret setting allowlist is `general.language`, `general.autoTheme`, `general.autoUpdate`, `general.showExitDialog`, `application.themeMode`, `application.showSidebar`, `application.showPythonPlugins`, `application.overlayEnabled`, `bot.enableLog`, `bot.clientType`, `bot.enableAutomatedLogin`, `bot.startBot`, `bot.useReturnScroll`, `bot.stayConnected`, `bot.trayWhenMinimize`, `bot.enableLoginDelay`, `bot.loginDelay`, `bot.enableWaitAfterDisconnect`, `bot.waitAfterDisconnect`, `bot.hideOnStartClient`, `bot.characterAutoSelect`, `bot.characterAutoSelectFirst`, `bot.characterAutoSelectHigher`, `bot.autoHidePendingWindow`, `bot.enableQueueLogs`, `bot.enableQueueNotification`, `bot.queueLeft`, and `bot.bindIp`. Booleans accept only `true`/`false`; theme mode is `auto`/`light`/`dark`; language must be installed; `clientType` must be a defined `GameClientType` name and can change only with no character loaded; `loginDelay` is 1–60 seconds, `waitAfterDisconnect` is 1–10 minutes, `queueLeft` is 0–9999, and bind IP must parse as an IP address. Automated-login enable affects future authentication, so do not change it on a normal account. Only use a disposable profile for changes that affect future login behavior. Stage 3 remains incomplete for the settings and UI features explicitly listed as unavailable in `COVERAGE.md`.
 
+## Authoritative Stage 4 Training, Skills, Protection settings
+
+Run the reads first; they require a loaded character and do not mutate configuration. Record the displayed values before testing and use a disposable character/profile. Ensure the bot is stopped before changing settings. Do not test automatic repair-hammer, stat-allocation, or item-consuming behaviors against a normal character.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getTrainingSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getSkillSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProtectionSettings
+```
+
+Example scalar setting requests (only use values suitable for the disposable character; restore the original values recorded in the snapshots):
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTrainingSetting --setting attackWeakerFirst --value true
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTrainingSetting --setting followDistance --value 7
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setSkillSetting --setting resRadius --value 100
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setProtectionSetting --setting useHpPotions --value true
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getTrainingSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getSkillSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProtectionSettings
+```
+
+Expected: snapshots report `statusKnown: true` and only player configuration/current character data. Valid settings return success and appear in the next snapshot; repeating the same value is idempotent. Invalid booleans, unsupported keys, numeric values outside the old-window ranges, and writes without a loaded character must fail without changing persisted state. Player settings are saved through the existing player-config save event and refresh the corresponding old-window view. The setting allowlists are: Training booleans `attackWeakerFirst`, `dontFollowMobs`, `ignoreDimensionPillar`, `walkAround`, `returnToCenter`, `castBuffs`, `useMount`, `useSpeedDrug`, `useReverseScroll`, `berserkWhenFull`, `berserkOnMonsterRarity`, `berserkOnMonsterAmount`, `berserkAvoidance`, `assistantModeEnabled`, `assistantCombatEnabled`; numeric `minBerserkMonsterAmount` 2–10, `followDistance` 1–30, and `combatRadius` 1–50. Skills booleans `useSkillsInOrder`, `useDefaultAttack`, `castBuffsBetweenAttacks`, `castBuffsDuringWalkBack`, `castBuffsInTowns`, `useTeleportSkill`, `warlockMode`, `doNotAttack`, `acceptResurrection`, `resurrectPartyMembers`, `autoLearnMastery`, `learnMasteryWhenBotStopped`, `showAttacks`, `showBuffs`, `hideLowerLevelSkills`; numeric `resRadius` 1–100, `resDelaySeconds` 1–300, and `masteryGap` 0–9. Protection booleans `useHpPotions`, `useMpPotions`, `useVigorHp`, `useVigorMp`, `useUniversalPills`, `useAbnormalStatePotion`, `useSkillHp`, `useSkillMp`, `useBadStatusSkill`, `usePetHp`, `usePetHgp`, `autoSummonAttackPet`, `autoReviveAttackPet`, `returnOnFullPetInventory`, `checkDead`, `checkDurability`, `autoRepairWeaponWithHammer`, `checkInventoryFull`, `checkNoArrows`, `checkNoHpPotions`, `checkNoMpPotions`, `checkLevelUp`, `stopBotOnReturnToTown`, `increaseWhenBotStopped`, `checkShardFatigue`; thresholds `minHpPotionPercent`, `minMpPotionPercent`, `minPlayerHpVigorPercent`, `minPlayerMpVigorPercent`, `minSkillHpPercent`, `minSkillMpPercent`, `minPetHpPercent`, and `minPetHgpPercent` 1–100; `minHpPotionsLeft` / `minMpPotionsLeft` 0–9999; `deadTimeoutSeconds` 1–600; `shardFatigueMinToDc` 0–300. `walkbackFile`/local script paths, training-area coordinate/apply actions, avoidance-group mutation, skill-list/skill-ID selection, direct skill casting, and STR/INT point spending are intentionally not available; see `COVERAGE.md` for the exact safety/state rationale. Never pass local script paths or arbitrary skill IDs.
+
 ## Prior read-only feature snapshots (retained work; not authoritative Stage 5)
 
 These reads are safe to repeat and do not perform game actions:

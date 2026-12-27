@@ -39,6 +39,8 @@ Only these case-sensitive commands are accepted:
 - `setProfileDialogPreference` with boolean-string `value` — persist whether the startup profile dialog is shown.
 - `selectBotbase` with `botbaseName` — delegates to the existing Main window selection path and is rejected while the bot is running.
 - `setGeneralSetting` with `setting` and `value` — changes only fixed allowlisted non-secret settings, applies the old window's persisted configuration path, and updates existing UI controls. See `COVERAGE.md` for the allowlist and intentionally unavailable settings.
+- `getTrainingSettings`, `getSkillSettings`, and `getProtectionSettings` — read the loaded character's whitelisted training/avoidance, skill, and protection configuration; local script paths are redacted.
+- `setTrainingSetting`, `setSkillSetting`, and `setProtectionSetting` with `setting` and `value` — validate fixed scalar keys and UI-matching bounds, persist via the existing PlayerConfig save event, and refresh the related old-window view. Direct movement, arbitrary scripts/skill casts, and stat-point spending are not exposed.
 - `startBot` — runs the same connection, bot, and character guards as the main Start/Stop button, in the same order. It is idempotent: an already-running bot is unchanged and produces no button side effects.
 - `stopBot` — uses the same guards and is idempotent. On a real transition, the localized `StopingBot` notification is posted before `Bot.Stop()`, then the localized `Ready` status is posted after a successful stop.
 - `pauseBot` / `resumeBot` — temporarily pause or resume bot ticks without stopping or disconnecting the session. Both require a connected agent server, initialized bot, loaded character, and running bot; repeated requests in the target state are idempotent.
@@ -87,6 +89,9 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getProfileStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getBotbaseStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getGeneralSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getTrainingSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getSkillSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getProtectionSettings
 # Profile and botbase operations (use the reversible sequence in TESTING.md before live selection/deletion):
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command createProfile --profile-name BridgeTest
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command selectBotbase --botbase-name RSBot.Training
@@ -94,6 +99,10 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 # Example of a non-secret General plugin setting (valid range 0-9999):
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command setGeneralSetting --setting bot.queueLeft --value 30
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command setGeneralSetting --setting general.language --value en_US
+# Stage 4 player-setting examples; only use a disposable character and restore prior values:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command setTrainingSetting --setting followDistance --value 7
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command setSkillSetting --setting resRadius --value 100
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command setProtectionSetting --setting useHpPotions --value true
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getSessionStatus
 # Start only in a safe test area; pause/resume require the bot to be running:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startBot

@@ -399,6 +399,89 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task TrainingSkillAndProtectionSettings_ValidateStatePersistAndRepeat()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var trainingSnapshot = await client.SendCommandAsync("getTrainingSettings");
+        using var skillSnapshot = await client.SendCommandAsync("getSkillSettings");
+        using var protectionSnapshot = await client.SendCommandAsync("getProtectionSettings");
+        using var invalidTraining = await client.SendCommandAsync(
+            "setTrainingSetting",
+            new() { ["setting"] = "followDistance", ["value"] = "31" }
+        );
+        using var fractionalTraining = await client.SendCommandAsync(
+            "setTrainingSetting",
+            new() { ["setting"] = "followDistance", ["value"] = "2.5" }
+        );
+        using var unsupportedTraining = await client.SendCommandAsync(
+            "setTrainingSetting",
+            new() { ["setting"] = "walkbackFile", ["value"] = "C:\\unsafe.rbs" }
+        );
+        using var training = await client.SendCommandAsync(
+            "setTrainingSetting",
+            new() { ["setting"] = "attackWeakerFirst", ["value"] = "true" }
+        );
+        using var trainingAgain = await client.SendCommandAsync(
+            "setTrainingSetting",
+            new() { ["setting"] = "attackWeakerFirst", ["value"] = "true" }
+        );
+        using var skill = await client.SendCommandAsync(
+            "setSkillSetting",
+            new() { ["setting"] = "resRadius", ["value"] = "100" }
+        );
+        using var protection = await client.SendCommandAsync(
+            "setProtectionSetting",
+            new() { ["setting"] = "useHpPotions", ["value"] = "false" }
+        );
+        using var invalidProtection = await client.SendCommandAsync(
+            "setProtectionSetting",
+            new() { ["setting"] = "minHpPotionPercent", ["value"] = "0" }
+        );
+
+        Assert.True(IsSuccess(trainingSnapshot.RootElement));
+        Assert.True(IsSuccess(skillSnapshot.RootElement));
+        Assert.True(IsSuccess(protectionSnapshot.RootElement));
+        Assert.False(IsSuccess(invalidTraining.RootElement));
+        Assert.False(IsSuccess(fractionalTraining.RootElement));
+        Assert.False(IsSuccess(unsupportedTraining.RootElement));
+        Assert.True(IsSuccess(training.RootElement));
+        Assert.True(IsSuccess(trainingAgain.RootElement));
+        Assert.True(IsSuccess(skill.RootElement));
+        Assert.True(IsSuccess(protection.RootElement));
+        Assert.False(IsSuccess(invalidProtection.RootElement));
+        Assert.Equal("true", harness.Runtime.PlayerSettings["setTrainingSetting.attackWeakerFirst"]);
+        Assert.Equal("100", harness.Runtime.PlayerSettings["setSkillSetting.resRadius"]);
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setProtectionSetting.useHpPotions"]);
+
+        harness.Runtime.CharacterLoaded = false;
+        using var noCharacterTraining = await client.SendCommandAsync("getTrainingSettings");
+        using var noCharacterSkills = await client.SendCommandAsync("getSkillSettings");
+        using var noCharacterProtection = await client.SendCommandAsync("getProtectionSettings");
+        using var wrongState = await client.SendCommandAsync(
+            "setProtectionSetting",
+            new() { ["setting"] = "useHpPotions", ["value"] = "true" }
+        );
+        Assert.False(IsSuccess(wrongState.RootElement));
+        Assert.False(noCharacterTraining.RootElement.GetProperty("data").GetProperty("statusKnown").GetBoolean());
+        Assert.False(noCharacterSkills.RootElement.GetProperty("data").GetProperty("statusKnown").GetBoolean());
+        Assert.False(noCharacterProtection.RootElement.GetProperty("data").GetProperty("statusKnown").GetBoolean());
+        Assert.False(noCharacterTraining.RootElement.GetProperty("data").TryGetProperty("training", out _));
+        Assert.False(noCharacterSkills.RootElement.GetProperty("data").TryGetProperty("skills", out _));
+        Assert.False(noCharacterProtection.RootElement.GetProperty("data").TryGetProperty("protection", out _));
+
+        harness.Runtime.CharacterLoaded = true;
+        harness.Runtime.ConfigurationFailure = new IOException("fake player config save failure");
+        using var saveFailure = await client.SendCommandAsync(
+            "setProtectionSetting",
+            new() { ["setting"] = "useHpPotions", ["value"] = "true" }
+        );
+        Assert.False(IsSuccess(saveFailure.RootElement));
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setProtectionSetting.useHpPotions"]);
+    }
+
+    [Fact]
     public async Task StartStopCommands_AreSuccessfulAndRepeatedRequestsAreIdempotent()
     {
         await using var harness = new BridgeHarness();
@@ -1196,6 +1279,7 @@ public sealed class BridgePipeIntegrationTests
         public int BotbaseSelectionCalls { get; private set; }
         public Exception ConfigurationFailure { get; set; }
         public Dictionary<string, string> GeneralSettings { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> PlayerSettings { get; } = new(StringComparer.Ordinal);
         public int PauseCalls { get; private set; }
         public int ResumeCalls { get; private set; }
         public bool UiAvailable { get; set; } = true;
@@ -1286,6 +1370,21 @@ public sealed class BridgePipeIntegrationTests
                 },
                 bot = new { botbaseName = "RSBot.Test" },
             };
+
+        public object CaptureTrainingSettings() =>
+            CharacterLoaded
+                ? new { statusKnown = true, training = (object)new { attackWeakerFirst = false } }
+                : new { statusKnown = false, training = (object)null };
+
+        public object CaptureSkillSettings() =>
+            CharacterLoaded
+                ? new { statusKnown = true, skills = (object)new { useSkillsInOrder = false } }
+                : new { statusKnown = false, skills = (object)null };
+
+        public object CaptureProtectionSettings() =>
+            CharacterLoaded
+                ? new { statusKnown = true, protection = (object)new { useHpPotions = true } }
+                : new { statusKnown = false, protection = (object)null };
 
         public object CaptureSessionStatus() => _sessionStatus;
 
@@ -1517,6 +1616,52 @@ public sealed class BridgePipeIntegrationTests
                         );
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                    );
+                case "setTrainingSetting":
+                case "setSkillSetting":
+                case "setProtectionSetting":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
+                    if (settingName is "attackWeakerFirst" or "useSkillsInOrder" or "useHpPotions")
+                    {
+                        if (!bool.TryParse(settingValue, out var playerBoolean))
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "value must be true or false.")
+                            );
+                        PlayerSettings[$"{command}.{settingName}"] = playerBoolean.ToString().ToLowerInvariant();
+                        return Task.FromResult(
+                            new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                        );
+                    }
+                    if (
+                        (settingName is "followDistance" or "resRadius" or "minHpPotionPercent")
+                        && decimal.TryParse(
+                            settingValue,
+                            System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out var playerNumber
+                        )
+                    )
+                    {
+                        var inRange = settingName switch
+                        {
+                            "followDistance" => playerNumber is >= 1 and <= 30,
+                            _ => playerNumber is >= 1 and <= 100,
+                        };
+                        if (inRange)
+                        {
+                            PlayerSettings[$"{command}.{settingName}"] = playerNumber.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture
+                            );
+                            return Task.FromResult(
+                                new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                            );
+                        }
+                    }
+                    return Task.FromResult(
+                        new BridgeCommandResult(false, error: "Player setting is not allowlisted or invalid.")
                     );
                 default:
                     return Task.FromResult(new BridgeCommandResult(false, error: "Unsupported configuration command."));

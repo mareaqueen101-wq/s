@@ -68,16 +68,28 @@ public class Config<T>
         lock (_syncRoot)
         {
             var persisted = false;
-            ConfigFileLock.WithFileLock(
-                _path,
-                () =>
+            try
+            {
+                ConfigFileLock.WithFileLock(
+                    _path,
+                    () =>
+                    {
+                        persisted = SaveInternal();
+                        if (!persisted)
+                            LoadInternal();
+                    },
+                    lockTimeoutMs
+                );
+            }
+            catch
+            {
+                try
                 {
-                    persisted = SaveInternal();
-                    if (!persisted)
-                        LoadInternal();
-                },
-                lockTimeoutMs
-            );
+                    ConfigFileLock.WithFileLock(_path, LoadInternal, lockTimeoutMs);
+                }
+                catch { }
+                return false;
+            }
             return persisted;
         }
     }

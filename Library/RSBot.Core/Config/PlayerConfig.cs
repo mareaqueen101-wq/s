@@ -53,6 +53,19 @@ public static class PlayerConfig
     }
 
     /// <summary>
+    /// Attempts to save player settings and reports persistence failure to callers.
+    /// </summary>
+    public static bool TrySave()
+    {
+        if (_config == null || !_config.TrySave())
+            return false;
+
+        Log.Notify("[Player] have been saved!");
+        EventManager.FireEvent("OnSavePlayerConfig");
+        return true;
+    }
+
+    /// <summary>
     ///     Saves player settings without firing log or save events (used during shutdown so
     ///     subscribers like RSBot.Training do not acquire Container.Lock and reload bundles on exit).
     /// </summary>

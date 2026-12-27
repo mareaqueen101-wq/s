@@ -425,7 +425,8 @@ internal sealed class BridgeServer : IDisposable
                         "createProfile" or "deleteProfile" or "selectProfile" => new[] { "profileName" },
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
-                        "setGeneralSetting" => new[] { "setting", "value" },
+                        "setGeneralSetting" or "setTrainingSetting" or "setSkillSetting" or "setProtectionSetting" =>
+                            new[] { "setting", "value" },
                         _ => Array.Empty<string>(),
                     };
                     if (
@@ -458,6 +459,9 @@ internal sealed class BridgeServer : IDisposable
                             or "getProfileStatus"
                             or "getBotbaseStatus"
                             or "getGeneralSettings"
+                            or "getTrainingSettings"
+                            or "getSkillSettings"
+                            or "getProtectionSettings"
                     )
                     {
                         try
@@ -469,7 +473,10 @@ internal sealed class BridgeServer : IDisposable
                                 "getQuestStatus" => _runtime.CaptureQuestStatus(),
                                 "getProfileStatus" => _runtime.CaptureProfileStatus(),
                                 "getBotbaseStatus" => _runtime.CaptureBotbaseStatus(),
-                                _ => _runtime.CaptureGeneralSettings(),
+                                "getGeneralSettings" => _runtime.CaptureGeneralSettings(),
+                                "getTrainingSettings" => _runtime.CaptureTrainingSettings(),
+                                "getSkillSettings" => _runtime.CaptureSkillSettings(),
+                                _ => _runtime.CaptureProtectionSettings(),
                             };
                             await connection
                                 .TryWriteAsync(MakeResponse(requestId, command, true, data: snapshot))
@@ -500,7 +507,10 @@ internal sealed class BridgeServer : IDisposable
                             or "selectProfile"
                             or "selectBotbase"
                             or "setProfileDialogPreference"
-                            or "setGeneralSetting";
+                            or "setGeneralSetting"
+                            or "setTrainingSetting"
+                            or "setSkillSetting"
+                            or "setProtectionSetting";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isSessionCommand =
                         command
@@ -606,7 +616,13 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
-                        command == "setGeneralSetting"
+                        (
+                            command
+                            is "setGeneralSetting"
+                                or "setTrainingSetting"
+                                or "setSkillSetting"
+                                or "setProtectionSetting"
+                        )
                         && (
                             string.IsNullOrWhiteSpace(settingName)
                             || settingName.Length > 64
@@ -716,6 +732,9 @@ internal sealed class BridgeServer : IDisposable
                             or "selectBotbase"
                             or "setProfileDialogPreference"
                             or "setGeneralSetting"
+                            or "setTrainingSetting"
+                            or "setSkillSetting"
+                            or "setProtectionSetting"
                     )
                         response = await _runtime
                             .ExecuteConfigurationCommandAsync(

@@ -21,6 +21,9 @@ internal interface IBridgeRuntime
     object CaptureProfileStatus();
     object CaptureBotbaseStatus();
     object CaptureGeneralSettings();
+    object CaptureTrainingSettings();
+    object CaptureSkillSettings();
+    object CaptureProtectionSettings();
     object CaptureSessionStatus();
     void UpdateSessionStatus(LocalSessionSnapshot status);
     InteractivePromptDescriptor[] CapturePendingPrompts();
@@ -339,6 +342,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setGeneralSetting":
                     return await SetGeneralSettingAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setTrainingSetting":
+                case "setSkillSetting":
+                case "setProtectionSetting":
+                    return await SetPlayerSettingAsync(command, settingName, settingValue, token).ConfigureAwait(false);
+
                 default:
                     return new BridgeCommandResult(false, error: "Unsupported configuration command.");
             }
@@ -457,6 +465,434 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             return new BridgeCommandResult(false, error: "The main window did not apply botbase selection.");
         }
+    }
+
+    private async Task<BridgeCommandResult> SetPlayerSettingAsync(
+        string command,
+        string settingName,
+        string settingValue,
+        CancellationToken token
+    )
+    {
+        if (Game.Player == null)
+            return new BridgeCommandResult(false, error: "A loaded character is required to change player settings.");
+
+        var settingApplied = false;
+        var error = string.Empty;
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    if (Game.Player == null)
+                    {
+                        error = "A loaded character is required to change player settings.";
+                        return new UiActionResult(translationFound: true);
+                    }
+                    if (!TryApplyPlayerSetting(command, settingName, settingValue, out error))
+                        return new UiActionResult(translationFound: true);
+                    if (!PlayerConfig.TrySave())
+                    {
+                        error = "Player settings could not be saved; the previous persisted settings were reloaded.";
+                        return new UiActionResult(translationFound: true);
+                    }
+                    EventManager.FireEvent(
+                        command switch
+                        {
+                            "setTrainingSetting" => "OnBridgeTrainingSettingsChanged",
+                            "setSkillSetting" => "OnBridgeSkillSettingsChanged",
+                            _ => "OnBridgeProtectionSettingsChanged",
+                        }
+                    );
+                    settingApplied = true;
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Could not apply player setting: {dispatch.Error}");
+        if (!settingApplied)
+            return new BridgeCommandResult(false, error: error);
+        return new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue });
+    }
+
+    private static bool TryApplyPlayerSetting(string command, string settingName, string value, out string error)
+    {
+        error = string.Empty;
+        bool boolValue;
+        decimal number;
+        var profile = PlayerConfig.Profile;
+
+        if (command == "setTrainingSetting")
+        {
+            var training = profile.Training;
+            if (
+                settingName
+                is "attackWeakerFirst"
+                    or "dontFollowMobs"
+                    or "ignoreDimensionPillar"
+                    or "walkAround"
+                    or "returnToCenter"
+                    or "castBuffs"
+                    or "useMount"
+                    or "useSpeedDrug"
+                    or "useReverseScroll"
+                    or "berserkWhenFull"
+                    or "berserkOnMonsterRarity"
+                    or "berserkOnMonsterAmount"
+                    or "berserkAvoidance"
+                    or "assistantModeEnabled"
+                    or "assistantCombatEnabled"
+            )
+            {
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                switch (settingName)
+                {
+                    case "attackWeakerFirst":
+                        training.AttackWeakerFirst = boolValue;
+                        break;
+                    case "dontFollowMobs":
+                        training.DontFollowMobs = boolValue;
+                        break;
+                    case "ignoreDimensionPillar":
+                        training.IgnoreDimensionPillar = boolValue;
+                        break;
+                    case "walkAround":
+                        training.WalkAround = boolValue;
+                        break;
+                    case "returnToCenter":
+                        training.ReturnToCenter = boolValue;
+                        break;
+                    case "castBuffs":
+                        training.CastBuffs = boolValue;
+                        break;
+                    case "useMount":
+                        training.UseMount = boolValue;
+                        break;
+                    case "useSpeedDrug":
+                        training.UseSpeedDrug = boolValue;
+                        break;
+                    case "useReverseScroll":
+                        training.UseReverseScroll = boolValue;
+                        break;
+                    case "berserkWhenFull":
+                        training.BerserkWhenFull = boolValue;
+                        break;
+                    case "berserkOnMonsterRarity":
+                        training.BerserkOnMonsterRarity = boolValue;
+                        break;
+                    case "berserkOnMonsterAmount":
+                        training.BerserkOnMonsterAmount = boolValue;
+                        break;
+                    case "berserkAvoidance":
+                        training.BerserkAvoidance = boolValue;
+                        break;
+                    case "assistantModeEnabled":
+                        training.AssistantModeEnabled = boolValue;
+                        break;
+                    case "assistantCombatEnabled":
+                        training.AssistantCombatEnabled = boolValue;
+                        break;
+                }
+                return true;
+            }
+
+            if (!TryParseBoundedNumber(value, settingName, out number, out error))
+                return false;
+            switch (settingName)
+            {
+                case "minBerserkMonsterAmount" when number is >= 2 and <= 10:
+                    training.MinBerserkMonsterAmount = (byte)number;
+                    return true;
+                case "followDistance" when number is >= 1 and <= 30:
+                    training.FollowDistance = (int)number;
+                    return true;
+                case "combatRadius" when number is >= 1 and <= 50:
+                    training.CombatRadius = (int)number;
+                    return true;
+                default:
+                    error = "Training setting is not allowlisted or is outside its supported range.";
+                    return false;
+            }
+        }
+
+        if (command == "setSkillSetting")
+        {
+            var skills = profile.Skills;
+            if (
+                settingName
+                is "useSkillsInOrder"
+                    or "useDefaultAttack"
+                    or "castBuffsBetweenAttacks"
+                    or "castBuffsDuringWalkBack"
+                    or "castBuffsInTowns"
+                    or "useTeleportSkill"
+                    or "warlockMode"
+                    or "doNotAttack"
+                    or "acceptResurrection"
+                    or "resurrectPartyMembers"
+                    or "autoLearnMastery"
+                    or "learnMasteryWhenBotStopped"
+                    or "showAttacks"
+                    or "showBuffs"
+                    or "hideLowerLevelSkills"
+            )
+            {
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                switch (settingName)
+                {
+                    case "useSkillsInOrder":
+                        skills.UseSkillsInOrder = boolValue;
+                        break;
+                    case "useDefaultAttack":
+                        skills.UseDefaultAttack = boolValue;
+                        break;
+                    case "castBuffsBetweenAttacks":
+                        skills.CastBuffsBetweenAttacks = boolValue;
+                        break;
+                    case "castBuffsDuringWalkBack":
+                        skills.CastBuffsDuringWalkBack = boolValue;
+                        break;
+                    case "castBuffsInTowns":
+                        skills.CastBuffsInTowns = boolValue;
+                        break;
+                    case "useTeleportSkill":
+                        skills.UseTeleportSkill = boolValue;
+                        break;
+                    case "warlockMode":
+                        skills.WarlockMode = boolValue;
+                        break;
+                    case "doNotAttack":
+                        skills.DoNotAttack = boolValue;
+                        break;
+                    case "acceptResurrection":
+                        skills.AcceptResurrection = boolValue;
+                        break;
+                    case "resurrectPartyMembers":
+                        skills.ResurrectPartyMembers = boolValue;
+                        break;
+                    case "autoLearnMastery":
+                        skills.AutoLearnMastery = boolValue;
+                        break;
+                    case "learnMasteryWhenBotStopped":
+                        skills.LearnMasteryWhenBotStopped = boolValue;
+                        break;
+                    case "showAttacks":
+                        skills.ShowAttacks = boolValue;
+                        break;
+                    case "showBuffs":
+                        skills.ShowBuffs = boolValue;
+                        break;
+                    case "hideLowerLevelSkills":
+                        skills.HideLowerLevelSkills = boolValue;
+                        break;
+                }
+                return true;
+            }
+
+            if (!TryParseBoundedNumber(value, settingName, out number, out error))
+                return false;
+            switch (settingName)
+            {
+                case "resRadius" when number is >= 1 and <= 100:
+                    skills.ResRadius = (ushort)number;
+                    return true;
+                case "resDelaySeconds" when number is >= 1 and <= 300:
+                    skills.ResDelaySeconds = (ushort)number;
+                    return true;
+                case "masteryGap" when number is >= 0 and <= 9:
+                    skills.MasteryGap = (int)number;
+                    return true;
+                default:
+                    error = "Skill setting is not allowlisted or is outside its supported range.";
+                    return false;
+            }
+        }
+
+        if (command == "setProtectionSetting")
+        {
+            var protection = profile.Protection;
+            if (
+                settingName
+                is "useHpPotions"
+                    or "useMpPotions"
+                    or "useVigorHp"
+                    or "useVigorMp"
+                    or "useUniversalPills"
+                    or "useAbnormalStatePotion"
+                    or "useSkillHp"
+                    or "useSkillMp"
+                    or "useBadStatusSkill"
+                    or "usePetHp"
+                    or "usePetHgp"
+                    or "autoSummonAttackPet"
+                    or "autoReviveAttackPet"
+                    or "returnOnFullPetInventory"
+                    or "checkDead"
+                    or "checkDurability"
+                    or "autoRepairWeaponWithHammer"
+                    or "checkInventoryFull"
+                    or "checkNoArrows"
+                    or "checkNoHpPotions"
+                    or "checkNoMpPotions"
+                    or "checkLevelUp"
+                    or "stopBotOnReturnToTown"
+                    or "increaseWhenBotStopped"
+                    or "checkShardFatigue"
+            )
+            {
+                if (!bool.TryParse(value, out boolValue))
+                {
+                    error = "value must be true or false.";
+                    return false;
+                }
+                switch (settingName)
+                {
+                    case "useHpPotions":
+                        protection.UseHpPotions = boolValue;
+                        break;
+                    case "useMpPotions":
+                        protection.UseMpPotions = boolValue;
+                        break;
+                    case "useVigorHp":
+                        protection.UseVigorHp = boolValue;
+                        break;
+                    case "useVigorMp":
+                        protection.UseVigorMp = boolValue;
+                        break;
+                    case "useUniversalPills":
+                        protection.UseUniversalPills = boolValue;
+                        break;
+                    case "useAbnormalStatePotion":
+                        protection.UseAbnormalStatePotion = boolValue;
+                        break;
+                    case "useSkillHp":
+                        protection.UseSkillHp = boolValue;
+                        break;
+                    case "useSkillMp":
+                        protection.UseSkillMp = boolValue;
+                        break;
+                    case "useBadStatusSkill":
+                        protection.UseBadStatusSkill = boolValue;
+                        break;
+                    case "usePetHp":
+                        protection.UsePetHp = boolValue;
+                        break;
+                    case "usePetHgp":
+                        protection.UsePetHgp = boolValue;
+                        break;
+                    case "autoSummonAttackPet":
+                        protection.AutoSummonAttackPet = boolValue;
+                        break;
+                    case "autoReviveAttackPet":
+                        protection.AutoReviveAttackPet = boolValue;
+                        break;
+                    case "returnOnFullPetInventory":
+                        protection.ReturnOnFullPetInventory = boolValue;
+                        break;
+                    case "checkDead":
+                        protection.CheckDead = boolValue;
+                        break;
+                    case "checkDurability":
+                        protection.CheckDurability = boolValue;
+                        break;
+                    case "autoRepairWeaponWithHammer":
+                        protection.AutoRepairWeaponWithHammer = boolValue;
+                        break;
+                    case "checkInventoryFull":
+                        protection.CheckInventoryFull = boolValue;
+                        break;
+                    case "checkNoArrows":
+                        protection.CheckNoArrows = boolValue;
+                        break;
+                    case "checkNoHpPotions":
+                        protection.CheckNoHpPotions = boolValue;
+                        break;
+                    case "checkNoMpPotions":
+                        protection.CheckNoMpPotions = boolValue;
+                        break;
+                    case "checkLevelUp":
+                        protection.CheckLevelUp = boolValue;
+                        break;
+                    case "stopBotOnReturnToTown":
+                        protection.StopBotOnReturnToTown = boolValue;
+                        break;
+                    case "increaseWhenBotStopped":
+                        protection.IncreaseWhenBotStopped = boolValue;
+                        break;
+                    case "checkShardFatigue":
+                        protection.CheckShardFatigue = boolValue;
+                        break;
+                }
+                return true;
+            }
+
+            if (!TryParseBoundedNumber(value, settingName, out number, out error))
+                return false;
+            switch (settingName)
+            {
+                case "minHpPotionPercent" when number is >= 1 and <= 100:
+                    protection.MinHpPotionPercent = (int)number;
+                    return true;
+                case "minMpPotionPercent" when number is >= 1 and <= 100:
+                    protection.MinMpPotionPercent = (int)number;
+                    return true;
+                case "minPlayerHpVigorPercent" when number is >= 1 and <= 100:
+                    protection.MinPlayerHpVigorPercent = (int)number;
+                    return true;
+                case "minPlayerMpVigorPercent" when number is >= 1 and <= 100:
+                    protection.MinPlayerMpVigorPercent = (int)number;
+                    return true;
+                case "minSkillHpPercent" when number is >= 1 and <= 100:
+                    protection.MinSkillHpPercent = (int)number;
+                    return true;
+                case "minSkillMpPercent" when number is >= 1 and <= 100:
+                    protection.MinSkillMpPercent = (int)number;
+                    return true;
+                case "minHpPotionsLeft" when number is >= 0 and <= 9999:
+                    protection.MinHpPotionsLeft = (int)number;
+                    return true;
+                case "minMpPotionsLeft" when number is >= 0 and <= 9999:
+                    protection.MinMpPotionsLeft = (int)number;
+                    return true;
+                case "minPetHpPercent" when number is >= 1 and <= 100:
+                    protection.MinPetHpPercent = (int)number;
+                    return true;
+                case "minPetHgpPercent" when number is >= 1 and <= 100:
+                    protection.MinPetHgpPercent = (int)number;
+                    return true;
+                case "deadTimeoutSeconds" when number is >= 1 and <= 600:
+                    protection.DeadTimeoutSeconds = (int)number;
+                    return true;
+                case "shardFatigueMinToDc" when number is >= 0 and <= 300:
+                    protection.ShardFatigueMinToDc = (int)number;
+                    return true;
+                default:
+                    error = "Protection setting is not allowlisted or is outside its supported range.";
+                    return false;
+            }
+        }
+
+        error = "Unknown player-settings command.";
+        return false;
+    }
+
+    private static bool TryParseBoundedNumber(string value, string settingName, out decimal number, out string error)
+    {
+        error = string.Empty;
+        if (!decimal.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
+        {
+            error = "value must be a whole number using invariant-culture notation.";
+            return false;
+        }
+        return true;
     }
 
     private async Task<BridgeCommandResult> SetGeneralSettingAsync(
@@ -1293,6 +1729,85 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 queueLeft = global.Bot?.QueueLeft ?? 0,
             },
         };
+    }
+
+    public object CaptureTrainingSettings()
+    {
+        if (Game.Player == null)
+            return new
+            {
+                statusKnown = false,
+                characterName = (string)null,
+                training = (object)null,
+                avoidance = (object)null,
+            };
+
+        var profile = PlayerConfig.Profile;
+        var training = profile.Training;
+        return new
+        {
+            statusKnown = Game.Player != null,
+            characterName = Game.Player?.Name,
+            training = new
+            {
+                training.Areas,
+                training.Index,
+                training.AttackWeakerFirst,
+                training.DontFollowMobs,
+                training.IgnoreDimensionPillar,
+                training.WalkAround,
+                training.ReturnToCenter,
+                training.CastBuffs,
+                training.UseMount,
+                training.UseSpeedDrug,
+                training.UseReverseScroll,
+                walkbackScriptConfigured = !string.IsNullOrWhiteSpace(training.WalkbackFile),
+                training.BerserkWhenFull,
+                training.BerserkOnMonsterRarity,
+                training.BerserkOnMonsterAmount,
+                training.MinBerserkMonsterAmount,
+                training.BerserkAvoidance,
+                training.AssistantModeEnabled,
+                training.AssistantCombatEnabled,
+                training.FollowDistance,
+                training.CombatRadius,
+            },
+            avoidance = profile.Avoidance,
+        };
+    }
+
+    public object CaptureSkillSettings()
+    {
+        return Game.Player == null
+            ? new
+            {
+                statusKnown = false,
+                characterName = (string)null,
+                skills = (object)null,
+            }
+            : new
+            {
+                statusKnown = true,
+                characterName = Game.Player.Name,
+                skills = PlayerConfig.Profile.Skills,
+            };
+    }
+
+    public object CaptureProtectionSettings()
+    {
+        return Game.Player == null
+            ? new
+            {
+                statusKnown = false,
+                characterName = (string)null,
+                protection = (object)null,
+            }
+            : new
+            {
+                statusKnown = true,
+                characterName = Game.Player.Name,
+                protection = PlayerConfig.Profile.Protection,
+            };
     }
 
     public object CaptureSessionStatus() => Volatile.Read(ref _sessionStatus);

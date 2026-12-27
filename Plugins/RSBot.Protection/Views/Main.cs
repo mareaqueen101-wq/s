@@ -29,12 +29,18 @@ public partial class Main : DoubleBufferedControl
     private void SubscribeEvents()
     {
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
+        EventManager.SubscribeEvent("OnBridgeProtectionSettingsChanged", OnBridgeProtectionSettingsChanged);
 
         EventManager.SubscribeEvent("OnSkillLearned", new Action<SkillInfo>(OnSkillLearned));
         EventManager.SubscribeEvent("OnSkillUpgraded", new Action<SkillInfo, SkillInfo>(OnSkillUpgraded));
 
         EventManager.SubscribeEvent("OnIncreaseStrength", OnIncreaseStat);
         EventManager.SubscribeEvent("OnIncreaseIntelligence", OnIncreaseStat);
+    }
+
+    private void OnBridgeProtectionSettingsChanged()
+    {
+        this.SafeUi(OnLoadCharacter);
     }
 
     /// <summary>

@@ -67,6 +67,7 @@ public partial class Main : DoubleBufferedControl
     {
         _onPartyMemberChanged = _ => OnPartyChanged();
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
+        EventManager.SubscribeEvent("OnBridgeTrainingSettingsChanged", OnBridgeTrainingSettingsChanged);
         EventManager.SubscribeEvent("OnSetTrainingArea", OnSetTrainingArea);
         EventManager.SubscribeEvent("OnSaveScript", new Action<int, string>(OnSaveScript));
         EventManager.SubscribeEvent("OnPartyData", OnPartyChanged);
@@ -76,6 +77,16 @@ public partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnPartyMemberLeave", _onPartyMemberChanged);
         EventManager.SubscribeEvent("OnPartyMemberBanned", _onPartyMemberChanged);
         EventManager.SubscribeEvent("OnAgentServerDisconnected", OnPartyChanged);
+    }
+
+    private void OnBridgeTrainingSettingsChanged()
+    {
+        this.SafeUi(() =>
+        {
+            _settingsLoaded = false;
+            LoadSettings();
+            _settingsLoaded = true;
+        });
     }
 
     /// <summary>
