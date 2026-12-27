@@ -55,6 +55,9 @@ internal static class Program
         [Option("headless", Required = false, HelpText = "Start the bot without graphical user interface")]
         public bool Headless { get; set; }
 
+        [Option("start-hidden", Required = false, HelpText = "Start the graphical bot hidden in the system tray")]
+        public bool StartHidden { get; set; }
+
         [Option("instance-id", Required = false, HelpText = "Isolate general settings under User/Instances/<id>.")]
         public string InstanceId { get; set; }
 
@@ -93,6 +96,7 @@ internal static class Program
         var parserResult = parser.ParseArguments<CommandLineOptions>(args);
 
         bool isHeadless = false;
+        bool startHidden = false;
         string ipcPipe = null;
 
         parserResult
@@ -106,6 +110,7 @@ internal static class Program
 
                 RunOptions(options);
                 isHeadless = options.Headless;
+                startHidden = options.StartHidden && !options.Headless;
                 ipcPipe = options.IpcPipe;
             })
             .WithNotParsed(errs =>
@@ -155,7 +160,7 @@ internal static class Program
                 }
             );
 
-            mainForm = new Main();
+            mainForm = new Main { StartHidden = startHidden };
             if (System.Threading.Volatile.Read(ref shutdownRequestedEarly) == 1)
                 return;
 

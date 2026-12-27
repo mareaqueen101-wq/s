@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -370,6 +371,19 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    if (
+                        root.EnumerateObject()
+                            .Any(property =>
+                                property.Name is not "version" and not "type" and not "requestId" and not "command"
+                            )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, false, error: "Unsupported command field."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
                     if (string.Equals(command, "getStatus", StringComparison.Ordinal))
                     {
                         await connection
@@ -381,6 +395,9 @@ internal sealed class BridgeServer : IDisposable
                     if (
                         !string.Equals(command, "startBot", StringComparison.Ordinal)
                         && !string.Equals(command, "stopBot", StringComparison.Ordinal)
+                        && !string.Equals(command, "showWindow", StringComparison.Ordinal)
+                        && !string.Equals(command, "hideWindow", StringComparison.Ordinal)
+                        && !string.Equals(command, "shutdown", StringComparison.Ordinal)
                     )
                     {
                         await connection
@@ -389,7 +406,7 @@ internal sealed class BridgeServer : IDisposable
                                     requestId,
                                     command,
                                     false,
-                                    error: "Unknown command. Allowed commands: getStatus, startBot, stopBot."
+                                    error: "Unknown command. Allowed commands: getStatus, startBot, stopBot, showWindow, hideWindow, shutdown."
                                 )
                             )
                             .ConfigureAwait(false);
@@ -401,9 +418,15 @@ internal sealed class BridgeServer : IDisposable
                     {
                         await _commands.Writer.WriteAsync(work, connection.Token).ConfigureAwait(false);
                         var response = await work.Completion.Task.WaitAsync(connection.Token).ConfigureAwait(false);
-                        await connection.TryWriteAsync(response).ConfigureAwait(false);
+                        var responseSent = await connection.TryWriteAsync(response).ConfigureAwait(false);
+                        if (string.Equals(command, "shutdown", StringComparison.Ordinal))
+                            _runtime.OnCommandResponseSent(command, responseSent, _shutdown.Token);
                     }
-                    catch (OperationCanceledException) when (connection.Token.IsCancellationRequested) { }
+                    catch (OperationCanceledException) when (connection.Token.IsCancellationRequested)
+                    {
+                        if (string.Equals(command, "shutdown", StringComparison.Ordinal))
+                            _runtime.OnCommandResponseSent(command, sent: false, token: _shutdown.Token);
+                    }
                     catch (ChannelClosedException)
                     {
                         await connection
@@ -453,9 +476,9 @@ internal sealed class BridgeServer : IDisposable
                 BridgeCommandResult response;
                 try
                 {
-                    response = await _runtime
-                        .ExecuteLifecycleCommandAsync(command.Command, token)
-                        .ConfigureAwait(false);
+                    response = command.Command is "startBot" or "stopBot"
+                        ? await _runtime.ExecuteLifecycleCommandAsync(command.Command, token).ConfigureAwait(false)
+                        : await _runtime.ExecuteUiCommandAsync(command.Command, token).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -617,10 +640,12 @@ internal sealed class BridgeServer : IDisposable
             catch (OperationCanceledException) when (Token.IsCancellationRequested) { }
         }
 
-        public async Task TryWriteAsync(object message)
+        public async Task<bool> TryWriteAsync(object message)
         {
-            if (!await BridgeServer.TryWriteAsync(_pipe, _writeLock, message, Token).ConfigureAwait(false))
+            var written = await BridgeServer.TryWriteAsync(_pipe, _writeLock, message, Token).ConfigureAwait(false);
+            if (!written)
                 Stop();
+            return written;
         }
 
         private void TryQueueEvent(string eventName, object data)

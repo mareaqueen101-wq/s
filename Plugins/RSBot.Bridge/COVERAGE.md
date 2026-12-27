@@ -8,9 +8,13 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Runtime status and bot state | Implemented and CI-tested | `getStatus` and `status` snapshots/events, including bot running/paused state and selected botbase name. |
 | Character identity and HP/MP | Implemented and CI-tested | `characterStats` snapshot/event with character name and health/mana values. |
 | Incremental log event stream | Partial | `log` event forwards new log entries; full logs/history/filtering remain unavailable. |
+| Application window show/hide | Partial | Fixed `showWindow` / `hideWindow` commands and fake-UI pipe tests are in place; real Main-form show/hide and tray interactions remain a manual Windows check. |
+| Start hidden in tray | Partial | Graphical `--start-hidden` option hides the initialized main window after first show; startup splash remains visible and full app startup is not driven by CI. |
+| Safe application shutdown | Partial | Fixed `shutdown` request acknowledges before dispatching to `Main.RequestIpcShutdown()`; fake-runtime pipe test verifies acknowledgement/idempotence, but CI does not run the exiting desktop app. |
+| Pipe disconnect/reconnect | Implemented and CI-tested | Integration test disconnects during updates, reconnects, and successfully calls `getStatus`. |
 | Full logs/history | Not implemented | No query/replay/filter command. |
 | Pause/resume control | Not implemented | Paused state is observable; no `pauseBot` or `resumeBot` command. |
-| Client launch, visibility, clientless mode, disconnect, login, character selection, prompts | Not implemented | No bridge commands/events for General client/session flows or captcha/code prompts. |
+| Client launch, client visibility, clientless mode, disconnect, login, character selection, prompts | Not implemented | No bridge commands/events for General client/session flows or captcha/code prompts; application main-window visibility is covered separately. |
 | Profiles, botbase selection, General settings | Not implemented | No profile/configuration query or mutation command. |
 | Training botbase features/configuration | Not implemented | No Training-specific controls or configuration surface. |
 | Skills | Not implemented | No skill query/configuration/action surface. |
@@ -30,8 +34,8 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Server Information | Not implemented | No server-information query. |
 | Python plugins/automation | Not implemented | No Python plugin management or automation surface. |
 
-## Stage 0 CI test coverage
+## Stages 0–1 CI test coverage
 
-`tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. A fake runtime/UI collaborator isolates game state and side effects. Covered cases include authenticated status snapshots, status/stats/log events, start/stop success and repeated requests, wrong-state/failure replies, malformed command fields, unsupported versions/types, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
+`tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. Fake runtime/UI collaborators isolate game state and side effects. Coverage includes authenticated status snapshots, status/stats/log events, start/stop and window-control success/repeats, wrong-state and injected failures, shutdown acknowledgement/idempotence, malformed/unsupported command fields, protocol/type errors, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
 
-CI runs these pipe integration tests on Windows x86 after the Release build. The same-user runner does not prove cross-user denial, and no live game, client, account, or server is involved.
+Stage 1 adds `--start-hidden` and Main-form event handlers for show/hide/safe shutdown. The existing form startup/shutdown side effects are not exercised by the pipe suite: `--start-hidden`, actual tray/window behavior, and process exit need a local Windows desktop check. The same-user runner does not prove cross-user denial; no live game, client, account, or server is involved.

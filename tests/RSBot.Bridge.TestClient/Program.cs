@@ -129,6 +129,18 @@ internal static class Program
                 return 0;
             }
 
+            case "window-controls":
+            {
+                foreach (var command in new[] { "showWindow", "hideWindow", "showWindow" })
+                {
+                    using var response = await SendCommandAsync(manifest, command).ConfigureAwait(false);
+                    if (!IsSuccess(response.RootElement))
+                        throw new InvalidDataException($"{command} failed: {response.RootElement}");
+                }
+                Console.WriteLine("PASS: bridge accepted show, hide, and repeated show window commands.");
+                return 0;
+            }
+
             case "disconnect-during-updates":
             {
                 using (var connection = await ConnectAsync(manifest).ConfigureAwait(false))
@@ -163,7 +175,7 @@ internal static class Program
 
             default:
                 throw new ArgumentException(
-                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, or disconnect-during-updates."
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, window-controls, or disconnect-during-updates."
                 );
         }
     }
@@ -369,7 +381,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|disconnect-during-updates"
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|window-controls|disconnect-during-updates"
                     );
                     options.List = true;
                     break;

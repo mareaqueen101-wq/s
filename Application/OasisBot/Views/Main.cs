@@ -44,6 +44,8 @@ public partial class Main : UIWindow
     private BotManagerForm _botManagerForm;
     private ToolStripMenuItem _menuBotManager;
 
+    internal bool StartHidden { get; set; }
+
     #endregion Members
 
     #region Constructor
@@ -221,6 +223,9 @@ public partial class Main : UIWindow
     {
         EventManager.SubscribeEvent("OnChangeStatusText", new Action<string>(OnChangeStatusText));
         EventManager.SubscribeEvent("OnShowBotWindow", OnShowBotWindow);
+        EventManager.SubscribeEvent("OnBridgeShowWindow", OnBridgeShowWindow);
+        EventManager.SubscribeEvent("OnBridgeHideWindow", OnBridgeHideWindow);
+        EventManager.SubscribeEvent("OnBridgeShutdownRequested", OnBridgeShutdownRequested);
         EventManager.SubscribeEvent("OnLoadPlugins", OnLoadPlugins);
         EventManager.SubscribeEvent("OnLoadDivisionInfo", new Action<DivisionInfo>(OnLoadDivisionInfo));
         EventManager.SubscribeEvent("OnLoadBotbases", OnLoadBotbases);
@@ -456,7 +461,37 @@ public partial class Main : UIWindow
     private void Main_Shown(object sender, EventArgs e)
     {
         _isWindowLoaded = true;
+        if (StartHidden)
+            Hide();
     }
+
+    private void OnBridgeShowWindow()
+    {
+        this.SafeUi(() =>
+        {
+            if (_isShuttingDown || IsDisposed)
+                return;
+
+            if (!Visible)
+                Show();
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+
+            BringToFront();
+            Activate();
+        });
+    }
+
+    private void OnBridgeHideWindow()
+    {
+        this.SafeUi(() =>
+        {
+            if (!_isShuttingDown && !IsDisposed)
+                Hide();
+        });
+    }
+
+    private void OnBridgeShutdownRequested() => RequestIpcShutdown();
 
     #endregion Methods
 
@@ -931,7 +966,7 @@ public partial class Main : UIWindow
     /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
     private void notifyIcon_Click(object sender, EventArgs e)
     {
-        if (WindowState == FormWindowState.Normal)
+        if (Visible && WindowState == FormWindowState.Normal)
             return;
 
         /*notifyIcon.Visible = true;

@@ -33,6 +33,12 @@ Only these case-sensitive commands are accepted:
 - `getStatus` — returns process ID, whether a character is loaded, character name (empty before login), bot running/paused state, and botbase name.
 - `startBot` — runs the same connection, bot, and character guards as the main Start/Stop button, in the same order. It is idempotent: an already-running bot is unchanged and produces no button side effects.
 - `stopBot` — uses the same guards and is idempotent. On a real transition, the localized `StopingBot` notification is posted before `Bot.Stop()`, then the localized `Ready` status is posted after a successful stop.
+- `showWindow` / `hideWindow` — show or hide the OasisBot main window on the UI thread; repeated requests are safe.
+- `shutdown` — requests the existing safe app shutdown path (silent config save, managed-instance policy, no forced game-client kill). The bridge acknowledges first, then posts shutdown to the UI thread. It exits the bot process; use deliberately.
+
+Command messages accept only `version`, `type`, `requestId`, and `command`; extra fields are rejected. Commands are fixed and argument-free.
+
+For graphical startup, pass `--start-hidden` to initialize normally but hide the main window after it is shown, leaving the tray icon available. This does not suppress the startup splash, and is ignored in `--headless` mode.
 
 Every command gets a `type: "response"`, matching `requestId`, and `success` flag. Errors identify the reason. UI translation and log/status publication are posted asynchronously to the UI context with a two-second timeout; when unavailable, the bridge uses English fallback text and includes a warning in the response/log. Bot lifecycle calls run on one serialized background worker, not on the UI or game packet thread.
 
@@ -56,13 +62,16 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario unknown-command
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario oversized
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario status-events
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario window-controls
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario disconnect-during-updates
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getStatus
+# Explicitly exits OasisBot after the safe-shutdown acknowledgement:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command shutdown
 ```
 
-`wrong-token` checks generic rejection, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, `status-events` checks the initial status and character-stat snapshots plus a successful `getStatus`, and `disconnect-during-updates` disconnects after receiving updates and reconnects to confirm the server remains usable. `startBot` and `stopBot` are also available with `--command`; use them only in a safe test session.
+`wrong-token` checks generic rejection, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, `status-events` checks initial snapshots plus `getStatus`, `window-controls` performs show/hide/show, and `disconnect-during-updates` reconnects after a mid-stream disconnect. `startBot` and `stopBot` are available with `--command`; use them only in a safe test session. `shutdown` exits OasisBot after acknowledging; invoke it only when you intend to close the app. Start hidden with `OasisBot.exe --start-hidden`; the splash screen still appears, then the main window hides to the tray.
 
-The Windows Actions workflow runs `tests/RSBot.Bridge.Tests` against the real named-pipe server and production EventManager adapter, using a fake runtime/UI collaborator for game state and side effects. These are CI integration tests, not tests in a running game. They cover command framing, authentication, size limits, command validation, response delivery, snapshots/events, lifecycle outcomes, repeat requests, and reconnect. Cross-user access denial cannot be verified by the same-user CI process.
+The Windows Actions workflow runs `tests/RSBot.Bridge.Tests` against the real named-pipe server and production EventManager adapter, using a fake runtime/UI collaborator for game state and side effects. These are CI integration tests, not tests in a running game. They cover command framing, authentication, size limits, fixed-field validation, response delivery, snapshots/events, lifecycle and window-control outcomes, shutdown acknowledgement, repeated commands, and reconnect. Cross-user access denial cannot be verified by the same-user CI process.
 
 ## Lifecycle
 

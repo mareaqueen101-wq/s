@@ -100,6 +100,47 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task WindowAndShutdownCommands_AreAuthenticatedIdempotentAndFailSafely()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        harness.Runtime.UiAvailable = false;
+        using var noUi = await client.SendCommandAsync("showWindow");
+        Assert.False(IsSuccess(noUi.RootElement));
+        Assert.Contains("UI", Error(noUi.RootElement), StringComparison.OrdinalIgnoreCase);
+        using var noUiShutdown = await client.SendCommandAsync("shutdown");
+        Assert.False(IsSuccess(noUiShutdown.RootElement));
+        Assert.Equal(0, harness.Runtime.ShutdownRequests);
+
+        harness.Runtime.UiAvailable = true;
+        harness.Runtime.UiFailure = new InvalidOperationException("fake UI failure");
+        using var failedHide = await client.SendCommandAsync("hideWindow");
+        Assert.False(IsSuccess(failedHide.RootElement));
+        Assert.Contains("fake UI failure", Error(failedHide.RootElement));
+        Assert.True(harness.Runtime.WindowVisible);
+
+        harness.Runtime.UiFailure = null;
+        using var show = await client.SendCommandAsync("showWindow");
+        using var showAgain = await client.SendCommandAsync("showWindow");
+        using var hide = await client.SendCommandAsync("hideWindow");
+        using var hideAgain = await client.SendCommandAsync("hideWindow");
+        using var shutdown = await client.SendCommandAsync("shutdown");
+        using var shutdownAgain = await client.SendCommandAsync("shutdown");
+
+        Assert.True(IsSuccess(show.RootElement));
+        Assert.True(IsSuccess(showAgain.RootElement));
+        Assert.True(IsSuccess(hide.RootElement));
+        Assert.True(IsSuccess(hideAgain.RootElement));
+        Assert.True(IsSuccess(shutdown.RootElement));
+        Assert.True(IsSuccess(shutdownAgain.RootElement));
+        Assert.False(harness.Runtime.WindowVisible);
+        Assert.Equal(1, harness.Runtime.WindowShowTransitions);
+        Assert.Equal(1, harness.Runtime.WindowHideTransitions);
+        Assert.Equal(1, harness.Runtime.ShutdownRequests);
+    }
+
+    [Fact]
     public async Task InvalidCommandsProtocolVersionsAndFields_AreRejected()
     {
         await using var harness = new BridgeHarness();
@@ -156,6 +197,19 @@ public sealed class BridgePipeIntegrationTests
         );
         Assert.False(IsSuccess(blankCommand.RootElement));
         Assert.Contains("command is required", Error(blankCommand.RootElement));
+
+        using var unexpectedField = await client.SendRawAsync(
+            new
+            {
+                version = BridgeProtocol.Version,
+                type = "command",
+                requestId = "unexpected-field",
+                command = "hideWindow",
+                file = "arbitrary-path",
+            }
+        );
+        Assert.False(IsSuccess(unexpectedField.RootElement));
+        Assert.Contains("Unsupported command field", Error(unexpectedField.RootElement));
 
         await client.SendInvalidJsonAsync("not-json");
         using var invalidJson = await client.ReadUntilTypeAsync("error");
@@ -430,6 +484,14 @@ public sealed class BridgePipeIntegrationTests
         public bool BotInitialized { get; set; } = true;
         public bool CharacterLoaded { get; set; } = true;
         public bool BotRunning { get; set; }
+        public bool UiAvailable { get; set; } = true;
+        public bool WindowVisible { get; set; } = true;
+        public Exception UiFailure { get; set; }
+        public int WindowShowTransitions { get; private set; }
+        public int WindowHideTransitions { get; private set; }
+        public int ShutdownRequests { get; private set; }
+        private bool _shutdownAwaitingResponse;
+        private bool _shutdownWasRequested;
         public Exception StartFailure { get; set; }
         public Exception StopFailure { get; set; }
         public int StartCalls { get; private set; }
@@ -457,6 +519,55 @@ public sealed class BridgePipeIntegrationTests
         public object CaptureStatus() => Status;
 
         public object CaptureCharacterStats() => Stats;
+
+        public Task<BridgeCommandResult> ExecuteUiCommandAsync(string command, CancellationToken token)
+        {
+            if (!UiAvailable)
+                return Task.FromResult(new BridgeCommandResult(false, error: "Windows UI is unavailable."));
+            if (UiFailure != null)
+                return Task.FromResult(
+                    new BridgeCommandResult(false, error: $"UI command failed: {UiFailure.Message}")
+                );
+
+            switch (command)
+            {
+                case "showWindow":
+                    if (!WindowVisible)
+                    {
+                        WindowVisible = true;
+                        WindowShowTransitions++;
+                    }
+                    break;
+                case "hideWindow":
+                    if (WindowVisible)
+                    {
+                        WindowVisible = false;
+                        WindowHideTransitions++;
+                    }
+                    break;
+                case "shutdown":
+                    if (!_shutdownWasRequested)
+                        _shutdownAwaitingResponse = true;
+                    break;
+                default:
+                    return Task.FromResult(new BridgeCommandResult(false, error: "Unsupported UI command."));
+            }
+
+            return Task.FromResult(new BridgeCommandResult(true));
+        }
+
+        public void OnCommandResponseSent(string command, bool sent, CancellationToken token)
+        {
+            if (!string.Equals(command, "shutdown", StringComparison.Ordinal) || !_shutdownAwaitingResponse)
+                return;
+
+            _shutdownAwaitingResponse = false;
+            if (sent)
+            {
+                _shutdownWasRequested = true;
+                ShutdownRequests++;
+            }
+        }
 
         public Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token)
         {

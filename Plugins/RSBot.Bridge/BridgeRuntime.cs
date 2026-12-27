@@ -14,6 +14,8 @@ internal interface IBridgeRuntime
     object CaptureStatus();
     object CaptureCharacterStats();
     Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token);
+    Task<BridgeCommandResult> ExecuteUiCommandAsync(string command, CancellationToken token);
+    void OnCommandResponseSent(string command, bool sent, CancellationToken token);
 }
 
 internal interface IBridgeEventSource
@@ -95,10 +97,89 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 {
     private static readonly TimeSpan UiCallbackTimeout = TimeSpan.FromSeconds(2);
     private readonly SynchronizationContext _uiContext;
+    private int _shutdownRequested;
 
     public AppBridgeRuntime(SynchronizationContext uiContext)
     {
         _uiContext = uiContext;
+    }
+
+    public async Task<BridgeCommandResult> ExecuteUiCommandAsync(string command, CancellationToken token)
+    {
+        if (string.Equals(command, "shutdown", StringComparison.Ordinal))
+        {
+            if (_uiContext == null)
+                return new BridgeCommandResult(false, error: "Windows UI synchronization context is unavailable.");
+
+            if (Interlocked.CompareExchange(ref _shutdownRequested, 1, 0) != 0)
+                return new BridgeCommandResult(true, data: new { message = "Safe shutdown is already requested." });
+
+            return new BridgeCommandResult(true, data: new { message = "Safe shutdown requested." });
+        }
+
+        var eventName = command switch
+        {
+            "showWindow" => "OnBridgeShowWindow",
+            "hideWindow" => "OnBridgeHideWindow",
+            _ => null,
+        };
+        if (eventName == null)
+            return new BridgeCommandResult(false, error: "Unsupported UI command.");
+
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    EventManager.FireEvent(eventName);
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        if (!dispatch.Succeeded)
+            return new BridgeCommandResult(false, error: $"Could not execute {command}: {dispatch.Error}");
+
+        return new BridgeCommandResult(
+            true,
+            data: new { message = command == "showWindow" ? "Window shown." : "Window hidden." }
+        );
+    }
+
+    public void OnCommandResponseSent(string command, bool sent, CancellationToken token)
+    {
+        if (!string.Equals(command, "shutdown", StringComparison.Ordinal))
+            return;
+
+        if (!sent)
+        {
+            Interlocked.CompareExchange(ref _shutdownRequested, 0, 1);
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _shutdownRequested, 2, 1) == 1)
+            _ = RequestSafeShutdownAsync(token);
+    }
+
+    private async Task RequestSafeShutdownAsync(CancellationToken token)
+    {
+        try
+        {
+            var dispatch = await InvokeOnUiAsync(
+                    () =>
+                    {
+                        EventManager.FireEvent("OnBridgeShutdownRequested");
+                        return new UiActionResult(translationFound: true);
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            if (!dispatch.Succeeded)
+                Log.Error($"[RSBot.Bridge] Safe shutdown could not reach the UI: {dispatch.Error}");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Log.Error($"[RSBot.Bridge] Safe shutdown request failed: {ex.Message}");
+        }
     }
 
     public async Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token)
