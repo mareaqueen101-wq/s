@@ -52,10 +52,9 @@ internal static class Program
         {
             case "wrong-token":
                 using (var connection = await ConnectAsync(manifest, wrongToken: true).ConfigureAwait(false))
+                using (var response = await SendAuthenticationAsync(connection).ConfigureAwait(false))
                 {
-                    var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5))
-                        .ConfigureAwait(false);
-                    if (response.RootElement.GetProperty("type").GetString() != "authenticated")
+                    if (!response.RootElement.TryGetProperty("type", out var type) || type.GetString() != "authenticated")
                         throw new InvalidDataException("Expected an authentication response.");
                     if (IsSuccess(response.RootElement))
                         throw new InvalidDataException("Server accepted the wrong token.");
@@ -64,8 +63,9 @@ internal static class Program
                         || authError.GetString() != "Authentication failed."
                     )
                         throw new InvalidDataException("Wrong-token response did not use the expected generic error.");
-                    Console.WriteLine("PASS: wrong token rejected with a generic authentication failure.");
-                    response.Dispose();
+
+                    await ConfirmPeerClosedAsync(connection).ConfigureAwait(false);
+                    Console.WriteLine("PASS: server returned the generic wrong-token rejection and closed the unauthenticated pipe.");
                 }
                 return 0;
 
@@ -395,7 +395,7 @@ internal static class Program
         return new PipeConnection(pipe, reader, writer, wrongToken ? "intentionally-wrong-token" : manifest.Token);
     }
 
-    private static async Task AuthenticateAsync(PipeConnection connection)
+    private static async Task<JsonDocument> SendAuthenticationAsync(PipeConnection connection)
     {
         await WriteJsonAsync(
                 connection.Writer,
@@ -407,7 +407,12 @@ internal static class Program
                 }
             )
             .ConfigureAwait(false);
-        using var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        return await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+    }
+
+    private static async Task AuthenticateAsync(PipeConnection connection)
+    {
+        using var response = await SendAuthenticationAsync(connection).ConfigureAwait(false);
         if (
             !response.RootElement.TryGetProperty("type", out var type)
             || type.GetString() != "authenticated"
@@ -419,6 +424,14 @@ internal static class Program
                 : "Authentication failed.";
             throw new InvalidDataException(error);
         }
+    }
+
+    private static async Task ConfirmPeerClosedAsync(PipeConnection connection)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var extraLine = await connection.Reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+        if (extraLine != null)
+            throw new InvalidDataException("Server sent unexpected data after rejecting the wrong token.");
     }
 
     private static async Task WriteJsonAsync(StreamWriter writer, object message)
