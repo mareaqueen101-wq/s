@@ -235,7 +235,8 @@ internal sealed class BridgeServer : IDisposable
             }
             catch (InvalidDataException ex)
             {
-                await TryWriteAsync(pipe, writeLock, BridgeProtocol.Error(ex.Message), serverToken).ConfigureAwait(false);
+                await TryWriteAsync(pipe, writeLock, BridgeProtocol.Error(ex.Message), serverToken)
+                    .ConfigureAwait(false);
                 return;
             }
         }
@@ -254,12 +255,7 @@ internal sealed class BridgeServer : IDisposable
 
         if (!BridgeProtocol.TryParse(authLine, out var authDocument, out var parseError))
         {
-            await TryWriteAsync(
-                    pipe,
-                    writeLock,
-                    BridgeProtocol.AuthenticationResult(false, parseError),
-                    serverToken
-                )
+            await TryWriteAsync(pipe, writeLock, BridgeProtocol.AuthenticationResult(false, parseError), serverToken)
                 .ConfigureAwait(false);
             return;
         }
@@ -297,7 +293,10 @@ internal sealed class BridgeServer : IDisposable
             }
         }
 
-        if (!await TryWriteAsync(pipe, writeLock, BridgeProtocol.AuthenticationResult(true), serverToken).ConfigureAwait(false))
+        if (
+            !await TryWriteAsync(pipe, writeLock, BridgeProtocol.AuthenticationResult(true), serverToken)
+                .ConfigureAwait(false)
+        )
             return;
 
         Volatile.Write(ref _activeConnection, connection);
@@ -335,9 +334,13 @@ internal sealed class BridgeServer : IDisposable
                     var root = requestDocument.RootElement;
                     var requestId = LimitField(BridgeProtocol.GetString(root, "requestId"));
                     var command = LimitField(BridgeProtocol.GetString(root, "command"));
-                    if (!BridgeProtocol.TryGetInt32(root, "version", out var requestVersion) || requestVersion != BridgeProtocol.Version)
+                    if (
+                        !BridgeProtocol.TryGetInt32(root, "version", out var requestVersion)
+                        || requestVersion != BridgeProtocol.Version
+                    )
                     {
-                        await connection.TryWriteAsync(
+                        await connection
+                            .TryWriteAsync(
                                 MakeResponse(requestId, command, false, error: "Unsupported protocol version.")
                             )
                             .ConfigureAwait(false);
@@ -346,7 +349,8 @@ internal sealed class BridgeServer : IDisposable
 
                     if (!string.Equals(BridgeProtocol.GetString(root, "type"), "command", StringComparison.Ordinal))
                     {
-                        await connection.TryWriteAsync(
+                        await connection
+                            .TryWriteAsync(
                                 MakeResponse(requestId, command, false, error: "Expected a command message.")
                             )
                             .ConfigureAwait(false);
@@ -355,8 +359,14 @@ internal sealed class BridgeServer : IDisposable
 
                     if (string.IsNullOrWhiteSpace(requestId))
                     {
-                        await connection.TryWriteAsync(
-                                MakeResponse(null, command, false, error: "requestId is required and must be 1-64 characters.")
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    null,
+                                    command,
+                                    false,
+                                    error: "requestId is required and must be 1-64 characters."
+                                )
                             )
                             .ConfigureAwait(false);
                         continue;
@@ -364,8 +374,14 @@ internal sealed class BridgeServer : IDisposable
 
                     if (string.IsNullOrWhiteSpace(command))
                     {
-                        await connection.TryWriteAsync(
-                                MakeResponse(requestId, null, false, error: "command is required and must be 1-64 characters.")
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    null,
+                                    false,
+                                    error: "command is required and must be 1-64 characters."
+                                )
                             )
                             .ConfigureAwait(false);
                         continue;
@@ -373,7 +389,9 @@ internal sealed class BridgeServer : IDisposable
 
                     if (string.Equals(command, "getStatus", StringComparison.Ordinal))
                     {
-                        await connection.TryWriteAsync(MakeResponse(requestId, command, true, data: CaptureStatus())).ConfigureAwait(false);
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, true, data: CaptureStatus()))
+                            .ConfigureAwait(false);
                         continue;
                     }
 
@@ -382,8 +400,14 @@ internal sealed class BridgeServer : IDisposable
                         && !string.Equals(command, "stopBot", StringComparison.Ordinal)
                     )
                     {
-                        await connection.TryWriteAsync(
-                                MakeResponse(requestId, command, false, error: "Unknown command. Allowed commands: getStatus, startBot, stopBot.")
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "Unknown command. Allowed commands: getStatus, startBot, stopBot."
+                                )
                             )
                             .ConfigureAwait(false);
                         continue;
@@ -399,9 +423,8 @@ internal sealed class BridgeServer : IDisposable
                     catch (OperationCanceledException) when (connection.Token.IsCancellationRequested) { }
                     catch (ChannelClosedException)
                     {
-                        await connection.TryWriteAsync(
-                                MakeResponse(requestId, command, false, error: "Bridge is shutting down.")
-                            )
+                        await connection
+                            .TryWriteAsync(MakeResponse(requestId, command, false, error: "Bridge is shutting down."))
                             .ConfigureAwait(false);
                         break;
                     }
@@ -434,7 +457,12 @@ internal sealed class BridgeServer : IDisposable
                 if (command.Connection.Token.IsCancellationRequested)
                 {
                     command.Completion.TrySetResult(
-                        MakeResponse(command.RequestId, command.Command, false, error: "Client disconnected before command execution.")
+                        MakeResponse(
+                            command.RequestId,
+                            command.Command,
+                            false,
+                            error: "Client disconnected before command execution."
+                        )
                     );
                     continue;
                 }
@@ -494,10 +522,7 @@ internal sealed class BridgeServer : IDisposable
             if (!bot.Running)
                 return new BridgeResponse(false, error: "Bot did not start. Check that a botbase is selected.");
 
-            var uiResult = await InvokeOnUiAsync(
-                    () => PublishLocalizedStatus("Running", "Running"),
-                    token
-                )
+            var uiResult = await InvokeOnUiAsync(() => PublishLocalizedStatus("Running", "Running"), token)
                 .ConfigureAwait(false);
             var warning = HandleSideEffectFallback(
                 uiResult,
@@ -511,10 +536,7 @@ internal sealed class BridgeServer : IDisposable
             return new BridgeResponse(true, data: new { message = "Bot is already stopped." });
 
         var displayName = bot.BotbaseView?.DisplayName ?? string.Empty;
-        var notificationResult = await InvokeOnUiAsync(
-                () => PublishLocalizedStopNotification(displayName),
-                token
-            )
+        var notificationResult = await InvokeOnUiAsync(() => PublishLocalizedStopNotification(displayName), token)
             .ConfigureAwait(false);
         var notificationWarning = HandleSideEffectFallback(
             notificationResult,
@@ -532,12 +554,13 @@ internal sealed class BridgeServer : IDisposable
         }
 
         if (bot.Running)
-            return new BridgeResponse(false, error: "Bot.Stop returned but the bot is still running.", warning: notificationWarning);
+            return new BridgeResponse(
+                false,
+                error: "Bot.Stop returned but the bot is still running.",
+                warning: notificationWarning
+            );
 
-        var statusResult = await InvokeOnUiAsync(
-                () => PublishLocalizedStatus("Ready", "Ready"),
-                token
-            )
+        var statusResult = await InvokeOnUiAsync(() => PublishLocalizedStatus("Ready", "Ready"), token)
             .ConfigureAwait(false);
         var statusWarning = HandleSideEffectFallback(
             statusResult,
@@ -725,24 +748,14 @@ internal sealed class BridgeServer : IDisposable
 
     private static string LimitField(string value) => value != null && value.Length <= 64 ? value : null;
 
-    private static object MakeResponse(
+    private static BridgeWireResponse MakeResponse(
         string requestId,
         string command,
         bool success,
         string error = null,
         string warning = null,
         object data = null
-    ) => new
-    {
-        version = BridgeProtocol.Version,
-        type = "response",
-        requestId,
-        command,
-        success,
-        error,
-        warning,
-        data,
-    };
+    ) => new(requestId, command, success, error, warning, data);
 
     private static async Task<bool> TryWriteAsync(
         Stream stream,
@@ -903,14 +916,42 @@ internal sealed class BridgeServer : IDisposable
         }
     }
 
+    private sealed class BridgeWireResponse
+    {
+        public int Version => BridgeProtocol.Version;
+        public string Type => "response";
+        public string RequestId { get; }
+        public string Command { get; }
+        public bool Success { get; }
+        public string Error { get; }
+        public string Warning { get; }
+        public object Data { get; }
+
+        public BridgeWireResponse(
+            string requestId,
+            string command,
+            bool success,
+            string error,
+            string warning,
+            object data
+        )
+        {
+            RequestId = requestId;
+            Command = command;
+            Success = success;
+            Error = error;
+            Warning = warning;
+            Data = data;
+        }
+    }
+
     private sealed class QueuedCommand
     {
         public string Command { get; }
         public string RequestId { get; }
         public BridgeConnection Connection { get; }
-        public TaskCompletionSource<BridgeResponse> Completion { get; } = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
+        public TaskCompletionSource<BridgeWireResponse> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public QueuedCommand(string command, string requestId, BridgeConnection connection)
         {

@@ -75,21 +75,23 @@ internal static class BridgeProtocol
             : null;
     }
 
-    public static object Error(string error) => new
-    {
-        version = Version,
-        type = "error",
-        success = false,
-        error = error ?? "Invalid request.",
-    };
+    public static object Error(string error) =>
+        new
+        {
+            version = Version,
+            type = "error",
+            success = false,
+            error = error ?? "Invalid request.",
+        };
 
-    public static object AuthenticationResult(bool success, string error = null) => new
-    {
-        version = Version,
-        type = "authenticated",
-        success,
-        error,
-    };
+    public static object AuthenticationResult(bool success, string error = null) =>
+        new
+        {
+            version = Version,
+            type = "authenticated",
+            success,
+            error,
+        };
 }
 
 internal sealed class BoundedPipeLineReader

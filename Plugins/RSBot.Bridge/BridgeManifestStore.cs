@@ -177,7 +177,7 @@ internal sealed class BridgeManifestStore
 
         try
         {
-            if (!GetSecurityDescriptorDacl(descriptor, out var daclPresent, out var dacl, out _ ) || !daclPresent)
+            if (!GetSecurityDescriptorDacl(descriptor, out var daclPresent, out var dacl, out _) || !daclPresent)
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the bridge access descriptor.");
 
             const uint daclSecurityInformation = 0x00000004;

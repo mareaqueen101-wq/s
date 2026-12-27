@@ -48,7 +48,8 @@ internal static class Program
             case "wrong-token":
                 using (var connection = await ConnectAsync(manifest, wrongToken: true).ConfigureAwait(false))
                 {
-                    var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                    var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5))
+                        .ConfigureAwait(false);
                     if (response.RootElement.GetProperty("type").GetString() != "authenticated")
                         throw new InvalidDataException("Expected an authentication response.");
                     if (IsSuccess(response.RootElement))
@@ -85,7 +86,8 @@ internal static class Program
                 var oversized = Encoding.UTF8.GetBytes(new string('x', MaximumMessageBytes + 1) + "\n");
                 await connection.Pipe.WriteAsync(oversized.AsMemory()).ConfigureAwait(false);
                 await connection.Pipe.FlushAsync().ConfigureAwait(false);
-                using var response = await ReadUntilTypeAsync(connection.Reader, "error", TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                using var response = await ReadUntilTypeAsync(connection.Reader, "error", TimeSpan.FromSeconds(5))
+                    .ConfigureAwait(false);
                 var sizeErrorText = response.RootElement.TryGetProperty("error", out var sizeError)
                     ? sizeError.GetString() ?? string.Empty
                     : string.Empty;
@@ -104,7 +106,8 @@ internal static class Program
                     var until = DateTime.UtcNow.AddSeconds(5);
                     while (updates < 3 && DateTime.UtcNow < until)
                     {
-                        using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                        using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5))
+                            .ConfigureAwait(false);
                         if (message.RootElement.TryGetProperty("type", out var type) && type.GetString() == "event")
                             updates++;
                     }
@@ -152,7 +155,13 @@ internal static class Program
         var requestId = Guid.NewGuid().ToString("N");
         await WriteJsonAsync(
                 connection.Writer,
-                new { version = ProtocolVersion, type = "command", requestId, command }
+                new
+                {
+                    version = ProtocolVersion,
+                    type = "command",
+                    requestId,
+                    command,
+                }
             )
             .ConfigureAwait(false);
 
@@ -177,12 +186,7 @@ internal static class Program
 
     private static async Task<PipeConnection> ConnectAsync(BridgeManifest manifest, bool wrongToken = false)
     {
-        var pipe = new NamedPipeClientStream(
-            ".",
-            manifest.PipeName,
-            PipeDirection.InOut,
-            PipeOptions.Asynchronous
-        );
+        var pipe = new NamedPipeClientStream(".", manifest.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
@@ -207,7 +211,12 @@ internal static class Program
     {
         await WriteJsonAsync(
                 connection.Writer,
-                new { version = ProtocolVersion, type = "authenticate", token = connection.Token }
+                new
+                {
+                    version = ProtocolVersion,
+                    type = "authenticate",
+                    token = connection.Token,
+                }
             )
             .ConfigureAwait(false);
         using var response = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -278,16 +287,22 @@ internal static class Program
         return Directory
             .EnumerateFiles(directory, "bridge-*.json", SearchOption.TopDirectoryOnly)
             .Select(path => JsonSerializer.Deserialize<BridgeManifest>(File.ReadAllText(path), JsonOptions))
-            .Where(manifest => manifest != null && manifest.ProcessId > 0 && !string.IsNullOrWhiteSpace(manifest.PipeName))
+            .Where(manifest =>
+                manifest != null && manifest.ProcessId > 0 && !string.IsNullOrWhiteSpace(manifest.PipeName)
+            )
             .ToList();
     }
 
-    private static BridgeManifest SelectManifest(System.Collections.Generic.List<BridgeManifest> manifests, int? processId)
+    private static BridgeManifest SelectManifest(
+        System.Collections.Generic.List<BridgeManifest> manifests,
+        int? processId
+    )
     {
         if (processId.HasValue)
         {
             var match = manifests.FirstOrDefault(manifest => manifest.ProcessId == processId.Value);
-            return match ?? throw new InvalidOperationException($"No bridge manifest found for process {processId.Value}.");
+            return match
+                ?? throw new InvalidOperationException($"No bridge manifest found for process {processId.Value}.");
         }
 
         if (manifests.Count == 1)
