@@ -335,7 +335,7 @@ internal static class Program
     )
     {
         var requestId = Guid.NewGuid().ToString("N");
-        var message = new Dictionary<string, object>
+        var commandMessage = new Dictionary<string, object>
         {
             ["version"] = ProtocolVersion,
             ["type"] = "command",
@@ -345,9 +345,9 @@ internal static class Program
         if (fields != null)
         {
             foreach (var field in fields)
-                message.Add(field.Key, field.Value);
+                commandMessage.Add(field.Key, field.Value);
         }
-        await WriteJsonAsync(connection.Writer, message).ConfigureAwait(false);
+        await WriteJsonAsync(connection.Writer, commandMessage).ConfigureAwait(false);
 
         var until = DateTime.UtcNow.AddSeconds(8);
         while (DateTime.UtcNow < until)
