@@ -235,7 +235,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
             var pause = command == "pauseBot";
             if (bot.Paused == pause)
-                return new BridgeCommandResult(true, data: new { message = pause ? "Bot is already paused." : "Bot is already resumed." });
+                return new BridgeCommandResult(
+                    true,
+                    data: new { message = pause ? "Bot is already paused." : "Bot is already resumed." }
+                );
 
             try
             {
