@@ -30,9 +30,9 @@ internal static class Program
             if (options.Scenario != null)
                 return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
 
-            var response = await SendCommandAsync(manifest, options.Command ?? "getStatus").ConfigureAwait(false);
-            Console.WriteLine(response.GetRawText());
-            return IsSuccess(response) ? 0 : 1;
+            using var response = await SendCommandAsync(manifest, options.Command ?? "getStatus").ConfigureAwait(false);
+            Console.WriteLine(response.RootElement.GetRawText());
+            return IsSuccess(response.RootElement) ? 0 : 1;
         }
         catch (Exception ex)
         {
