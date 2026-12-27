@@ -448,8 +448,9 @@ internal sealed class BridgeServer : IDisposable
 
                     var isLifecycleCommand = command is "startBot" or "stopBot";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
-                    var isSessionCommand = command is
-                        "getSessionStatus"
+                    var isSessionCommand =
+                        command
+                        is "getSessionStatus"
                             or "startClient"
                             or "startClientless"
                             or "switchToClientless"

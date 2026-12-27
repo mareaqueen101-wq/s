@@ -16,8 +16,8 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.Extensions;
 using RSBot.Core.Event;
+using RSBot.Core.Extensions;
 using RSBot.General.Views;
 using SDUI.Controls;
 

@@ -18,7 +18,7 @@ internal class CharacterListing : IPacketHandler
     public static void ClearCurrentCharacters()
     {
         Volatile.Write(ref _currentCharacters, Array.Empty<string>());
-        EventManager.FireEvent("OnBridgeCharacterList", _currentCharacters);
+        EventManager.FireEvent("OnBridgeCharacterList", (object)_currentCharacters);
     }
 
     public static bool TrySelectCharacter(string characterName)
@@ -147,7 +147,7 @@ internal class CharacterListing : IPacketHandler
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         Volatile.Write(ref _currentCharacters, availableCharacters);
-        EventManager.FireEvent("OnBridgeCharacterList", availableCharacters);
+        EventManager.FireEvent("OnBridgeCharacterList", (object)availableCharacters);
 
         var username = GlobalConfig.Profile.Bot.AutoLoginAccountUsername;
         var selectedAccount = Accounts.SavedAccounts?.Find(p => p.Username == username);

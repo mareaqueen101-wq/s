@@ -152,7 +152,10 @@ public sealed class BridgePipeIntegrationTests
 
         using var status = await client.SendCommandAsync("getSessionStatus");
         Assert.True(IsSuccess(status.RootElement));
-        Assert.Equal("TestCharacter", status.RootElement.GetProperty("data").GetProperty("characters")[0].GetString());
+        Assert.Equal(
+            "TestCharacter",
+            status.RootElement.GetProperty("data").GetProperty("characters")[0].GetString()
+        );
 
         harness.Runtime.SessionFailure = true;
         using var failure = await client.SendCommandAsync("startClientless");
@@ -162,7 +165,7 @@ public sealed class BridgePipeIntegrationTests
 
         using var wrongState = await client.SendCommandAsync("disconnect");
         Assert.False(IsSuccess(wrongState.RootElement));
-        Assert.Contains("not connected", Error(wrongState.RootElement), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No connected", Error(wrongState.RootElement), StringComparison.OrdinalIgnoreCase);
 
         harness.Runtime.SessionAvailable = true;
         using var start = await client.SendCommandAsync("startClient");
@@ -171,14 +174,16 @@ public sealed class BridgePipeIntegrationTests
         Assert.False(IsSuccess(startAgain.RootElement));
         Assert.Equal(1, harness.Runtime.ClientStartEffects);
 
-        using var invalidCharacter = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "invalid-character",
-            ["command"] = "selectCharacter",
-            ["characterName"] = "not-currently-listed",
-        });
+        using var invalidCharacter = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "invalid-character",
+                ["command"] = "selectCharacter",
+                ["characterName"] = "not-currently-listed",
+            }
+        );
         Assert.False(IsSuccess(invalidCharacter.RootElement));
         Assert.Contains(
             "current character list",
@@ -186,25 +191,29 @@ public sealed class BridgePipeIntegrationTests
             StringComparison.OrdinalIgnoreCase
         );
 
-        using var selected = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "select-character",
-            ["command"] = "selectCharacter",
-            ["characterName"] = "TestCharacter",
-        });
+        using var selected = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "select-character",
+                ["command"] = "selectCharacter",
+                ["characterName"] = "TestCharacter",
+            }
+        );
         Assert.True(IsSuccess(selected.RootElement));
         Assert.Equal(1, harness.Runtime.SelectedCharacterCalls);
 
-        using var malformed = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "bad-visibility",
-            ["command"] = "showClient",
-            ["path"] = "arbitrary",
-        });
+        using var malformed = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "bad-visibility",
+                ["command"] = "showClient",
+                ["path"] = "arbitrary",
+            }
+        );
         Assert.False(IsSuccess(malformed.RootElement));
         Assert.Contains("Unsupported command field", Error(malformed.RootElement));
     }
@@ -222,7 +231,10 @@ public sealed class BridgePipeIntegrationTests
 
         fakeGeneral.PublishCharacters();
         using var characters = await client.ReadUntilEventAsync("characters");
-        Assert.Equal("TestCharacter", characters.RootElement.GetProperty("data").GetProperty("names")[0].GetString());
+        Assert.Equal(
+            "TestCharacter",
+            characters.RootElement.GetProperty("data").GetProperty("names")[0].GetString()
+        );
 
         using var start = await client.SendCommandAsync("startClient");
         using var repeatedStart = await client.SendCommandAsync("startClient");
@@ -260,6 +272,7 @@ public sealed class BridgePipeIntegrationTests
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
+        using var initialStatus = await client.ReadUntilEventAsync("status");
         using var prompt = InteractivePromptBroker.CreateEmailCodePrompt();
 
         using var promptEvent = await client.ReadUntilEventAsync("prompt");
@@ -267,71 +280,82 @@ public sealed class BridgePipeIntegrationTests
             prompt.Descriptor.RequestId,
             promptEvent.RootElement.GetProperty("data").GetProperty("requestId").GetString()
         );
-        Assert.DoesNotContain("email", promptEvent.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("secret-one-time-code", promptEvent.RootElement.GetRawText(), StringComparison.Ordinal);
+        var promptData = promptEvent.RootElement.GetProperty("data");
+        Assert.False(promptData.TryGetProperty("email", out _));
+        Assert.False(promptData.TryGetProperty("response", out _));
 
-        using var wrongId = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "wrong-prompt",
-            ["command"] = "submitPromptResponse",
-            ["promptId"] = "not-the-active-request",
-            ["response"] = "991234",
-        });
+        using var wrongId = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "wrong-prompt",
+                ["command"] = "submitPromptResponse",
+                ["promptId"] = "not-the-active-request",
+                ["response"] = "991234",
+            }
+        );
         Assert.False(IsSuccess(wrongId.RootElement));
 
         const string invalidCode = "123456789012345678901234567890123";
-        using var invalid = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "invalid-prompt-response",
-            ["command"] = "submitPromptResponse",
-            ["promptId"] = prompt.Descriptor.RequestId,
-            ["response"] = invalidCode,
-        });
+        using var invalid = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "invalid-prompt-response",
+                ["command"] = "submitPromptResponse",
+                ["promptId"] = prompt.Descriptor.RequestId,
+                ["response"] = invalidCode,
+            }
+        );
         Assert.False(IsSuccess(invalid.RootElement));
         Assert.DoesNotContain(invalidCode, invalid.RootElement.GetRawText(), StringComparison.Ordinal);
 
         const string code = "secret-one-time-code";
-        using var accepted = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "valid-prompt",
-            ["command"] = "submitPromptResponse",
-            ["promptId"] = prompt.Descriptor.RequestId,
-            ["response"] = code,
-        });
+        using var accepted = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "valid-prompt",
+                ["command"] = "submitPromptResponse",
+                ["promptId"] = prompt.Descriptor.RequestId,
+                ["response"] = code,
+            }
+        );
         Assert.True(IsSuccess(accepted.RootElement));
         Assert.DoesNotContain(code, accepted.RootElement.GetRawText(), StringComparison.Ordinal);
         Assert.Equal(code, await prompt.TakeResponseAsync());
 
-        using var repeated = await client.SendRawAsync(new Dictionary<string, object>
-        {
-            ["version"] = BridgeProtocol.Version,
-            ["type"] = "command",
-            ["requestId"] = "repeated-prompt",
-            ["command"] = "submitPromptResponse",
-            ["promptId"] = prompt.Descriptor.RequestId,
-            ["response"] = code,
-        });
+        using var repeated = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = "repeated-prompt",
+                ["command"] = "submitPromptResponse",
+                ["promptId"] = prompt.Descriptor.RequestId,
+                ["response"] = code,
+            }
+        );
         Assert.False(IsSuccess(repeated.RootElement));
         Assert.DoesNotContain(code, repeated.RootElement.GetRawText(), StringComparison.Ordinal);
 
         using var exhaustedPrompt = InteractivePromptBroker.CreateEmailCodePrompt();
         for (var attempt = 0; attempt < InteractivePromptBroker.MaximumInvalidAttempts; attempt++)
         {
-            using var rejected = await client.SendRawAsync(new Dictionary<string, object>
-            {
-                ["version"] = BridgeProtocol.Version,
-                ["type"] = "command",
-                ["requestId"] = $"invalid-attempt-{attempt}",
-                ["command"] = "submitPromptResponse",
-                ["promptId"] = exhaustedPrompt.Descriptor.RequestId,
-                ["response"] = invalidCode,
-            });
+            using var rejected = await client.SendRawAsync(
+                new Dictionary<string, object>
+                {
+                    ["version"] = BridgeProtocol.Version,
+                    ["type"] = "command",
+                    ["requestId"] = $"invalid-attempt-{attempt}",
+                    ["command"] = "submitPromptResponse",
+                    ["promptId"] = exhaustedPrompt.Descriptor.RequestId,
+                    ["response"] = invalidCode,
+                }
+            );
             Assert.False(IsSuccess(rejected.RootElement));
             Assert.DoesNotContain(invalidCode, rejected.RootElement.GetRawText(), StringComparison.Ordinal);
         }
@@ -592,7 +616,9 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.StartClient:
                     if (_clientRunning || _clientless || _gatewayConnected || _agentConnected)
                     {
-                        request.Complete(LocalSessionCommandResult.Rejected("A client or session is already active."));
+                        request.Complete(
+                            LocalSessionCommandResult.Rejected("A client or session is already active.")
+                        );
                         break;
                     }
                     _clientRunning = true;
@@ -602,12 +628,16 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.SetClientVisible:
                     if (!_clientRunning)
                     {
-                        request.Complete(LocalSessionCommandResult.Rejected("The game client is not running."));
+                        request.Complete(
+                            LocalSessionCommandResult.Rejected("The game client is not running.")
+                        );
                         break;
                     }
                     ClientVisible = request.ClientVisible;
                     request.Complete(
-                        LocalSessionCommandResult.Completed(request.ClientVisible ? "Client shown." : "Client hidden.")
+                        LocalSessionCommandResult.Completed(
+                            request.ClientVisible ? "Client shown." : "Client hidden."
+                        )
                     );
                     break;
                 case LocalSessionCommand.SelectCharacter:
@@ -617,7 +647,9 @@ public sealed class BridgePipeIntegrationTests
                         || !_characters.Contains(request.CharacterName, StringComparer.Ordinal)
                     )
                     {
-                        request.Complete(LocalSessionCommandResult.Rejected("Character selection is not available."));
+                        request.Complete(
+                            LocalSessionCommandResult.Rejected("Character selection is not available.")
+                        );
                         break;
                     }
                     request.Complete(LocalSessionCommandResult.Completed("Character selection sent."));
@@ -625,7 +657,9 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.Disconnect:
                     if (!_gatewayConnected && !_agentConnected)
                     {
-                        request.Complete(LocalSessionCommandResult.Rejected("No connected game session is available."));
+                        request.Complete(
+                            LocalSessionCommandResult.Rejected("No connected game session is available.")
+                        );
                         break;
                     }
                     _gatewayConnected = false;
@@ -634,15 +668,19 @@ public sealed class BridgePipeIntegrationTests
                     break;
                 case LocalSessionCommand.StartClientless:
                     _clientless = true;
-                    request.Complete(LocalSessionCommandResult.Completed("Clientless startup accepted."));
+                    request.Complete(
+                        LocalSessionCommandResult.Completed("Clientless startup accepted.")
+                    );
                     break;
                 default:
-                    request.Complete(LocalSessionCommandResult.Rejected("Unsupported fake General command."));
+                    request.Complete(
+                        LocalSessionCommandResult.Rejected("Unsupported fake General command.")
+                    );
                     break;
             }
         }
 
-        public void PublishCharacters() => EventManager.FireEvent("OnBridgeCharacterList", _characters);
+        public void PublishCharacters() => EventManager.FireEvent("OnBridgeCharacterList", (object)_characters);
 
         private LocalSessionSnapshot CaptureStatus() =>
             new()

@@ -37,6 +37,7 @@ public sealed class InteractivePromptLease : IDisposable
     private int _closed;
 
     public InteractivePromptDescriptor Descriptor { get; }
+
     public async Task<string> TakeResponseAsync()
     {
         await _completion.Task.ConfigureAwait(false);
