@@ -127,27 +127,6 @@ jobs:
           dotnet restore $env:SOLUTION_FILE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # TEMPORARY: format the updated local client with the pinned tool and export exact source for recovery.
-      - name: TEMP format wrong-token scenario client
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet tool restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $formattedPath = 'tests/RSBot.Bridge.TestClient/Program.cs'
-          dotnet tool run csharpier format $formattedPath
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $encoded = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($formattedPath))
-          $chunkSize = 3800
-          $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
-          for ($index = 0; $index -lt $chunkCount; $index++) {
-            $start = $index * $chunkSize
-            $length = [Math]::Min($chunkSize, $encoded.Length - $start)
-            $chunk = $encoded.Substring($start, $length)
-            $chunkNumber = $index + 1
-            Write-Host "::notice title=Wrong-token client CSharpier chunk ${chunkNumber}::${chunkNumber}/${chunkCount}:$chunk"
-          }
-
       # Stage 4 — Static validation
       - name: Restore local .NET tools and check CSharpier formatting
         id: format

@@ -54,7 +54,10 @@ internal static class Program
                 using (var connection = await ConnectAsync(manifest, wrongToken: true).ConfigureAwait(false))
                 using (var response = await SendAuthenticationAsync(connection).ConfigureAwait(false))
                 {
-                    if (!response.RootElement.TryGetProperty("type", out var type) || type.GetString() != "authenticated")
+                    if (
+                        !response.RootElement.TryGetProperty("type", out var type)
+                        || type.GetString() != "authenticated"
+                    )
                         throw new InvalidDataException("Expected an authentication response.");
                     if (IsSuccess(response.RootElement))
                         throw new InvalidDataException("Server accepted the wrong token.");
@@ -65,7 +68,9 @@ internal static class Program
                         throw new InvalidDataException("Wrong-token response did not use the expected generic error.");
 
                     await ConfirmPeerClosedAsync(connection).ConfigureAwait(false);
-                    Console.WriteLine("PASS: server returned the generic wrong-token rejection and closed the unauthenticated pipe.");
+                    Console.WriteLine(
+                        "PASS: server returned the generic wrong-token rejection and closed the unauthenticated pipe."
+                    );
                 }
                 return 0;
 
