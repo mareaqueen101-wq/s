@@ -139,6 +139,34 @@ internal static class Program
                 return 0;
             }
 
+            case "pending-prompt":
+            {
+                using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+                await AuthenticateAsync(connection).ConfigureAwait(false);
+                var until = DateTime.UtcNow.AddSeconds(8);
+                while (DateTime.UtcNow < until)
+                {
+                    using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(8))
+                        .ConfigureAwait(false);
+                    if (
+                        !message.RootElement.TryGetProperty("type", out var type)
+                        || type.GetString() != "event"
+                        || !message.RootElement.TryGetProperty("event", out var eventName)
+                        || eventName.GetString() != "prompt"
+                    )
+                        continue;
+
+                    var data = message.RootElement.GetProperty("data");
+                    var requestId = data.GetProperty("requestId").GetString();
+                    var kind = data.GetProperty("kind").GetString();
+                    var expiresAtUtc = data.GetProperty("expiresAtUtc").GetString();
+                    Console.WriteLine($"Pending prompt: {requestId} | {kind} | expires {expiresAtUtc}");
+                    return 0;
+                }
+
+                throw new TimeoutException("No pending prompt event was received.");
+            }
+
             case "session-status":
             {
                 using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
@@ -213,7 +241,7 @@ internal static class Program
 
             default:
                 throw new ArgumentException(
-                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, window-controls, or disconnect-during-updates."
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, pending-prompt, window-controls, or disconnect-during-updates."
                 );
         }
     }
@@ -543,7 +571,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

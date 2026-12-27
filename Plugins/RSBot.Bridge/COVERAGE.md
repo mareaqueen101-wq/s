@@ -14,7 +14,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Pipe disconnect/reconnect | Implemented and CI-tested | Integration test disconnects during updates, reconnects, and successfully calls `getStatus`. |
 | Full logs/history | Not implemented | No query/replay/filter command. |
 | Pause/resume control | Not implemented | Paused state is observable; no `pauseBot` or `resumeBot` command. |
-| Client launch, client visibility, clientless mode, disconnect, login, character selection, prompts | Partial | Fixed commands cover client start/show/hide, clientless start/switch, disconnect, saved-account login, and allowlisted character selection. Credential-free session snapshots, character-list events, and one-shot email-code prompt metadata/responses are wired. The test client now offers interactive character selection and hidden-input prompt responses. CI covers routing and broker semantics with fake collaborators, not actual General/client/auth/UI behavior. CAPTCHA stays local because safe challenge-image extraction has not been established. See the Stage 2 acceptance gaps below for exact remaining verification and implementability. |
+| Client launch, client visibility, clientless mode, disconnect, login, character selection, prompts | Partial | Fixed commands cover client start/show/hide, clientless start/switch, disconnect, saved-account login, and allowlisted character selection. Credential-free session snapshots, character-list events, and one-shot email-code prompt metadata/responses are wired. The test client exposes each fixed session command, offers interactive character selection and hidden-input prompt responses, and has a redacted `pending-prompt` scenario to obtain an active prompt ID. CI covers routing and broker semantics with fake collaborators, not actual General/client/auth/UI behavior. CAPTCHA stays local because safe challenge-image extraction has not been established. See the Stage 2 acceptance gaps below for exact remaining verification and implementability. |
 | Profiles, botbase selection, General settings | Not implemented | No profile/configuration query or mutation command. |
 | Training botbase features/configuration | Not implemented | No Training-specific controls or configuration surface. |
 | Skills | Not implemented | No skill query/configuration/action surface. |
@@ -34,7 +34,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Server Information | Not implemented | No server-information query. |
 | Python plugins/automation | Not implemented | No Python plugin management or automation surface. |
 
-## Stages 0–2 CI test coverage
+## Stages 0–3 CI test coverage
 
 `tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. Fake runtime/UI collaborators and a fake typed General controller isolate game state and side effects. Coverage includes authenticated status snapshots, status/stats/log/session/character/prompt events, start/stop and window-control success/repeats, wrong-state and injected failures, shutdown acknowledgement/idempotence, fixed session-command routing/validation, character allowlisting, one-shot prompt correlation, invalid-attempt limits and secret non-echo, missing-General errors, malformed/unsupported command fields, protocol/type errors, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
 
@@ -52,3 +52,7 @@ The credential-free command/API surface, broker, fake-collaborator pipe tests, a
 | Full desktop startup/tray/shutdown behavior relevant to client controls | Main-form lifecycle code is not driven by the headless pipe integration tests; startup splash, tray integration, actual hide/show, and process exit require a graphical Windows process. | **Yes, as a separate Windows desktop validation step.** CI can be extended only if a safe, stable desktop test harness is available. |
 
 The bridge does not expose CAPTCHA data, cookies, saved account credentials, full logs/history, pause/resume, profile/settings mutation, or generic command execution. These are outside Stage 2 scope; their absence is not a CI failure. Stage 2 acceptance should not be described as complete until the implementable Windows checks above are recorded. The same-user CI runner also cannot establish cross-user pipe denial, and no live game/account/server is used in CI.
+
+## Stage 3: local session-control test-client coverage
+
+Stage 3 makes the already-fixed Stage 2 commands invokable from the standalone test client: `startClient`, `showClient`, `hideClient`, `startClientless`, `switchToClientless`, `disconnect`, and `startLogin`. `pending-prompt` exposes only prompt ID, kind, and expiry to support the separate interactive email-code response flow. No bridge protocol, game-window implementation, or old-window behavior was changed. CI compiles the client and exercises server routes with fakes; actual client/session actions remain for the one final live Windows pass described in `TESTING.md`.

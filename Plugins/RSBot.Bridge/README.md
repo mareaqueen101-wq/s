@@ -68,9 +68,19 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario oversized
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario status-events
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario session-status
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario pending-prompt
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario window-controls
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario disconnect-during-updates
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getSessionStatus
+# Session/client controls; the session command response confirms acceptance, not completion:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startClient
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command showClient
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command hideClient
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startClientless
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command switchToClientless
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startLogin
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command disconnect
 # Prompts for the character name, then sends the allowlisted selection request:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command selectCharacter
 # Prompts for a pending prompt ID and reads the email code without echoing it:
@@ -79,7 +89,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command shutdown
 ```
 
-`wrong-token` checks generic rejection, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, `status-events` checks initial snapshots plus `getStatus`, `session-status` checks the clientState snapshot and `getSessionStatus`, `window-controls` performs show/hide/show, and `disconnect-during-updates` reconnects after a mid-stream disconnect. `startBot` and `stopBot` are available with `--command`; use them only in a safe test session. `selectCharacter` asks for the character name interactively. `submitPromptResponse` asks for a pending prompt ID and then reads the confirmation code with `Console.ReadKey(intercept: true)`: the code is not echoed, accepted as an argument, printed in the response, or written to client logs. Run it in a real terminal, not with redirected input. `shutdown` exits OasisBot after acknowledging; invoke it only when you intend to close the app. Start hidden with `OasisBot.exe --start-hidden`; the splash screen still appears, then the main window hides to the tray.
+`wrong-token` checks generic rejection and server closure, `unknown-command` checks an explicit command error, `oversized` sends a frame above the limit and expects a protocol error, `status-events` checks initial snapshots plus `getStatus`, `session-status` checks the clientState snapshot and `getSessionStatus`, `pending-prompt` prints only the request ID, kind, and expiration for one pending prompt event, `window-controls` performs show/hide/show, and `disconnect-during-updates` reconnects after a mid-stream disconnect. `startBot`, `stopBot`, `startClient`, `showClient`, `hideClient`, `startClientless`, `switchToClientless`, `disconnect`, and `startLogin` are available with `--command`; use session-changing controls only in a safe test session. `selectCharacter` asks for the character name interactively. Run `pending-prompt` after a pending login prompt is created to display its redacted ID, then use that ID with `submitPromptResponse`. The scenario does not display email addresses or response data. `submitPromptResponse` asks for a pending prompt ID and then reads the confirmation code with `Console.ReadKey(intercept: true)`: the code is not echoed, accepted as an argument, printed in the response, or written to client logs. Run it in a real terminal, not with redirected input. `shutdown` exits OasisBot after acknowledging; invoke it only when you intend to close the app. Start hidden with `OasisBot.exe --start-hidden`; the splash screen still appears, then the main window hides to the tray.
 
 The Windows Actions workflow runs `tests/RSBot.Bridge.Tests` against the real named-pipe server and production EventManager adapter, using fake runtime/UI collaborators for game state and side effects. These are CI integration tests, not tests in a running game. They cover command framing, authentication, size limits, fixed-field validation, response delivery, snapshots/events, lifecycle/window/session outcomes, prompt correlation and secret non-echo, shutdown acknowledgement, repeated commands, and reconnect. General-to-client execution, real dialog races, process visibility, and actual game transitions still need a local Windows verification; CAPTCHA stays local. Cross-user access denial cannot be verified by the same-user CI process.
 
