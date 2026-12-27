@@ -127,32 +127,6 @@ jobs:
           dotnet restore $env:SOLUTION_FILE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # TEMPORARY Stage 4 formatter recovery: export only the pinned formatter's patch.
-      - name: TEMP format and export Stage 4 source patch
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet tool restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $formattedPaths = @(
-            'Plugins/RSBot.Bridge/BridgeRuntime.cs',
-            'Plugins/RSBot.Bridge/BridgeServer.cs',
-            'tests/RSBot.Bridge.Tests/BridgePipeIntegrationTests.cs'
-          )
-          dotnet tool run csharpier format $formattedPaths
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $patchText = (& git diff --binary --unified=3 -- $formattedPaths) -join "`n"
-          $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($patchText + "`n"))
-          $chunkSize = 3000
-          $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
-          for ($index = 0; $index -lt $chunkCount; $index++) {
-            $start = $index * $chunkSize
-            $length = [Math]::Min($chunkSize, $encoded.Length - $start)
-            $chunk = $encoded.Substring($start, $length)
-            $chunkNumber = $index + 1
-            Write-Host "::notice title=Stage 4 formatter patch chunk ${chunkNumber}::${chunkNumber}/${chunkCount}:$chunk"
-          }
-
       # Stage 4 — Static validation
       - name: Restore local .NET tools and check CSharpier formatting
         id: format

@@ -464,7 +464,14 @@ internal sealed class BridgeServer : IDisposable
                         {
                             Log.Error($"[RSBot.Bridge] {command} snapshot failed: {ex.Message}");
                             await connection
-                                .TryWriteAsync(MakeResponse(requestId, command, false, error: "Snapshot is temporarily unavailable."))
+                                .TryWriteAsync(
+                                    MakeResponse(
+                                        requestId,
+                                        command,
+                                        false,
+                                        error: "Snapshot is temporarily unavailable."
+                                    )
+                                )
                                 .ConfigureAwait(false);
                         }
                         continue;

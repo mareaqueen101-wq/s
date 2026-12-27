@@ -470,22 +470,23 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
     {
         var player = Game.Player;
         var inventory = player?.Inventory;
-        object[] items = inventory == null
-            ? Array.Empty<object>()
-            : inventory
-                .OrderBy(item => item.Slot)
-                .Select(item =>
-                    (object)
-                        new
-                        {
-                            slot = item.Slot,
-                            itemId = item.ItemId,
-                            amount = item.Amount,
-                            plus = item.OptLevel,
-                            durability = item.Durability,
-                        }
-                )
-                .ToArray();
+        object[] items =
+            inventory == null
+                ? Array.Empty<object>()
+                : inventory
+                    .OrderBy(item => item.Slot)
+                    .Select(item =>
+                        (object)
+                            new
+                            {
+                                slot = item.Slot,
+                                itemId = item.ItemId,
+                                amount = item.Amount,
+                                plus = item.OptLevel,
+                                durability = item.Durability,
+                            }
+                    )
+                    .ToArray();
 
         return new
         {
@@ -503,21 +504,22 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
     public object CapturePartyStatus()
     {
         var party = Game.Party;
-        object[] members = party?.Members == null
-            ? Array.Empty<object>()
-            : party.Members
-                .Select(member =>
-                    (object)
-                        new
-                        {
-                            name = member.Name,
-                            level = member.Level,
-                            guild = member.Guild,
-                            healthMana = member.HealthMana,
-                            memberId = member.MemberId,
-                        }
-                )
-                .ToArray();
+        object[] members =
+            party?.Members == null
+                ? Array.Empty<object>()
+                : party
+                    .Members.Select(member =>
+                        (object)
+                            new
+                            {
+                                name = member.Name,
+                                level = member.Level,
+                                guild = member.Guild,
+                                healthMana = member.HealthMana,
+                                memberId = member.MemberId,
+                            }
+                    )
+                    .ToArray();
 
         return new
         {
@@ -532,34 +534,35 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
     public object CaptureQuestStatus()
     {
         var questLog = Game.Player?.QuestLog;
-        object[] activeQuests = questLog?.ActiveQuests == null
-            ? Array.Empty<object>()
-            : questLog.ActiveQuests
-                .OrderBy(entry => entry.Key)
-                .Select(entry =>
-                    (object)
-                        new
-                        {
-                            questId = entry.Key,
-                            type = entry.Value.Type.ToString(),
-                            status = entry.Value.Status.ToString(),
-                            achievementAmount = entry.Value.AchievementAmount,
-                            requiredShareParty = entry.Value.RequiredShareParty,
-                            remainingTime = entry.Value.RemainingTime,
-                            objectives = (entry.Value.Objectives ?? Array.Empty<RSBot.Core.Objects.Quests.QuestObjective>())
-                                .Select(objective =>
-                                    new
+        object[] activeQuests =
+            questLog?.ActiveQuests == null
+                ? Array.Empty<object>()
+                : questLog
+                    .ActiveQuests.OrderBy(entry => entry.Key)
+                    .Select(entry =>
+                        (object)
+                            new
+                            {
+                                questId = entry.Key,
+                                type = entry.Value.Type.ToString(),
+                                status = entry.Value.Status.ToString(),
+                                achievementAmount = entry.Value.AchievementAmount,
+                                requiredShareParty = entry.Value.RequiredShareParty,
+                                remainingTime = entry.Value.RemainingTime,
+                                objectives = (
+                                    entry.Value.Objectives ?? Array.Empty<RSBot.Core.Objects.Quests.QuestObjective>()
+                                )
+                                    .Select(objective => new
                                     {
                                         id = objective.Id,
                                         inProgress = objective.InProgress,
                                         nameId = objective.NameStrId,
                                         tasks = objective.Tasks ?? Array.Empty<uint>(),
-                                    }
-                                )
-                                .ToArray(),
-                        }
-                )
-                .ToArray();
+                                    })
+                                    .ToArray(),
+                            }
+                    )
+                    .ToArray();
 
         return new
         {

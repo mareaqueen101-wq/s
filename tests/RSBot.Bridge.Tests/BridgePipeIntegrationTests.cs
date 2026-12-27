@@ -52,7 +52,15 @@ public sealed class BridgePipeIntegrationTests
         {
             characterName = "TestCharacter",
             gold = 1234UL,
-            items = new[] { new { slot = 17, itemId = 42U, amount = 3 } },
+            items = new[]
+            {
+                new
+                {
+                    slot = 17,
+                    itemId = 42U,
+                    amount = 3,
+                },
+            },
         };
         harness.Runtime.PartySnapshot = new
         {
@@ -72,11 +80,20 @@ public sealed class BridgePipeIntegrationTests
 
         Assert.True(IsSuccess(inventory.RootElement));
         Assert.Equal(1234UL, inventory.RootElement.GetProperty("data").GetProperty("gold").GetUInt64());
-        Assert.Equal(42U, inventory.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("itemId").GetUInt32());
+        Assert.Equal(
+            42U,
+            inventory.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("itemId").GetUInt32()
+        );
         Assert.True(IsSuccess(party.RootElement));
-        Assert.Equal("TestMember", party.RootElement.GetProperty("data").GetProperty("members")[0].GetProperty("name").GetString());
+        Assert.Equal(
+            "TestMember",
+            party.RootElement.GetProperty("data").GetProperty("members")[0].GetProperty("name").GetString()
+        );
         Assert.True(IsSuccess(quests.RootElement));
-        Assert.Equal(9001U, quests.RootElement.GetProperty("data").GetProperty("activeQuests")[0].GetProperty("questId").GetUInt32());
+        Assert.Equal(
+            9001U,
+            quests.RootElement.GetProperty("data").GetProperty("activeQuests")[0].GetProperty("questId").GetUInt32()
+        );
     }
 
     [Fact]
