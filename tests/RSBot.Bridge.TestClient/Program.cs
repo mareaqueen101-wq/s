@@ -228,7 +228,11 @@ internal static class Program
                     new Dictionary<string, object> { ["characterName"] = characterName }
                 )
                 .ConfigureAwait(false);
-            Console.WriteLine(IsSuccess(selection.RootElement) ? "Character selection request accepted." : "Character selection request failed.");
+            Console.WriteLine(
+                IsSuccess(selection.RootElement)
+                    ? "Character selection request accepted."
+                    : "Character selection request failed."
+            );
             return IsSuccess(selection.RootElement) ? 0 : 1;
         }
 
