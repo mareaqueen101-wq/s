@@ -127,37 +127,26 @@ jobs:
           dotnet restore $env:SOLUTION_FILE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # TEMPORARY Stage 4 — use the workflow's exact CSharpier tool to recover the failed file's formatter output.
-      - name: TEMP format bridge tests with workflow CSharpier
-        id: temp_bridge_test_format
+      # TEMPORARY: run the pinned formatter on the test client and return its exact source for local application.
+      - name: TEMP format test client with workflow CSharpier
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           dotnet tool restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $formattedPath = 'tests/RSBot.Bridge.Tests/BridgePipeIntegrationTests.cs'
+          $formattedPath = 'tests/RSBot.Bridge.TestClient/Program.cs'
           dotnet tool run csharpier format $formattedPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $source = [System.IO.File]::ReadAllBytes($formattedPath)
-          $encoded = [Convert]::ToBase64String($source)
+          $encoded = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($formattedPath))
           $chunkSize = 3800
           $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
-          for ($index = 10; $index -lt $chunkCount; $index++) {
+          for ($index = 0; $index -lt $chunkCount; $index++) {
             $start = $index * $chunkSize
             $length = [Math]::Min($chunkSize, $encoded.Length - $start)
             $chunk = $encoded.Substring($start, $length)
             $chunkNumber = $index + 1
-            Write-Host "::notice title=CSharpier output chunk ${chunkNumber}::${chunkNumber}/${chunkCount}:$chunk"
+            Write-Host "::notice title=Test client CSharpier output chunk ${chunkNumber}::${chunkNumber}/${chunkCount}:$chunk"
           }
-
-      - name: TEMP upload formatted bridge tests
-        if: ${{ always() && steps.temp_bridge_test_format.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: stage2-csharpier-formatted-bridge-tests
-          path: tests/RSBot.Bridge.Tests/BridgePipeIntegrationTests.cs
-          if-no-files-found: error
-          retention-days: 1
 
       # Stage 4 — Static validation
       - name: Restore local .NET tools and check CSharpier formatting

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -30,7 +31,11 @@ internal static class Program
             if (options.Scenario != null)
                 return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
 
-            using var response = await SendCommandAsync(manifest, options.Command ?? "getStatus").ConfigureAwait(false);
+            var command = options.Command ?? "getStatus";
+            if (command is "selectCharacter" or "submitPromptResponse")
+                return await RunInteractiveCommandAsync(manifest, command).ConfigureAwait(false);
+
+            using var response = await SendCommandAsync(manifest, command).ConfigureAwait(false);
             Console.WriteLine(response.RootElement.GetRawText());
             return IsSuccess(response.RootElement) ? 0 : 1;
         }
@@ -208,6 +213,107 @@ internal static class Program
         }
     }
 
+    private static async Task<int> RunInteractiveCommandAsync(BridgeManifest manifest, string command)
+    {
+        if (command == "selectCharacter")
+        {
+            Console.Write("Character name: ");
+            var characterName = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(characterName))
+                throw new ArgumentException("A character name is required.");
+
+            using var selection = await SendCommandWithFieldsAsync(
+                    manifest,
+                    command,
+                    new Dictionary<string, object> { ["characterName"] = characterName }
+                )
+                .ConfigureAwait(false);
+            Console.WriteLine(IsSuccess(selection.RootElement) ? "Character selection request accepted." : "Character selection request failed.");
+            return IsSuccess(selection.RootElement) ? 0 : 1;
+        }
+
+        Console.Write("Pending prompt ID: ");
+        var promptId = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(promptId))
+            throw new ArgumentException("A prompt ID is required.");
+
+        var code = ReadSecretResponse();
+        try
+        {
+            using var result = await SendCommandWithFieldsAsync(
+                    manifest,
+                    command,
+                    new Dictionary<string, object> { ["promptId"] = promptId, ["response"] = code }
+                )
+                .ConfigureAwait(false);
+            var accepted = IsSuccess(result.RootElement);
+            Console.WriteLine(accepted ? "Prompt response accepted." : "Prompt response rejected or expired.");
+            return accepted ? 0 : 1;
+        }
+        catch
+        {
+            throw new InvalidOperationException("Prompt response request failed; the response was not displayed.");
+        }
+        finally
+        {
+            code = null;
+        }
+    }
+
+    private static string ReadSecretResponse()
+    {
+        if (Console.IsInputRedirected)
+            throw new InvalidOperationException("Prompt codes must be entered interactively in a terminal.");
+
+        Console.Write("Email confirmation code (input hidden): ");
+        var characters = new char[33];
+        var length = 0;
+        try
+        {
+            while (true)
+            {
+                var key = Console.ReadKey(intercept: true);
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    break;
+                }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (length > 0)
+                        characters[--length] = '\0';
+                    continue;
+                }
+                if (key.Key == ConsoleKey.Escape)
+                {
+                    Console.WriteLine();
+                    throw new OperationCanceledException("Prompt response entry cancelled.");
+                }
+                if (!char.IsControl(key.KeyChar) && length < characters.Length)
+                    characters[length++] = key.KeyChar;
+            }
+
+            if (length is < 1 or > 32)
+                throw new ArgumentException("Prompt code must contain 1-32 characters.");
+            return new string(characters, 0, length);
+        }
+        finally
+        {
+            Array.Clear(characters, 0, characters.Length);
+        }
+    }
+
+    private static async Task<JsonDocument> SendCommandWithFieldsAsync(
+        BridgeManifest manifest,
+        string command,
+        Dictionary<string, object> fields
+    )
+    {
+        using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+        await AuthenticateAsync(connection).ConfigureAwait(false);
+        return await SendCommandOnConnectionAsync(connection, command, fields).ConfigureAwait(false);
+    }
+
     private static async Task<JsonDocument> SendCommandAsync(BridgeManifest manifest, string command)
     {
         using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
@@ -222,20 +328,26 @@ internal static class Program
         return await SendCommandOnConnectionAsync(connection, command).ConfigureAwait(false);
     }
 
-    private static async Task<JsonDocument> SendCommandOnConnectionAsync(PipeConnection connection, string command)
+    private static async Task<JsonDocument> SendCommandOnConnectionAsync(
+        PipeConnection connection,
+        string command,
+        Dictionary<string, object> fields = null
+    )
     {
         var requestId = Guid.NewGuid().ToString("N");
-        await WriteJsonAsync(
-                connection.Writer,
-                new
-                {
-                    version = ProtocolVersion,
-                    type = "command",
-                    requestId,
-                    command,
-                }
-            )
-            .ConfigureAwait(false);
+        var message = new Dictionary<string, object>
+        {
+            ["version"] = ProtocolVersion,
+            ["type"] = "command",
+            ["requestId"] = requestId,
+            ["command"] = command,
+        };
+        if (fields != null)
+        {
+            foreach (var field in fields)
+                message.Add(field.Key, field.Value);
+        }
+        await WriteJsonAsync(connection.Writer, message).ConfigureAwait(false);
 
         var until = DateTime.UtcNow.AddSeconds(8);
         while (DateTime.UtcNow < until)
@@ -409,7 +521,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|window-controls|disconnect-during-updates"
+                        "Usage: --list | --pid <pid> [--command getStatus|startBot|stopBot|showWindow|hideWindow|shutdown|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

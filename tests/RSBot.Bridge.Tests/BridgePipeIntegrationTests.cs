@@ -623,7 +623,9 @@ public sealed class BridgePipeIntegrationTests
                         break;
                     }
                     ClientVisible = request.ClientVisible;
-                    request.Complete(LocalSessionCommandResult.Completed(request.ClientVisible ? "Client shown." : "Client hidden."));
+                    request.Complete(
+                        LocalSessionCommandResult.Completed(request.ClientVisible ? "Client shown." : "Client hidden.")
+                    );
                     break;
                 case LocalSessionCommand.SelectCharacter:
                     if (
