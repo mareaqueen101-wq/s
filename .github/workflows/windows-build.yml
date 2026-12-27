@@ -142,7 +142,7 @@ jobs:
           $encoded = [Convert]::ToBase64String($source)
           $chunkSize = 3800
           $chunkCount = [Math]::Ceiling($encoded.Length / $chunkSize)
-          for ($index = 0; $index -lt $chunkCount; $index++) {
+          for ($index = 10; $index -lt $chunkCount; $index++) {
             $start = $index * $chunkSize
             $length = [Math]::Min($chunkSize, $encoded.Length - $start)
             $chunk = $encoded.Substring($start, $length)
