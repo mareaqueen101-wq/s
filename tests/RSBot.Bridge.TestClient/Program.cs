@@ -571,7 +571,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|startBot|stopBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

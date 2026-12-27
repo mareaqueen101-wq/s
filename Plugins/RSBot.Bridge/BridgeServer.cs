@@ -477,7 +477,7 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
-                    var isLifecycleCommand = command is "startBot" or "stopBot";
+                    var isLifecycleCommand = command is "startBot" or "stopBot" or "pauseBot" or "resumeBot";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isSessionCommand =
                         command

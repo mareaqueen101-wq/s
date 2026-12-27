@@ -36,6 +36,7 @@ Only these case-sensitive commands are accepted:
 - `getQuestStatus` — returns active/completed quest IDs and objective progress metadata; it cannot abandon or accept quests.
 - `startBot` — runs the same connection, bot, and character guards as the main Start/Stop button, in the same order. It is idempotent: an already-running bot is unchanged and produces no button side effects.
 - `stopBot` — uses the same guards and is idempotent. On a real transition, the localized `StopingBot` notification is posted before `Bot.Stop()`, then the localized `Ready` status is posted after a successful stop.
+- `pauseBot` / `resumeBot` — temporarily pause or resume bot ticks without stopping or disconnecting the session. Both require a connected agent server, initialized bot, loaded character, and running bot; repeated requests in the target state are idempotent.
 - `showWindow` / `hideWindow` — show or hide the OasisBot main window on the UI thread; repeated requests are safe.
 - `shutdown` — requests the existing safe app shutdown path (silent config save, managed-instance policy, no forced game-client kill). The bridge acknowledges first, then posts shutdown to the UI thread. It exits the bot process; use deliberately.
 - `getSessionStatus` — returns credential-free General session state, including client running/process ID, clientless/gateway/agent state, login-pending state, and current character names.
@@ -79,6 +80,11 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getPartyStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getQuestStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getSessionStatus
+# Start only in a safe test area; pause/resume require the bot to be running:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command pauseBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command resumeBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command stopBot
 # Session/client controls; the session command response confirms acceptance, not completion:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startClient
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command showClient

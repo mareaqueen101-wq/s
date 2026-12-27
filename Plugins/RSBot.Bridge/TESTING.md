@@ -42,6 +42,21 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: each returns `success: true` with a credential-free, read-only snapshot. Inventory returns gold/slot counts and item IDs/quantities; party returns membership and member summaries; quests returns active/completed IDs and objective metadata. Missing game state is reported in the snapshot, not interpreted as a successful action. No item, quest, or party mutation is performed.
 
+## Stage 5 reversible bot controls (safe test area only)
+
+Use a disposable character/profile with an already selected botbase and stand in a safe area. Starting the bot may move, attack, or consume configured potions; do not run this sequence in a valuable or crowded session.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command startBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command pauseBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command resumeBot
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command stopBot
+```
+
+Expected: all control responses succeed; `getStatus` reports `botPaused: true` between pause and resume, then `false`; stop leaves `botRunning: false`. If the botbase is not safe to run, skip this entire sequence and record it as not run.
+
 ## Client/session controls (only with a disposable test session)
 
 Check state before each action and after its asynchronous state transition. These fixed session commands acknowledge acceptance; `clientState` / `getSessionStatus` provide follow-up state, so do not treat an acknowledgement alone as proof that the game operation completed.

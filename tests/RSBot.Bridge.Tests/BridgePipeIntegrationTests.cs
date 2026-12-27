@@ -118,6 +118,27 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task PauseResumeCommands_AreReversibleAndRepeatedRequestsAreIdempotent()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.BotRunning = true;
+
+        using var pause = await client.SendCommandAsync("pauseBot");
+        using var pauseAgain = await client.SendCommandAsync("pauseBot");
+        using var resume = await client.SendCommandAsync("resumeBot");
+        using var resumeAgain = await client.SendCommandAsync("resumeBot");
+
+        Assert.True(IsSuccess(pause.RootElement));
+        Assert.True(IsSuccess(pauseAgain.RootElement));
+        Assert.True(IsSuccess(resume.RootElement));
+        Assert.True(IsSuccess(resumeAgain.RootElement));
+        Assert.False(harness.Runtime.BotPaused);
+        Assert.Equal(1, harness.Runtime.PauseCalls);
+        Assert.Equal(1, harness.Runtime.ResumeCalls);
+    }
+
+    [Fact]
     public async Task LifecycleCommands_ReturnWrongStateAndFailureResults()
     {
         await using var harness = new BridgeHarness();
@@ -858,6 +879,9 @@ public sealed class BridgePipeIntegrationTests
         public bool BotInitialized { get; set; } = true;
         public bool CharacterLoaded { get; set; } = true;
         public bool BotRunning { get; set; }
+        public bool BotPaused { get; set; }
+        public int PauseCalls { get; private set; }
+        public int ResumeCalls { get; private set; }
         public bool UiAvailable { get; set; } = true;
         public bool WindowVisible { get; set; } = true;
         public Exception UiFailure { get; set; }
@@ -1012,6 +1036,22 @@ public sealed class BridgePipeIntegrationTests
                 return Task.FromResult(new BridgeCommandResult(false, error: "Bot is not initialized."));
             if (!CharacterLoaded)
                 return Task.FromResult(new BridgeCommandResult(false, error: "No character is loaded."));
+
+            if (command is "pauseBot" or "resumeBot")
+            {
+                if (!BotRunning)
+                    return Task.FromResult(new BridgeCommandResult(false, error: "Bot is not running."));
+
+                var pause = command == "pauseBot";
+                if (BotPaused == pause)
+                    return Task.FromResult(new BridgeCommandResult(true));
+                if (pause)
+                    PauseCalls++;
+                else
+                    ResumeCalls++;
+                BotPaused = pause;
+                return Task.FromResult(new BridgeCommandResult(true));
+            }
 
             if (command == "startBot")
             {

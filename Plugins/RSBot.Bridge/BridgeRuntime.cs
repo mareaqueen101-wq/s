@@ -228,6 +228,33 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             return new BridgeCommandResult(false, error: "No character is loaded.");
 
         var bot = Kernel.Bot;
+        if (command is "pauseBot" or "resumeBot")
+        {
+            if (!bot.Running)
+                return new BridgeCommandResult(false, error: "Bot is not running.");
+
+            var pause = command == "pauseBot";
+            if (bot.Paused == pause)
+                return new BridgeCommandResult(true, data: new { message = pause ? "Bot is already paused." : "Bot is already resumed." });
+
+            try
+            {
+                if (pause)
+                    bot.Pause();
+                else
+                    bot.Resume();
+            }
+            catch (Exception ex)
+            {
+                return new BridgeCommandResult(false, error: $"Could not {command}: {ex.Message}");
+            }
+
+            if (bot.Paused != pause)
+                return new BridgeCommandResult(false, error: $"Bot did not {command}.");
+
+            return new BridgeCommandResult(true, data: new { message = pause ? "Bot paused." : "Bot resumed." });
+        }
+
         if (string.Equals(command, "startBot", StringComparison.Ordinal))
         {
             if (bot.Running)
