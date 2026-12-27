@@ -619,17 +619,11 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.SetClientVisible:
                     if (!_clientRunning)
                     {
-                        request.Complete(
-                            LocalSessionCommandResult.Rejected("The game client is not running.")
-                        );
+                        request.Complete(LocalSessionCommandResult.Rejected("The game client is not running."));
                         break;
                     }
                     ClientVisible = request.ClientVisible;
-                    request.Complete(
-                        LocalSessionCommandResult.Completed(
-                            request.ClientVisible ? "Client shown." : "Client hidden."
-                        )
-                    );
+                    request.Complete(LocalSessionCommandResult.Completed(request.ClientVisible ? "Client shown." : "Client hidden."));
                     break;
                 case LocalSessionCommand.SelectCharacter:
                     if (
@@ -638,9 +632,7 @@ public sealed class BridgePipeIntegrationTests
                         || !_characters.Contains(request.CharacterName, StringComparer.Ordinal)
                     )
                     {
-                        request.Complete(
-                            LocalSessionCommandResult.Rejected("Character selection is not available.")
-                        );
+                        request.Complete(LocalSessionCommandResult.Rejected("Character selection is not available."));
                         break;
                     }
                     request.Complete(LocalSessionCommandResult.Completed("Character selection sent."));
@@ -648,9 +640,7 @@ public sealed class BridgePipeIntegrationTests
                 case LocalSessionCommand.Disconnect:
                     if (!_gatewayConnected && !_agentConnected)
                     {
-                        request.Complete(
-                            LocalSessionCommandResult.Rejected("No connected game session is available.")
-                        );
+                        request.Complete(LocalSessionCommandResult.Rejected("No connected game session is available."));
                         break;
                     }
                     _gatewayConnected = false;
@@ -659,14 +649,10 @@ public sealed class BridgePipeIntegrationTests
                     break;
                 case LocalSessionCommand.StartClientless:
                     _clientless = true;
-                    request.Complete(
-                        LocalSessionCommandResult.Completed("Clientless startup accepted.")
-                    );
+                    request.Complete(LocalSessionCommandResult.Completed("Clientless startup accepted."));
                     break;
                 default:
-                    request.Complete(
-                        LocalSessionCommandResult.Rejected("Unsupported fake General command.")
-                    );
+                    request.Complete(LocalSessionCommandResult.Rejected("Unsupported fake General command."));
                     break;
             }
         }
