@@ -446,6 +446,30 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    if (command is "getInventory" or "getPartyStatus" or "getQuestStatus")
+                    {
+                        try
+                        {
+                            var snapshot = command switch
+                            {
+                                "getInventory" => _runtime.CaptureInventory(),
+                                "getPartyStatus" => _runtime.CapturePartyStatus(),
+                                _ => _runtime.CaptureQuestStatus(),
+                            };
+                            await connection
+                                .TryWriteAsync(MakeResponse(requestId, command, true, data: snapshot))
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error($"[RSBot.Bridge] {command} snapshot failed: {ex.Message}");
+                            await connection
+                                .TryWriteAsync(MakeResponse(requestId, command, false, error: "Snapshot is temporarily unavailable."))
+                                .ConfigureAwait(false);
+                        }
+                        continue;
+                    }
+
                     var isLifecycleCommand = command is "startBot" or "stopBot";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isSessionCommand =

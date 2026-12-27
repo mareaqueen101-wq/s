@@ -13,6 +13,9 @@ internal interface IBridgeRuntime
 {
     object CaptureStatus();
     object CaptureCharacterStats();
+    object CaptureInventory();
+    object CapturePartyStatus();
+    object CaptureQuestStatus();
     object CaptureSessionStatus();
     void UpdateSessionStatus(LocalSessionSnapshot status);
     InteractivePromptDescriptor[] CapturePendingPrompts();
@@ -460,6 +463,110 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             maxHealth = player?.MaximumHealth,
             mana = player?.Mana,
             maxMana = player?.MaximumMana,
+        };
+    }
+
+    public object CaptureInventory()
+    {
+        var player = Game.Player;
+        var inventory = player?.Inventory;
+        object[] items = inventory == null
+            ? Array.Empty<object>()
+            : inventory
+                .OrderBy(item => item.Slot)
+                .Select(item =>
+                    (object)
+                        new
+                        {
+                            slot = item.Slot,
+                            itemId = item.ItemId,
+                            amount = item.Amount,
+                            plus = item.OptLevel,
+                            durability = item.Durability,
+                        }
+                )
+                .ToArray();
+
+        return new
+        {
+            characterLoaded = player != null,
+            statusKnown = inventory != null,
+            characterName = player?.Name ?? string.Empty,
+            gold = player?.Gold,
+            usedSlots = inventory?.Count,
+            capacity = inventory?.Capacity,
+            freeSlots = inventory?.FreeSlots,
+            items,
+        };
+    }
+
+    public object CapturePartyStatus()
+    {
+        var party = Game.Party;
+        object[] members = party?.Members == null
+            ? Array.Empty<object>()
+            : party.Members
+                .Select(member =>
+                    (object)
+                        new
+                        {
+                            name = member.Name,
+                            level = member.Level,
+                            guild = member.Guild,
+                            healthMana = member.HealthMana,
+                            memberId = member.MemberId,
+                        }
+                )
+                .ToArray();
+
+        return new
+        {
+            inParty = party?.IsInParty == true,
+            leaderName = party?.Leader?.Name ?? string.Empty,
+            isLeader = party?.Leader?.Name == Game.Player?.Name && Game.Player != null,
+            memberCount = members.Length,
+            members,
+        };
+    }
+
+    public object CaptureQuestStatus()
+    {
+        var questLog = Game.Player?.QuestLog;
+        object[] activeQuests = questLog?.ActiveQuests == null
+            ? Array.Empty<object>()
+            : questLog.ActiveQuests
+                .OrderBy(entry => entry.Key)
+                .Select(entry =>
+                    (object)
+                        new
+                        {
+                            questId = entry.Key,
+                            type = entry.Value.Type.ToString(),
+                            status = entry.Value.Status.ToString(),
+                            achievementAmount = entry.Value.AchievementAmount,
+                            requiredShareParty = entry.Value.RequiredShareParty,
+                            remainingTime = entry.Value.RemainingTime,
+                            objectives = (entry.Value.Objectives ?? Array.Empty<RSBot.Core.Objects.Quests.QuestObjective>())
+                                .Select(objective =>
+                                    new
+                                    {
+                                        id = objective.Id,
+                                        inProgress = objective.InProgress,
+                                        nameId = objective.NameStrId,
+                                        tasks = objective.Tasks ?? Array.Empty<uint>(),
+                                    }
+                                )
+                                .ToArray(),
+                        }
+                )
+                .ToArray();
+
+        return new
+        {
+            characterLoaded = Game.Player != null,
+            statusKnown = questLog != null,
+            activeQuests,
+            completedQuestIds = questLog?.CompletedQuests ?? Array.Empty<uint>(),
         };
     }
 

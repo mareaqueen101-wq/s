@@ -19,10 +19,10 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Training botbase features/configuration | Not implemented | No Training-specific controls or configuration surface. |
 | Skills | Not implemented | No skill query/configuration/action surface. |
 | Protection | Not implemented | No protection settings or controls. |
-| Inventory | Not implemented | No inventory query or actions. |
+| Inventory | Partial | `getInventory` returns a read-only snapshot of gold, slot counts, and item slot/ID/amount/plus/durability. Item use/move/sell/drop are not exposed. |
 | Items | Not implemented | No item search/query or actions. |
-| Party | Not implemented | No party query or actions. |
-| Quests | Not implemented | No quest query or actions. |
+| Party | Partial | `getPartyStatus` returns membership and member summaries. Invite/leave/kick/party settings controls are not exposed. |
+| Quests | Partial | `getQuestStatus` returns active/completed IDs and objective metadata. Accept/abandon/advance controls are not exposed. |
 | Chat | Not implemented | No chat send/receive surface. |
 | Map | Not implemented | No map/entity/navigation surface. |
 | Lure botbase | Not implemented | No Lure-specific controls or configuration. |
@@ -34,7 +34,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Server Information | Not implemented | No server-information query. |
 | Python plugins/automation | Not implemented | No Python plugin management or automation surface. |
 
-## Stages 0–3 CI test coverage
+## Stages 0–4 CI test coverage
 
 `tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. Fake runtime/UI collaborators and a fake typed General controller isolate game state and side effects. Coverage includes authenticated status snapshots, status/stats/log/session/character/prompt events, start/stop and window-control success/repeats, wrong-state and injected failures, shutdown acknowledgement/idempotence, fixed session-command routing/validation, character allowlisting, one-shot prompt correlation, invalid-attempt limits and secret non-echo, missing-General errors, malformed/unsupported command fields, protocol/type errors, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
 
@@ -56,3 +56,7 @@ The bridge does not expose CAPTCHA data, cookies, saved account credentials, ful
 ## Stage 3: local session-control test-client coverage
 
 Stage 3 makes the already-fixed Stage 2 commands invokable from the standalone test client: `startClient`, `showClient`, `hideClient`, `startClientless`, `switchToClientless`, `disconnect`, and `startLogin`. `pending-prompt` exposes only prompt ID, kind, and expiry to support the separate interactive email-code response flow. No bridge protocol, game-window implementation, or old-window behavior was changed. CI compiles the client and exercises server routes with fakes; actual client/session actions remain for the one final live Windows pass described in `TESTING.md`.
+
+## Stage 4: read-only inventory, party, and quest snapshots
+
+The fixed `getInventory`, `getPartyStatus`, and `getQuestStatus` commands return explicit whitelisted snapshots. Inventory reports item identifiers and counts but offers no use/move/sell/drop operation; party and quest commands do not invite/leave/abandon. The pipe suite verifies responses and data correlation with fake snapshots. Real game values are deferred to the one final local Windows pass. `Items` search/configuration, quest mutation, and party controls remain outside this stage.

@@ -44,6 +44,42 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.InventorySnapshot = new
+        {
+            characterName = "TestCharacter",
+            gold = 1234UL,
+            items = new[] { new { slot = 17, itemId = 42U, amount = 3 } },
+        };
+        harness.Runtime.PartySnapshot = new
+        {
+            inParty = true,
+            memberCount = 1,
+            members = new[] { new { name = "TestMember", level = 42 } },
+        };
+        harness.Runtime.QuestSnapshot = new
+        {
+            statusKnown = true,
+            activeQuests = new[] { new { questId = 9001U, status = "InProgress" } },
+        };
+
+        using var inventory = await client.SendCommandAsync("getInventory");
+        using var party = await client.SendCommandAsync("getPartyStatus");
+        using var quests = await client.SendCommandAsync("getQuestStatus");
+
+        Assert.True(IsSuccess(inventory.RootElement));
+        Assert.Equal(1234UL, inventory.RootElement.GetProperty("data").GetProperty("gold").GetUInt64());
+        Assert.Equal(42U, inventory.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("itemId").GetUInt32());
+        Assert.True(IsSuccess(party.RootElement));
+        Assert.Equal("TestMember", party.RootElement.GetProperty("data").GetProperty("members")[0].GetProperty("name").GetString());
+        Assert.True(IsSuccess(quests.RootElement));
+        Assert.Equal(9001U, quests.RootElement.GetProperty("data").GetProperty("activeQuests")[0].GetProperty("questId").GetUInt32());
+    }
+
+    [Fact]
     public async Task StartStopCommands_AreSuccessfulAndRepeatedRequestsAreIdempotent()
     {
         await using var harness = new BridgeHarness();
@@ -843,9 +879,19 @@ public sealed class BridgePipeIntegrationTests
             maxMana = 50,
         };
 
+        public object InventorySnapshot { get; set; } = new { characterLoaded = true, items = Array.Empty<object>() };
+        public object PartySnapshot { get; set; } = new { inParty = false, members = Array.Empty<object>() };
+        public object QuestSnapshot { get; set; } = new { statusKnown = false, activeQuests = Array.Empty<object>() };
+
         public object CaptureStatus() => Status;
 
         public object CaptureCharacterStats() => Stats;
+
+        public object CaptureInventory() => InventorySnapshot;
+
+        public object CapturePartyStatus() => PartySnapshot;
+
+        public object CaptureQuestStatus() => QuestSnapshot;
 
         public object CaptureSessionStatus() => _sessionStatus;
 

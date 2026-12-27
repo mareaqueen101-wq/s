@@ -31,6 +31,9 @@ The server replies with `type: "authenticated"` and `success: true`, or a generi
 Only these case-sensitive commands are accepted:
 
 - `getStatus` — returns process ID, whether a character is loaded, character name (empty before login), bot running/paused state, and botbase name.
+- `getInventory` — returns a read-only snapshot of current character name, gold, inventory slot counts, and item ID/slot/amount/plus/durability values; it cannot use, move, sell, or drop items.
+- `getPartyStatus` — returns whether the current character is in a party and a bounded list of member name, level, guild, health/mana byte, and member ID.
+- `getQuestStatus` — returns active/completed quest IDs and objective progress metadata; it cannot abandon or accept quests.
 - `startBot` — runs the same connection, bot, and character guards as the main Start/Stop button, in the same order. It is idempotent: an already-running bot is unchanged and produces no button side effects.
 - `stopBot` — uses the same guards and is idempotent. On a real transition, the localized `StopingBot` notification is posted before `Bot.Stop()`, then the localized `Ready` status is posted after a successful stop.
 - `showWindow` / `hideWindow` — show or hide the OasisBot main window on the UI thread; repeated requests are safe.
@@ -72,6 +75,9 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario window-controls
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --scenario disconnect-during-updates
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getInventory
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getPartyStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getQuestStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getSessionStatus
 # Session/client controls; the session command response confirms acceptance, not completion:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command startClient

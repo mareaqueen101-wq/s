@@ -30,6 +30,18 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: each scenario prints `PASS` and exits zero. In particular, `wrong-token` must receive the generic `Authentication failed.` response and then confirm that the unauthenticated pipe closes; a bare disconnect is a failure. The status commands print successful JSON responses. `window-controls` exercises OasisBot's own window; after the scenario, verify the old window/tray behavior is unchanged and restore the window to the user's preferred visible state.
 
+## Stage 4 read-only feature snapshots
+
+These reads are safe to repeat and do not perform game actions:
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getInventory
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getQuestStatus
+```
+
+Expected: each returns `success: true` with a credential-free, read-only snapshot. Inventory returns gold/slot counts and item IDs/quantities; party returns membership and member summaries; quests returns active/completed IDs and objective metadata. Missing game state is reported in the snapshot, not interpreted as a successful action. No item, quest, or party mutation is performed.
+
 ## Client/session controls (only with a disposable test session)
 
 Check state before each action and after its asynchronous state transition. These fixed session commands acknowledge acceptance; `clientState` / `getSessionStatus` provide follow-up state, so do not treat an acknowledgement alone as proof that the game operation completed.
