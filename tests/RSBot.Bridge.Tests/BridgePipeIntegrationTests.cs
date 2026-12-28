@@ -777,7 +777,12 @@ public sealed class BridgePipeIntegrationTests
             inParty = true,
             memberCount = 1,
             members = new[] { new { name = "TestMember", level = 42 } },
-            settings = new { expAutoShare = true, itemAutoShare = false, allowInvitations = true },
+            settings = new
+            {
+                expAutoShare = true,
+                itemAutoShare = false,
+                allowInvitations = true,
+            },
         };
         harness.Runtime.QuestSnapshot = new
         {
