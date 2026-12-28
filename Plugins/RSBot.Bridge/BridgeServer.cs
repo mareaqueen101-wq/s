@@ -522,6 +522,7 @@ internal sealed class BridgeServer : IDisposable
                         command
                         is "getInventory"
                             or "getPickupSettings"
+                            or "getShoppingSettings"
                             or "getPartyStatus"
                             or "getQuestStatus"
                             or "getMapStatus"
@@ -547,6 +548,7 @@ internal sealed class BridgeServer : IDisposable
                             {
                                 "getInventory" => _runtime.CaptureInventory(),
                                 "getPickupSettings" => _runtime.CapturePickupSettings(),
+                                "getShoppingSettings" => _runtime.CaptureShoppingSettings(),
                                 "getPartyStatus" => _runtime.CapturePartyStatus(),
                                 "getQuestStatus" => _runtime.CaptureQuestStatus(),
                                 "getMapStatus" => _runtime.CaptureMapStatus(),

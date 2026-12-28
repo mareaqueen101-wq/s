@@ -19,6 +19,7 @@ internal interface IBridgeRuntime
     object CaptureCharacterStats();
     object CaptureInventory();
     object CapturePickupSettings();
+    object CaptureShoppingSettings();
     object CapturePartyStatus();
     object CaptureQuestStatus();
     object CaptureMapStatus();
@@ -2161,6 +2162,45 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 pickup.UseAbilityPet,
             },
             filters,
+        };
+    }
+
+    public object CaptureShoppingSettings()
+    {
+        var player = Game.Player;
+        var shopping = PlayerConfig.Profile.Shopping;
+        var sellFilters = (shopping.SellList ?? new List<string>())
+            .Where(codeName => !string.IsNullOrWhiteSpace(codeName))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(codeName => codeName, StringComparer.Ordinal)
+            .Take(512)
+            .ToArray();
+        var storeFilters = (shopping.StoreList ?? new List<string>())
+            .Where(codeName => !string.IsNullOrWhiteSpace(codeName))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(codeName => codeName, StringComparer.Ordinal)
+            .Take(512)
+            .ToArray();
+
+        return new
+        {
+            statusKnown = player != null,
+            characterName = player?.Name ?? string.Empty,
+            enabled = shopping.Enabled,
+            repairGear = shopping.RepairGear,
+            sellPetItems = shopping.SellPetItems,
+            storePetItems = shopping.StorePetItems,
+            sellFilters,
+            storeFilters,
+            configuredPurchaseRows = ShoppingManager.ShoppingList?.Count ?? 0,
+            selectedShopGroups = new
+            {
+                accessory = Math.Min(shopping.AccessoryGroup?.Count ?? 0, 128),
+                potion = Math.Min(shopping.PotionGroup?.Count ?? 0, 128),
+                protector = Math.Min(shopping.ProtectorGroup?.Count ?? 0, 128),
+                stable = Math.Min(shopping.StableGroup?.Count ?? 0, 128),
+                weapon = Math.Min(shopping.WeaponGroup?.Count ?? 0, 128),
+            },
         };
     }
 

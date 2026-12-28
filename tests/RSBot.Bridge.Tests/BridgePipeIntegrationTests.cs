@@ -299,6 +299,34 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ShoppingSettingsQuery_ReturnsBoundedFakeConfiguration()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.ShoppingSnapshot = new
+        {
+            statusKnown = true,
+            characterName = "TestCharacter",
+            enabled = true,
+            repairGear = false,
+            sellFilters = new[] { "ITEM_TEST_SELL" },
+            storeFilters = Array.Empty<string>(),
+            configuredPurchaseRows = 2,
+            selectedShopGroups = new { potion = 1 },
+        };
+
+        using var response = await client.SendCommandAsync("getShoppingSettings");
+
+        Assert.True(IsSuccess(response.RootElement));
+        var data = response.RootElement.GetProperty("data");
+        Assert.True(data.GetProperty("statusKnown").GetBoolean());
+        Assert.Equal("TestCharacter", data.GetProperty("characterName").GetString());
+        Assert.True(data.GetProperty("enabled").GetBoolean());
+        Assert.Equal("ITEM_TEST_SELL", data.GetProperty("sellFilters")[0].GetString());
+        Assert.Equal(2, data.GetProperty("configuredPurchaseRows").GetInt32());
+    }
+
+    [Fact]
     public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -1838,6 +1866,12 @@ public sealed class BridgePipeIntegrationTests
 
         public object InventorySnapshot { get; set; } = new { characterLoaded = true, items = Array.Empty<object>() };
         public object PickupSnapshot { get; set; } = new { statusKnown = false, filters = Array.Empty<object>() };
+        public object ShoppingSnapshot { get; set; } = new
+        {
+            statusKnown = false,
+            sellFilters = Array.Empty<string>(),
+            storeFilters = Array.Empty<string>(),
+        };
         public object PartySnapshot { get; set; } = new { inParty = false, members = Array.Empty<object>() };
         public object QuestSnapshot { get; set; } = new { statusKnown = false, activeQuests = Array.Empty<object>() };
         public object MapSnapshot { get; set; } = new { characterLoaded = false, statusKnown = false };
@@ -1856,6 +1890,8 @@ public sealed class BridgePipeIntegrationTests
         public object CaptureInventory() => InventorySnapshot;
 
         public object CapturePickupSettings() => PickupSnapshot;
+
+        public object CaptureShoppingSettings() => ShoppingSnapshot;
 
         public object CapturePartyStatus() => PartySnapshot;
 

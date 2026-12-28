@@ -116,6 +116,7 @@ public partial class Main : DoubleBufferedControl
     {
         EventManager.SubscribeEvent("OnLoadGameData", OnLoadGameData);
         EventManager.SubscribeEvent("OnEnterGame", LoadSettings);
+        EventManager.SubscribeEvent("OnBridgePickupSettingsChanged", LoadSettings);
     }
 
     /// <summary>
