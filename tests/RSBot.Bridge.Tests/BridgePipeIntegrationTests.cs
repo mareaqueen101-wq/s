@@ -221,6 +221,46 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task PickupSettingMutation_IsAllowlistedSavedAndRequiresStoppedLoadedCharacter()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var update = await client.SendCommandAsync(
+            "setPickupSetting",
+            new() { ["setting"] = "pickupGold", ["value"] = "false" }
+        );
+        using var unknown = await client.SendCommandAsync(
+            "setPickupSetting",
+            new() { ["setting"] = "arbitraryProperty", ["value"] = "true" }
+        );
+        using var invalidValue = await client.SendCommandAsync(
+            "setPickupSetting",
+            new() { ["setting"] = "pickupGold", ["value"] = "sometimes" }
+        );
+
+        Assert.True(IsSuccess(update.RootElement));
+        Assert.False(IsSuccess(unknown.RootElement));
+        Assert.False(IsSuccess(invalidValue.RootElement));
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setPickupSetting.pickupGold"]);
+
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync(
+            "setPickupSetting",
+            new() { ["setting"] = "pickupGold", ["value"] = "true" }
+        );
+        Assert.False(IsSuccess(running.RootElement));
+
+        harness.Runtime.BotRunning = false;
+        harness.Runtime.CharacterLoaded = false;
+        using var unloaded = await client.SendCommandAsync(
+            "setPickupSetting",
+            new() { ["setting"] = "pickupGold", ["value"] = "true" }
+        );
+        Assert.False(IsSuccess(unloaded.RootElement));
+    }
+
+    [Fact]
     public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -2094,6 +2134,37 @@ public sealed class BridgePipeIntegrationTests
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
+                case "setPickupSetting":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
+                    if (BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Stop the bot before changing pickup settings.")
+                        );
+                    if (
+                        settingName
+                        is not "pickupGold"
+                            and not "pickupRareItems"
+                            and not "pickupBlueItems"
+                            and not "pickupQuestItems"
+                            and not "pickupAnyEquips"
+                            and not "pickupEverything"
+                            and not "pickupWhileBotting"
+                            and not "pickupInBerzerk"
+                            and not "justPickMyItems"
+                            and not "useAbilityPet"
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Pickup setting is not allowlisted.")
+                        );
+                    if (!bool.TryParse(settingValue, out var pickupBoolean))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "value must be true or false."));
+                    PlayerSettings[$"{command}.{settingName}"] = pickupBoolean.ToString().ToLowerInvariant();
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                     );
                 case "setTrainingSetting":
                 case "setSkillSetting":

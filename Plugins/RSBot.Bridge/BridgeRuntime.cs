@@ -569,11 +569,16 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             return new BridgeCommandResult(false, error: "A loaded character is required to change player settings.");
 
         var requiresStoppedBot =
-            command is "setTrainingArea" or "setWalkbackScript" or "setAttackSkills" or "setBuffSkills";
+            command
+            is "setTrainingArea"
+                or "setWalkbackScript"
+                or "setAttackSkills"
+                or "setBuffSkills"
+                or "setPickupSetting";
         if (requiresStoppedBot && Kernel.Bot?.Running == true)
             return new BridgeCommandResult(
                 false,
-                error: "Stop the bot before changing training area, script, or skill lists."
+                error: "Stop the bot before changing training area, script, skill lists, or pickup behavior."
             );
 
         var settingApplied = false;
@@ -588,7 +593,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     }
                     if (requiresStoppedBot && Kernel.Bot?.Running == true)
                     {
-                        error = "Stop the bot before changing training area, script, or skill lists.";
+                        error = "Stop the bot before changing training area, script, skill lists, or pickup behavior.";
                         return new UiActionResult(translationFound: true);
                     }
 
@@ -603,6 +608,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             out error
                         ),
                         "setBuffSkills" => TryApplySkillSelection(settingName, settingValue, isBuffs: true, out error),
+                        "setPickupSetting" => TryApplyPickupSetting(settingName, settingValue, out error),
                         _ => TryApplyPlayerSetting(command, settingName, settingValue, out error),
                     };
                     if (!applied)
@@ -618,6 +624,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             "setTrainingSetting" or "setTrainingArea" or "setWalkbackScript" =>
                                 "OnBridgeTrainingSettingsChanged",
                             "setSkillSetting" => "OnBridgeSkillSettingsChanged",
+                            "setPickupSetting" => "OnBridgePickupSettingsChanged",
                             "setAttackSkills" or "setBuffSkills" => "OnBridgeSkillSelectionChanged",
                             _ => "OnBridgeProtectionSettingsChanged",
                         }
@@ -874,6 +881,57 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             }
             skillIds.Add(id);
         }
+        return true;
+    }
+
+    private static bool TryApplyPickupSetting(string settingName, string value, out string error)
+    {
+        error = string.Empty;
+        if (!bool.TryParse(value, out var enabled))
+        {
+            error = "value must be true or false.";
+            return false;
+        }
+
+        var pickup = PlayerConfig.Profile.Pickup;
+        switch (settingName)
+        {
+            case "pickupGold":
+                pickup.PickupGold = enabled;
+                break;
+            case "pickupRareItems":
+                pickup.PickupRareItems = enabled;
+                break;
+            case "pickupBlueItems":
+                pickup.PickupBlueItems = enabled;
+                break;
+            case "pickupQuestItems":
+                pickup.PickupQuestItems = enabled;
+                break;
+            case "pickupAnyEquips":
+                pickup.PickupAnyEquips = enabled;
+                break;
+            case "pickupEverything":
+                pickup.PickupEverything = enabled;
+                break;
+            case "pickupWhileBotting":
+                pickup.PickupWhileBotting = enabled;
+                pickup.PickupWhileAttacking = enabled;
+                break;
+            case "pickupInBerzerk":
+                pickup.PickupInBerzerk = enabled;
+                break;
+            case "justPickMyItems":
+                pickup.JustPickMyItems = enabled;
+                break;
+            case "useAbilityPet":
+                pickup.UseAbilityPet = enabled;
+                break;
+            default:
+                error = "Unsupported pickup setting.";
+                return false;
+        }
+
         return true;
     }
 
