@@ -11,6 +11,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.Objects.Spawn;
 using RSBot.Statistics.Stats;
 
 namespace RSBot.Bridge;
@@ -415,6 +416,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "invitePartyMember":
+                    return await InvitePartyMemberAsync(settingName, token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -545,6 +549,71 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             return new BridgeCommandResult(false, error: "The main window did not apply botbase selection.");
         }
+    }
+
+    private async Task<BridgeCommandResult> InvitePartyMemberAsync(
+        string targetName,
+        CancellationToken token
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(targetName)
+            || targetName.Length > 64
+            || targetName != targetName.Trim()
+            || targetName.Any(char.IsControl)
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "Target player name is invalid or too long."
+            );
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (Game.Player == null)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A loaded character is required to invite a player."
+                        );
+                    if (Kernel.Bot?.Running == true)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Stop the bot before inviting a party member."
+                        );
+                    var party = Game.Party;
+                    if (party?.IsInParty != true || !party.IsLeader || !party.CanInvite)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "The current party must be active, led by this character, and accepting invites."
+                        );
+                    if (party.GetMemberByName(targetName) != null)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Target player is already in the current party."
+                        );
+                    if (!SpawnManager.TryGetEntities<SpawnedPlayer>(out var players))
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Current visible players are unavailable."
+                        );
+                    var matches = players
+                        .Where(player =>
+                            string.Equals(player.Name, targetName, StringComparison.Ordinal)
+                        )
+                        .Take(2)
+                        .ToArray();
+                    if (matches.Length != 1)
+                        return new BridgeCommandResult(
+                            false,
+                            error: matches.Length == 0
+                                ? "Target player is not currently visible by that exact name."
+                                : "Target player name is ambiguous among visible players."
+                        );
+                    party.Invite(matches[0].UniqueId);
+                    return new BridgeCommandResult(true, data: new { accepted = true, targetName });
+                },
+                token
+            )
+            .ConfigureAwait(false);
     }
 
     private async Task<BridgeCommandResult> SetQuestTrackingAsync(

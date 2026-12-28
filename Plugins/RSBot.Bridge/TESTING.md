@@ -159,7 +159,7 @@ No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitatio
 
 ### Reversible Party settings and leave action
 
-For the final local Windows checklist only (not during Stage 7), use a loaded disposable character with the bot stopped. Record the saved experience/item-share and invitation toggles from `getPartyStatus`, then test each fixed boolean and restore the original values. `leaveParty` is also deferred to that checklist and must only be tested in a disposable party; it targets only the current character and is not a test to run against a normal party.
+For the final local Windows checklist only (not during Stage 7), use a loaded disposable character with the bot stopped. Record the saved experience/item-share and invitation toggles from `getPartyStatus`, then test each fixed boolean and restore the original values. `leaveParty` and `invitePartyMember` are also deferred to that checklist and must only be tested with a disposable party and a controlled test character currently visible in-world. Leave affects only the current character; invite requires leader/invite permission and targets one unique exact visible name. Do not run either against a normal party or an uncontrolled player.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
@@ -167,7 +167,9 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting itemAutoShare --value false
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting allowInvitations --value false
 # Restore the exact expAutoShare, itemAutoShare, and allowInvitations booleans recorded above.
-# Only in a disposable test party, verify current-party leave once:
+# Only in a disposable test party, replace the literal with your controlled visible test player's exact name:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command invitePartyMember --setting "ControlledTestPlayer"
+# Then verify current-party leave once.
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command leaveParty
 ```
 

@@ -1709,6 +1709,74 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task PartyInvite_RequiresLeaderAndOneExactVisibleTarget()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        using var noParty = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.False(IsSuccess(noParty.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyInviteCalls);
+
+        harness.Runtime.PartyInParty = true;
+        harness.Runtime.PartyIsLeader = true;
+        harness.Runtime.PartyCanInvite = true;
+        harness.Runtime.VisiblePlayers.Add("VisibleTarget");
+
+        using var invite = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.True(IsSuccess(invite.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+        Assert.Equal("VisibleTarget", Assert.Single(harness.Runtime.InvitedPlayers));
+
+        harness.Runtime.VisiblePlayers.Add("VisibleTarget");
+        using var ambiguous = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.False(IsSuccess(ambiguous.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+
+        harness.Runtime.VisiblePlayers.RemoveAt(1);
+        using var wrongCase = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "visibletarget" }
+        );
+        Assert.False(IsSuccess(wrongCase.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+
+        harness.Runtime.PartyMemberNames.Add("VisibleTarget");
+        using var alreadyMember = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.False(IsSuccess(alreadyMember.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+
+        harness.Runtime.PartyMemberNames.Clear();
+        harness.Runtime.BotRunning = true;
+        using var botRunning = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.False(IsSuccess(botRunning.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+
+        harness.Runtime.BotRunning = false;
+        harness.Runtime.PartyIsLeader = false;
+        using var notLeader = await client.SendCommandAsync(
+            "invitePartyMember",
+            new() { ["setting"] = "VisibleTarget" }
+        );
+        Assert.False(IsSuccess(notLeader.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyInviteCalls);
+    }
+
+    [Fact]
     public async Task LeaveParty_RequiresLoadedCharacterStoppedBotAndCurrentParty()
     {
         await using var harness = new BridgeHarness();
@@ -2404,6 +2472,12 @@ public sealed class BridgePipeIntegrationTests
         public bool BotInitialized { get; set; } = true;
         public bool CharacterLoaded { get; set; } = true;
         public bool PartyInParty { get; set; }
+        public bool PartyIsLeader { get; set; }
+        public bool PartyCanInvite { get; set; }
+        public List<string> VisiblePlayers { get; } = new();
+        public List<string> PartyMemberNames { get; } = new();
+        public List<string> InvitedPlayers { get; } = new();
+        public int PartyInviteCalls { get; private set; }
         public int PartyLeaveCalls { get; private set; }
         public bool BotRunning { get; set; }
         public bool BotPaused { get; set; }
@@ -2743,6 +2817,28 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "invitePartyMember":
+                    if (!CharacterLoaded || BotRunning || !PartyInParty || !PartyIsLeader || !PartyCanInvite)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Party invitation preconditions failed.")
+                        );
+                    var exactMatches = VisiblePlayers
+                        .Where(name => string.Equals(name, settingName, StringComparison.Ordinal))
+                        .Take(2)
+                        .ToArray();
+                    if (PartyMemberNames.Contains(settingName, StringComparer.Ordinal))
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Target player is already in the party.")
+                        );
+                    if (exactMatches.Length != 1)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Target player is not uniquely visible.")
+                        );
+                    PartyInviteCalls++;
+                    InvitedPlayers.Add(settingName);
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { accepted = true, targetName = settingName })
+                    );
                 case "createProfile":
                     if (
                         !ProfileManager.IsValidProfileName(profileName)

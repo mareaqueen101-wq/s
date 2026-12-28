@@ -485,6 +485,7 @@ internal sealed class BridgeServer : IDisposable
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
+                        "invitePartyMember" => new[] { "setting" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -689,6 +690,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "invitePartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
@@ -801,6 +803,28 @@ internal sealed class BridgeServer : IDisposable
                     {
                         await connection
                             .TryWriteAsync(MakeResponse(requestId, command, false, error: "botbaseName is required."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "invitePartyMember"
+                        && (
+                            string.IsNullOrWhiteSpace(settingName)
+                            || settingName.Length > 64
+                            || settingName != settingName.Trim()
+                            || settingName.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be an exact visible player name."
+                                )
+                            )
                             .ConfigureAwait(false);
                         continue;
                     }
@@ -1009,6 +1033,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "invitePartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
