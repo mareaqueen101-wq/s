@@ -218,7 +218,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 .ConfigureAwait(false);
             return leaveResult.Succeeded && leaveRequested
                 ? new BridgeCommandResult(true, data: new { accepted = true, action = "leaveParty" })
-                : new BridgeCommandResult(false, error: "Party state changed or the leave request could not be dispatched.");
+                : new BridgeCommandResult(
+                    false,
+                    error: "Party state changed or the leave request could not be dispatched."
+                );
         }
 
         var eventName = command switch

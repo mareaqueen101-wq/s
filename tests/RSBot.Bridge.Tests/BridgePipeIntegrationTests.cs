@@ -2645,7 +2645,10 @@ public sealed class BridgePipeIntegrationTests
                 case "leaveParty":
                     if (!CharacterLoaded || BotRunning || !PartyInParty)
                         return Task.FromResult(
-                            new BridgeCommandResult(false, error: "A loaded character, stopped bot, and active party are required.")
+                            new BridgeCommandResult(
+                                false,
+                                error: "A loaded character, stopped bot, and active party are required."
+                            )
                         );
                     PartyLeaveCalls++;
                     PartyInParty = false;
