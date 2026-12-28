@@ -40,7 +40,7 @@ Only these case-sensitive commands are accepted:
 - `getQuestStatus` — returns active/completed quest IDs, objective progress metadata, and the locally tracked quest IDs; it cannot abandon or accept quests.
 - `getMapStatus` — returns the loaded character's region/position/world/layer and collision-detection state only; it does not expose map tiles or entities and cannot move the character.
 - `getLureSettings` / `getTradeSettings` — return fixed persisted scalar snapshots, with script paths, route contents, and trace-target names redacted; they do not start botbases or execute transactions.
-- `getStatisticsStatus` — returns current character counters and persisted Statistics display filters; no stat points are spent and process-local rate baselines are not claimed.
+- `getStatisticsStatus` — returns current character counters, persisted Statistics display filters, and cached per-hour rates plus session-gain counters published by the existing Statistics window only when its last refresh is at most 10 seconds old. It reads a bounded, character-bound cache without advancing calculators; values are unavailable if the UI has not recently sampled them. It does not reset calculators or spend stat points.
 - `getMultiCharacterStatus` — returns sanitized managed-instance status and aggregate counts, excluding account names, character IDs, and local configuration paths. It cannot start/stop managed processes.
 - `getServerInformation` — returns this process's current joined-server name, port, client type, and readiness only; it does not expose login credentials or control the server list.
 - `getCommandCenterStatus` / `getPythonPluginStatus` — return fixed configuration summaries only; no free-form command, chat command, or Python execution is supported.

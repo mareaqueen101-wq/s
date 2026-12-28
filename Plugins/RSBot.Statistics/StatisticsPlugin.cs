@@ -1,4 +1,4 @@
-﻿using RSBot.Core.Plugins;
+using RSBot.Core.Plugins;
 using RSBot.Statistics.Stats;
 
 namespace RSBot.Statistics
@@ -12,6 +12,6 @@ namespace RSBot.Statistics
             CalculatorRegistry.Initialize();
         }
 
-        public void OnLoadCharacter() { }
+        public void OnLoadCharacter() => StatisticsRateSnapshot.Invalidate();
     }
 }

@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Timers;
@@ -222,13 +223,24 @@ public partial class Main : DoubleBufferedControl
     /// </summary>
     private void UpdateStatistics()
     {
+        var liveValues = new Dictionary<string, object>(StringComparer.Ordinal);
+        var sessionGains = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (ListViewItem item in lvStatistics.Items)
         {
             var calculator = (IStatisticCalculator)item?.Tag;
 
-            if (calculator != null)
-                item.SubItems[1].Text = string.Format(calculator.ValueFormat, calculator.GetValue());
+            if (calculator == null)
+                continue;
+
+            var value = calculator.GetValue();
+            item.SubItems[1].Text = string.Format(calculator.ValueFormat, value);
+            if (calculator.UpdateType == UpdateType.Live)
+                liveValues[calculator.Name] = value;
+            else
+                sessionGains[calculator.Name] = value;
         }
+
+        StatisticsRateSnapshot.Publish(Game.Player?.Name, liveValues, sessionGains);
     }
 
     /// <summary>
@@ -306,6 +318,7 @@ public partial class Main : DoubleBufferedControl
         foreach (var calculator in CalculatorRegistry.Calculators)
             calculator.Reset();
 
+        StatisticsRateSnapshot.Invalidate();
         PopulateStatisticsList();
         _initialReset = false;
     }

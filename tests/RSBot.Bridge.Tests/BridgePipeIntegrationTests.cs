@@ -12,6 +12,7 @@ using RSBot.Bridge;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Statistics.Stats;
 using Xunit;
 
 namespace RSBot.Bridge.Tests;
@@ -189,6 +190,38 @@ public sealed class BridgePipeIntegrationTests
             StringComparison.Ordinal
         );
         Assert.Equal(0, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
+    public void StatisticsRateSnapshot_ReadsPublishedValuesWithoutChangingThem()
+    {
+        StatisticsRateSnapshot.Publish(
+            "TestCharacter",
+            new Dictionary<string, object>
+            {
+                ["GoldPerHour"] = 1250L,
+                ["EXPPerHour"] = 2.5d,
+                ["NotAScalar"] = new object(),
+            },
+            new Dictionary<string, object> { ["Gold"] = 8000L, ["Kills"] = 15 }
+        );
+
+        using var first = JsonDocument.Parse(JsonSerializer.Serialize(StatisticsRateSnapshot.Capture("TestCharacter")));
+        using var second = JsonDocument.Parse(
+            JsonSerializer.Serialize(StatisticsRateSnapshot.Capture("TestCharacter"))
+        );
+        Assert.True(first.RootElement.GetProperty("statusKnown").GetBoolean());
+        var rates = first.RootElement.GetProperty("ratesPerHour");
+        Assert.Equal(1250, rates.GetProperty("GoldPerHour").GetInt64());
+        Assert.Equal(2.5, rates.GetProperty("EXPPerHour").GetDouble());
+        Assert.False(rates.TryGetProperty("NotAScalar", out _));
+        Assert.Equal(8000, first.RootElement.GetProperty("sessionGains").GetProperty("Gold").GetInt64());
+        Assert.Equal(first.RootElement.GetRawText(), second.RootElement.GetRawText());
+        using var otherCharacter = JsonDocument.Parse(
+            JsonSerializer.Serialize(StatisticsRateSnapshot.Capture("OtherCharacter"))
+        );
+        Assert.False(otherCharacter.RootElement.GetProperty("statusKnown").GetBoolean());
+        StatisticsRateSnapshot.Invalidate();
     }
 
     [Fact]
@@ -726,6 +759,12 @@ public sealed class BridgePipeIntegrationTests
             statusKnown = true,
             level = 42,
             skillPoints = 900U,
+            sessionStatistics = new
+            {
+                statusKnown = true,
+                ratesPerHour = new { GoldPerHour = 1250 },
+                sessionGains = new { Gold = 8000 },
+            },
         };
         harness.Runtime.MultiCharacterSnapshot = new
         {
@@ -759,6 +798,11 @@ public sealed class BridgePipeIntegrationTests
             using var response = await client.SendCommandAsync(command);
             Assert.True(IsSuccess(response.RootElement));
         }
+
+        using var statistics = await client.SendCommandAsync("getStatisticsStatus");
+        var sessionStatistics = statistics.RootElement.GetProperty("data").GetProperty("sessionStatistics");
+        Assert.Equal(1250, sessionStatistics.GetProperty("ratesPerHour").GetProperty("GoldPerHour").GetInt32());
+        Assert.Equal(8000, sessionStatistics.GetProperty("sessionGains").GetProperty("Gold").GetInt32());
 
         using var logs = await client.SendCommandAsync("getRecentLogs");
         Assert.True(IsSuccess(logs.RootElement));

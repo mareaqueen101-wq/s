@@ -11,6 +11,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Skill;
+using RSBot.Statistics.Stats;
 
 namespace RSBot.Bridge;
 
@@ -2947,6 +2948,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             skillPoints = player?.SkillPoints,
             unspentStatPoints = player?.StatPoints,
             gold = player?.Gold,
+            sessionStatistics = StatisticsRateSnapshot.Capture(Game.Ready ? player?.Name : null),
             statistics = new
             {
                 expPerHour = statistics.EXPPerHour,
