@@ -464,6 +464,50 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ShoppingSettingMutation_IsAllowlistedAndRequiresStoppedCharacter()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var enabled = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "enabled", ["value"] = "true" }
+        );
+        using var repair = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "repairGear", ["value"] = "false" }
+        );
+        using var storePet = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "storePetItems", ["value"] = "true" }
+        );
+        using var invalidSetting = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "buyNow", ["value"] = "true" }
+        );
+        using var invalidValue = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "sellPetItems", ["value"] = "on" }
+        );
+
+        Assert.True(IsSuccess(enabled.RootElement));
+        Assert.True(IsSuccess(repair.RootElement));
+        Assert.True(IsSuccess(storePet.RootElement));
+        Assert.Equal("true", harness.Runtime.PlayerSettings["shopping.enabled"]);
+        Assert.Equal("false", harness.Runtime.PlayerSettings["shopping.repairGear"]);
+        Assert.Equal("true", harness.Runtime.PlayerSettings["shopping.storePetItems"]);
+        Assert.False(IsSuccess(invalidSetting.RootElement));
+        Assert.False(IsSuccess(invalidValue.RootElement));
+
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync(
+            "setShoppingSetting",
+            new() { ["setting"] = "enabled", ["value"] = "false" }
+        );
+        Assert.False(IsSuccess(running.RootElement));
+    }
+
+    [Fact]
     public async Task ShoppingListEntryMutation_UsesFixedCommandAndRequiresStoppedCharacter()
     {
         await using var harness = new BridgeHarness();
@@ -2457,6 +2501,23 @@ public sealed class BridgePipeIntegrationTests
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
+                case "setShoppingSetting":
+                    if (!CharacterLoaded || BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character and stopped bot are required.")
+                        );
+                    if (
+                        settingName is not "enabled" and not "repairGear" and not "sellPetItems" and not "storePetItems"
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Shopping setting is unsupported.")
+                        );
+                    if (!bool.TryParse(settingValue, out var shoppingEnabled))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Shopping value is invalid."));
+                    PlayerSettings[$"shopping.{settingName}"] = shoppingEnabled.ToString().ToLowerInvariant();
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { setting = settingName, value = shoppingEnabled })
                     );
                 case "setShoppingListEntry":
                     if (!CharacterLoaded || BotRunning)

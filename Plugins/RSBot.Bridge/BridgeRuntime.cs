@@ -377,6 +377,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingFilter":
                     return await SetShoppingFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setShoppingSetting":
+                    return await SetShoppingSettingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
@@ -633,6 +636,95 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                     EventManager.FireEvent("OnBridgeShoppingSettingsChanged");
                     return new BridgeCommandResult(true, data: new { operation, codeName });
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SetShoppingSettingAsync(
+        string setting,
+        string value,
+        CancellationToken token
+    )
+    {
+        if (setting is not "enabled" and not "repairGear" and not "sellPetItems" and not "storePetItems")
+            return new BridgeCommandResult(false, error: "Shopping setting is unsupported.");
+        if (!bool.TryParse(value, out var enabled))
+            return new BridgeCommandResult(false, error: "Shopping setting value must be true or false.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (Game.Player == null || Kernel.Bot?.Running == true || ShoppingManager.Running)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A loaded character and stopped bot/shop manager are required."
+                        );
+
+                    var shopping = PlayerConfig.Profile.Shopping;
+                    var oldValue = setting switch
+                    {
+                        "enabled" => shopping.Enabled,
+                        "repairGear" => shopping.RepairGear,
+                        "sellPetItems" => shopping.SellPetItems,
+                        "storePetItems" => shopping.StorePetItems,
+                        _ => false,
+                    };
+                    var oldManagerValue = setting switch
+                    {
+                        "enabled" => ShoppingManager.Enabled,
+                        "repairGear" => ShoppingManager.RepairGear,
+                        "sellPetItems" => ShoppingManager.SellPetItems,
+                        "storePetItems" => ShoppingManager.StorePetItems,
+                        _ => false,
+                    };
+                    switch (setting)
+                    {
+                        case "enabled":
+                            shopping.Enabled = enabled;
+                            ShoppingManager.Enabled = enabled;
+                            break;
+                        case "repairGear":
+                            shopping.RepairGear = enabled;
+                            ShoppingManager.RepairGear = enabled;
+                            break;
+                        case "sellPetItems":
+                            shopping.SellPetItems = enabled;
+                            ShoppingManager.SellPetItems = enabled;
+                            break;
+                        case "storePetItems":
+                            shopping.StorePetItems = enabled;
+                            ShoppingManager.StorePetItems = enabled;
+                            break;
+                    }
+
+                    if (!PlayerConfig.TrySave())
+                    {
+                        switch (setting)
+                        {
+                            case "enabled":
+                                shopping.Enabled = oldValue;
+                                ShoppingManager.Enabled = oldManagerValue;
+                                break;
+                            case "repairGear":
+                                shopping.RepairGear = oldValue;
+                                ShoppingManager.RepairGear = oldManagerValue;
+                                break;
+                            case "sellPetItems":
+                                shopping.SellPetItems = oldValue;
+                                ShoppingManager.SellPetItems = oldManagerValue;
+                                break;
+                            case "storePetItems":
+                                shopping.StorePetItems = oldValue;
+                                ShoppingManager.StorePetItems = oldManagerValue;
+                                break;
+                        }
+                        return new BridgeCommandResult(false, error: "Shopping setting could not be saved.");
+                    }
+
+                    EventManager.FireEvent("OnBridgeShoppingSettingsChanged");
+                    return new BridgeCommandResult(true, data: new { setting, value = enabled });
                 },
                 token
             )

@@ -497,7 +497,8 @@ internal sealed class BridgeServer : IDisposable
                         or "setPickupSetting"
                         or "setPickupFilter"
                         or "setShoppingFilter"
-                        or "setShoppingListEntry" => new[] { "setting", "value" },
+                        or "setShoppingListEntry"
+                        or "setShoppingSetting" => new[] { "setting", "value" },
                         _ => Array.Empty<string>(),
                     };
                     if (
@@ -688,7 +689,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setPickupSetting"
                             or "setPickupFilter"
                             or "setShoppingFilter"
-                            or "setShoppingListEntry";
+                            or "setShoppingListEntry"
+                            or "setShoppingSetting";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isChatCommand = command == "sendChat";
                     var isSessionCommand =
@@ -860,6 +862,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "setPickupFilter"
                                 or "setShoppingFilter"
                                 or "setShoppingListEntry"
+                                or "setShoppingSetting"
                         )
                         && (
                             string.IsNullOrWhiteSpace(settingName)
@@ -1001,6 +1004,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setPickupFilter"
                             or "setShoppingFilter"
                             or "setShoppingListEntry"
+                            or "setShoppingSetting"
                     )
                         response = await _runtime
                             .ExecuteConfigurationCommandAsync(
