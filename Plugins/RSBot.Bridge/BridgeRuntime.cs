@@ -3063,7 +3063,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             runningCount = summary?.RunningCount ?? 0,
             activeCount = summary?.ActiveCount ?? 0,
             errorCount = summary?.ErrorCount ?? 0,
-            hasMore = instances.Length > 128,
+            hasMore = instances.Count > 128,
             configuredCharacters,
             instances = instances
                 .Take(128)
