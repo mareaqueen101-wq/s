@@ -304,6 +304,28 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void ProtectionSettingsSnapshot_UsesFixedFieldsAndClampsThresholds()
+    {
+        var protection = new RSBot.Core.PlayerConfigProfile.ProtectionConfig
+        {
+            MinHpPotionPercent = 250,
+            MinHpPotionsLeft = int.MaxValue,
+            PointsToStr = -5,
+            DeadTimeoutSeconds = int.MaxValue,
+            ShardFatigueMinToDc = -10,
+        };
+        var snapshot = JsonSerializer.Serialize(AppBridgeRuntime.CaptureSafeProtectionConfiguration(protection));
+        using var document = JsonDocument.Parse(snapshot);
+        var data = document.RootElement;
+        Assert.Equal(100, data.GetProperty("minHpPotionPercent").GetInt32());
+        Assert.Equal(9999, data.GetProperty("minHpPotionsLeft").GetInt32());
+        Assert.Equal(0, data.GetProperty("pointsToStr").GetInt32());
+        Assert.Equal(600, data.GetProperty("deadTimeoutSeconds").GetInt32());
+        Assert.Equal(0, data.GetProperty("shardFatigueMinToDc").GetInt32());
+        Assert.False(data.TryGetProperty("unrecognizedPrivateField", out _));
+    }
+
+    [Fact]
     public void StatisticsRateSnapshot_ReadsPublishedValuesWithoutChangingThem()
     {
         StatisticsRateSnapshot.Publish(

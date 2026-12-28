@@ -3435,6 +3435,62 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         };
     }
 
+    internal static object CaptureSafeProtectionConfiguration(
+        RSBot.Core.PlayerConfigProfile.ProtectionConfig protection
+    )
+    {
+        if (protection == null)
+            return null;
+
+        return new
+        {
+            protection.UseHpPotions,
+            minHpPotionPercent = Math.Clamp(protection.MinHpPotionPercent, 0, 100),
+            minHpPotionsLeft = Math.Clamp(protection.MinHpPotionsLeft, 0, 9999),
+            protection.UseMpPotions,
+            minMpPotionPercent = Math.Clamp(protection.MinMpPotionPercent, 0, 100),
+            minMpPotionsLeft = Math.Clamp(protection.MinMpPotionsLeft, 0, 9999),
+            protection.UseVigorHp,
+            minPlayerHpVigorPercent = Math.Clamp(protection.MinPlayerHpVigorPercent, 0, 100),
+            protection.UseVigorMp,
+            minPlayerMpVigorPercent = Math.Clamp(protection.MinPlayerMpVigorPercent, 0, 100),
+            protection.UseUniversalPills,
+            protection.UseAbnormalStatePotion,
+            protection.UseSkillHp,
+            minSkillHpPercent = Math.Clamp(protection.MinSkillHpPercent, 0, 100),
+            protection.HpSkillId,
+            protection.UseSkillMp,
+            minSkillMpPercent = Math.Clamp(protection.MinSkillMpPercent, 0, 100),
+            protection.MpSkillId,
+            protection.UseBadStatusSkill,
+            protection.BadStatusSkillId,
+            protection.AutoIncreaseStr,
+            pointsToStr = Math.Clamp(protection.PointsToStr, 0, 9999),
+            protection.AutoIncreaseInt,
+            pointsToInt = Math.Clamp(protection.PointsToInt, 0, 9999),
+            protection.UsePetHp,
+            minPetHpPercent = Math.Clamp(protection.MinPetHpPercent, 0, 100),
+            protection.UsePetHgp,
+            minPetHgpPercent = Math.Clamp(protection.MinPetHgpPercent, 0, 100),
+            protection.AutoSummonAttackPet,
+            protection.AutoReviveAttackPet,
+            protection.ReturnOnFullPetInventory,
+            protection.CheckDead,
+            deadTimeoutSeconds = Math.Clamp(protection.DeadTimeoutSeconds, 1, 600),
+            protection.CheckDurability,
+            protection.AutoRepairWeaponWithHammer,
+            protection.CheckInventoryFull,
+            protection.CheckNoArrows,
+            protection.CheckNoHpPotions,
+            protection.CheckNoMpPotions,
+            protection.CheckLevelUp,
+            protection.StopBotOnReturnToTown,
+            protection.IncreaseWhenBotStopped,
+            protection.CheckShardFatigue,
+            shardFatigueMinToDc = Math.Clamp(protection.ShardFatigueMinToDc, 0, 300),
+        };
+    }
+
     public object CaptureProtectionSettings()
     {
         return Game.Player == null
@@ -3447,8 +3503,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             : new
             {
                 statusKnown = true,
-                characterName = Game.Player.Name,
-                protection = PlayerConfig.Profile.Protection,
+                characterName = LimitMultiCharacterText(Game.Player.Name),
+                protection = CaptureSafeProtectionConfiguration(PlayerConfig.Profile.Protection),
             };
     }
 
