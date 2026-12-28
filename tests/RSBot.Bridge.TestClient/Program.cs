@@ -158,7 +158,7 @@ internal static class Program
                 using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
                 await AuthenticateAsync(connection).ConfigureAwait(false);
                 Console.WriteLine(
-                    "Waiting up to 60 seconds for a chatReceived event. Chat text is displayed once and is not saved."
+                    "Waiting up to 60 seconds for a chatReceived event. Chat content will not be displayed or saved."
                 );
                 var until = DateTime.UtcNow.AddSeconds(60);
                 while (DateTime.UtcNow < until)
