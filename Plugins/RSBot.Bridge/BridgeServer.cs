@@ -492,7 +492,8 @@ internal sealed class BridgeServer : IDisposable
                         or "setWalkbackScript"
                         or "setAttackSkills"
                         or "setBuffSkills"
-                        or "setPickupSetting" => new[] { "setting", "value" },
+                        or "setPickupSetting"
+                        or "setPickupFilter" => new[] { "setting", "value" },
                         _ => Array.Empty<string>(),
                     };
                     if (
@@ -602,7 +603,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setWalkbackScript"
                             or "setAttackSkills"
                             or "setBuffSkills"
-                            or "setPickupSetting";
+                            or "setPickupSetting"
+                            or "setPickupFilter";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isChatCommand = command == "sendChat";
                     var isSessionCommand =
@@ -771,6 +773,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "setAttackSkills"
                                 or "setBuffSkills"
                                 or "setPickupSetting"
+                                or "setPickupFilter"
                         )
                         && (
                             string.IsNullOrWhiteSpace(settingName)
@@ -909,6 +912,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setAttackSkills"
                             or "setBuffSkills"
                             or "setPickupSetting"
+                            or "setPickupFilter"
                     )
                         response = await _runtime
                             .ExecuteConfigurationCommandAsync(

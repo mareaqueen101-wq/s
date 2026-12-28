@@ -368,6 +368,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setPickupFilter":
+                    return await SetPickupFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -552,6 +555,82 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                     EventManager.FireEvent("OnUpdateQuests");
                     return new BridgeCommandResult(true, data: new { questId, tracked });
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SetPickupFilterAsync(
+        string operation,
+        string codeName,
+        CancellationToken token
+    )
+    {
+        if (Game.Player == null)
+            return new BridgeCommandResult(false, error: "A loaded character is required to change pickup filters.");
+        if (Kernel.Bot?.Running == true)
+            return new BridgeCommandResult(false, error: "Stop the bot before changing pickup filters.");
+        if (operation is not "add" and not "addCharacter" and not "remove")
+            return new BridgeCommandResult(
+                false,
+                error: "Pickup filter operation must be add, addCharacter, or remove."
+            );
+        if (string.IsNullOrWhiteSpace(codeName) || codeName.Length > 64 || codeName.Any(char.IsControl))
+            return new BridgeCommandResult(false, error: "Pickup filter item code is invalid or too long.");
+
+        var refItem = Game.ReferenceManager?.GetRefItem(codeName);
+        if (refItem == null || !string.Equals(refItem.CodeName, codeName, StringComparison.Ordinal))
+            return new BridgeCommandResult(
+                false,
+                error: "Pickup filter item code is not in the loaded reference data."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (Game.Player == null || Kernel.Bot?.Running == true)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A loaded character and stopped bot are required."
+                        );
+                    var currentRefItem = Game.ReferenceManager?.GetRefItem(codeName);
+                    if (
+                        currentRefItem == null
+                        || !string.Equals(currentRefItem.CodeName, codeName, StringComparison.Ordinal)
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Pickup filter item code is not in the loaded reference data."
+                        );
+
+                    var previousFilters = PickupManager.PickupFilter.ToArray();
+                    var previousSavedList = PlayerConfig.Profile.Shopping.PickupList.ToList();
+                    PickupManager.PickupFilter.RemoveAll(filter => filter.CodeName == codeName);
+                    if (operation != "remove")
+                        PickupManager.PickupFilter.Add((codeName, operation == "addCharacter"));
+                    PlayerConfig.Profile.Shopping.PickupList = PickupManager
+                        .PickupFilter.Select(filter => $"{filter.CodeName}|{filter.PickOnlyChar}")
+                        .ToList();
+
+                    if (!PlayerConfig.TrySave())
+                    {
+                        PickupManager.PickupFilter.Clear();
+                        PickupManager.PickupFilter.AddRange(previousFilters);
+                        PlayerConfig.Profile.Shopping.PickupList = previousSavedList;
+                        return new BridgeCommandResult(false, error: "Pickup filter could not be saved.");
+                    }
+
+                    EventManager.FireEvent("OnBridgePickupSettingsChanged");
+                    return new BridgeCommandResult(
+                        true,
+                        data: new
+                        {
+                            operation,
+                            codeName,
+                            pickOnlyCharacter = operation == "addCharacter",
+                        }
+                    );
                 },
                 token
             )

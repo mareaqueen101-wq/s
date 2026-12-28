@@ -261,6 +261,44 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task PickupFilterMutation_UsesExistingItemCodesAndStoppedCharacter()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var add = await client.SendCommandAsync(
+            "setPickupFilter",
+            new() { ["setting"] = "add", ["value"] = "ITEM_POTION_HP" }
+        );
+        using var addCharacterOnly = await client.SendCommandAsync(
+            "setPickupFilter",
+            new() { ["setting"] = "addCharacter", ["value"] = "ITEM_ARROW" }
+        );
+        using var remove = await client.SendCommandAsync(
+            "setPickupFilter",
+            new() { ["setting"] = "remove", ["value"] = "ITEM_POTION_HP" }
+        );
+        using var unknownItem = await client.SendCommandAsync(
+            "setPickupFilter",
+            new() { ["setting"] = "add", ["value"] = "../outside" }
+        );
+
+        Assert.True(IsSuccess(add.RootElement));
+        Assert.True(IsSuccess(addCharacterOnly.RootElement));
+        Assert.True(IsSuccess(remove.RootElement));
+        Assert.False(IsSuccess(unknownItem.RootElement));
+        Assert.Equal("remove", harness.Runtime.PlayerSettings["pickupFilter.ITEM_POTION_HP"]);
+        Assert.Equal("addCharacter", harness.Runtime.PlayerSettings["pickupFilter.ITEM_ARROW"]);
+
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync(
+            "setPickupFilter",
+            new() { ["setting"] = "remove", ["value"] = "ITEM_ARROW" }
+        );
+        Assert.False(IsSuccess(running.RootElement));
+    }
+
+    [Fact]
     public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -2134,6 +2172,27 @@ public sealed class BridgePipeIntegrationTests
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
+                case "setPickupFilter":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
+                    if (BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Stop the bot before changing pickup filters.")
+                        );
+                    if (settingName is not "add" and not "addCharacter" and not "remove")
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Pickup filter operation is invalid.")
+                        );
+                    if (settingValue is not "ITEM_POTION_HP" and not "ITEM_ARROW")
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Pickup item code is not in reference data.")
+                        );
+                    PlayerSettings[$"pickupFilter.{settingValue}"] = settingName;
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { operation = settingName, codeName = settingValue })
                     );
                 case "setPickupSetting":
                     if (!CharacterLoaded)
