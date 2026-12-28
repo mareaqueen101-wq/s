@@ -159,13 +159,14 @@ No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitatio
 
 ### Reversible Party settings and leave action
 
-For the final local Windows checklist only (not during Stage 7), use a loaded disposable character with the bot stopped. Record both current share toggles from `getPartyStatus`, then test each fixed boolean and restore the original values. `leaveParty` is also deferred to that checklist and must only be tested in a disposable party; it targets only the current character and is not a test to run against a normal party.
+For the final local Windows checklist only (not during Stage 7), use a loaded disposable character with the bot stopped. Record the saved experience/item-share and invitation toggles from `getPartyStatus`, then test each fixed boolean and restore the original values. `leaveParty` is also deferred to that checklist and must only be tested in a disposable party; it targets only the current character and is not a test to run against a normal party.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting expAutoShare --value false
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting itemAutoShare --value false
-# Restore the exact expAutoShare and itemAutoShare booleans recorded above.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting allowInvitations --value false
+# Restore the exact expAutoShare, itemAutoShare, and allowInvitations booleans recorded above.
 # Only in a disposable test party, verify current-party leave once:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command leaveParty
 ```

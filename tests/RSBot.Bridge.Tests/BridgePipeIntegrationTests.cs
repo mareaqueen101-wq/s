@@ -777,7 +777,7 @@ public sealed class BridgePipeIntegrationTests
             inParty = true,
             memberCount = 1,
             members = new[] { new { name = "TestMember", level = 42 } },
-            settings = new { expAutoShare = true, itemAutoShare = false },
+            settings = new { expAutoShare = true, itemAutoShare = false, allowInvitations = true },
         };
         harness.Runtime.QuestSnapshot = new
         {
@@ -801,6 +801,9 @@ public sealed class BridgePipeIntegrationTests
         );
         Assert.False(
             party.RootElement.GetProperty("data").GetProperty("settings").GetProperty("itemAutoShare").GetBoolean()
+        );
+        Assert.True(
+            party.RootElement.GetProperty("data").GetProperty("settings").GetProperty("allowInvitations").GetBoolean()
         );
         Assert.Equal(
             "TestMember",
@@ -1337,6 +1340,10 @@ public sealed class BridgePipeIntegrationTests
             "setPartySetting",
             new() { ["setting"] = "itemAutoShare", ["value"] = "true" }
         );
+        using var inviteSetting = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "allowInvitations", ["value"] = "false" }
+        );
         using var unsafeSetting = await client.SendCommandAsync(
             "setPartySetting",
             new() { ["setting"] = "acceptAll", ["value"] = "true" }
@@ -1348,10 +1355,12 @@ public sealed class BridgePipeIntegrationTests
 
         Assert.True(IsSuccess(expShare.RootElement));
         Assert.True(IsSuccess(itemShare.RootElement));
+        Assert.True(IsSuccess(inviteSetting.RootElement));
         Assert.False(IsSuccess(unsafeSetting.RootElement));
         Assert.False(IsSuccess(invalidBoolean.RootElement));
         Assert.Equal("false", harness.Runtime.PlayerSettings["setPartySetting.expAutoShare"]);
         Assert.Equal("true", harness.Runtime.PlayerSettings["setPartySetting.itemAutoShare"]);
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setPartySetting.allowInvitations"]);
 
         harness.Runtime.BotRunning = true;
         using var wrongState = await client.SendCommandAsync(
@@ -2957,7 +2966,7 @@ public sealed class BridgePipeIntegrationTests
                     {
                         "setLureSetting" => new[] { "useSpeedDrug", "useNormalAttack" },
                         "setTradeSetting" => new[] { "buyGoods", "sellGoods" },
-                        _ => new[] { "expAutoShare", "itemAutoShare" },
+                        _ => new[] { "expAutoShare", "itemAutoShare", "allowInvitations" },
                     };
                     if (
                         !allowedSettings.Contains(settingName, StringComparer.Ordinal)

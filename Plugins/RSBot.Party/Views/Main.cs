@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -345,6 +345,7 @@ public partial class Main : DoubleBufferedControl
             {
                 checkAutoExpAutoShare.Checked = PlayerConfig.Profile.Party.ExpAutoShare;
                 checkAutoItemAutoShare.Checked = PlayerConfig.Profile.Party.ItemAutoShare;
+                checkAutoAllowInvitations.Checked = PlayerConfig.Profile.Party.AllowInvitations;
             }
             finally
             {

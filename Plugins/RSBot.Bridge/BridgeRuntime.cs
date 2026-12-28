@@ -1602,6 +1602,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "itemAutoShare":
                     value = party.ItemAutoShare;
                     return true;
+                case "allowInvitations":
+                    value = party.AllowInvitations;
+                    return true;
             }
         }
 
@@ -1748,7 +1751,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         if (command == "setPartySetting")
         {
             var party = profile.Party;
-            if (settingName is not "expAutoShare" and not "itemAutoShare")
+            if (settingName is not "expAutoShare" and not "itemAutoShare" and not "allowInvitations")
             {
                 error = "Party setting is not allowlisted.";
                 return false;
@@ -1758,10 +1761,18 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 error = "value must be true or false.";
                 return false;
             }
-            if (settingName == "expAutoShare")
-                party.ExpAutoShare = boolValue;
-            else
-                party.ItemAutoShare = boolValue;
+            switch (settingName)
+            {
+                case "expAutoShare":
+                    party.ExpAutoShare = boolValue;
+                    break;
+                case "itemAutoShare":
+                    party.ItemAutoShare = boolValue;
+                    break;
+                case "allowInvitations":
+                    party.AllowInvitations = boolValue;
+                    break;
+            }
             return true;
         }
 
@@ -3114,6 +3125,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 {
                     expAutoShare = PlayerConfig.Profile.Party.ExpAutoShare,
                     itemAutoShare = PlayerConfig.Profile.Party.ItemAutoShare,
+                    allowInvitations = PlayerConfig.Profile.Party.AllowInvitations,
                 },
         };
     }
