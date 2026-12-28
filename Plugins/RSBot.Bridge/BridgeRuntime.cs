@@ -2968,10 +2968,92 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         };
     }
 
+    private static string LimitMultiCharacterText(string value) =>
+        new((value ?? string.Empty).Where(character => !char.IsControl(character)).Take(128).ToArray());
+
+    internal static object CaptureManagedCharacterConfiguration(
+        RSBot.Core.MultiChar.CharacterProfile profile,
+        RSBot.Core.MultiChar.CharacterConfiguration configuration
+    )
+    {
+        if (profile == null)
+            return null;
+
+        var settings = configuration?.Settings;
+        var protection = settings?.Protection;
+        var training = settings?.Training;
+        var skills = settings?.Skills;
+        return new
+        {
+            characterName = LimitMultiCharacterText(profile.CharacterName),
+            serverName = LimitMultiCharacterText(profile.ServerName),
+            profileName = LimitMultiCharacterText(profile.ProfileName),
+            botbaseName = LimitMultiCharacterText(profile.BotbaseName),
+            launchMode = profile.LaunchMode.ToString(),
+            autoStart = profile.AutoStart,
+            hasSavedAccountName = !string.IsNullOrWhiteSpace(profile.AccountName),
+            configuration = settings == null
+                ? null
+                : new
+                {
+                    modifiedAtUtc = configuration.ModifiedUtc,
+                    protection = protection == null
+                        ? null
+                        : new
+                        {
+                            useHpPotions = protection.UseHpPotions,
+                            minHpPotionPercent = Math.Clamp(protection.MinHpPotionPercent, 0, 100),
+                            useMpPotions = protection.UseMpPotions,
+                            minMpPotionPercent = Math.Clamp(protection.MinMpPotionPercent, 0, 100),
+                            useUniversalPills = protection.UseUniversalPills,
+                            useAbnormalStatePotion = protection.UseAbnormalStatePotion,
+                        },
+                    training = training == null
+                        ? null
+                        : new
+                        {
+                            areaCount = Math.Min(training.Areas?.Count ?? 0, 128),
+                            attackWeakerFirst = training.AttackWeakerFirst,
+                            walkAround = training.WalkAround,
+                            returnToCenter = training.ReturnToCenter,
+                            castBuffs = training.CastBuffs,
+                            useMount = training.UseMount,
+                        },
+                    skills = skills == null
+                        ? null
+                        : new
+                        {
+                            useSkillsInOrder = skills.UseSkillsInOrder,
+                            useDefaultAttack = skills.UseDefaultAttack,
+                            autoLearnMastery = skills.AutoLearnMastery,
+                        },
+                },
+            restartPolicy = new
+            {
+                enabled = profile.RestartPolicy?.Enabled ?? false,
+                maxRestarts = profile.RestartPolicy?.EffectiveMaxRestarts ?? 0,
+                backoffSeconds = profile.RestartPolicy?.EffectiveBackoffSeconds ?? 0,
+                resetWindowSeconds = profile.RestartPolicy?.EffectiveResetWindowSeconds ?? 0,
+                restartOnUnexpectedExit = profile.RestartPolicy?.RestartOnUnexpectedExit ?? false,
+                restartOnIpcTimeout = profile.RestartPolicy?.RestartOnIpcTimeout ?? false,
+            },
+        };
+    }
+
     public object CaptureMultiCharacterStatus()
     {
         var manager = Kernel.BotManager;
         var instances = manager?.GetSnapshots() ?? Array.Empty<RSBot.Core.MultiChar.BotRuntimeSnapshot>();
+        var configuredCharacters = instances
+            .Take(128)
+            .Select(instance =>
+                CaptureManagedCharacterConfiguration(
+                    manager?.GetProfile(instance.InstanceId),
+                    manager?.GetConfiguration(instance.InstanceId)
+                )
+            )
+            .Where(profile => profile != null)
+            .ToArray();
         var summary = manager?.GetSummary();
         return new
         {
@@ -2981,15 +3063,18 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             runningCount = summary?.RunningCount ?? 0,
             activeCount = summary?.ActiveCount ?? 0,
             errorCount = summary?.ErrorCount ?? 0,
+            hasMore = instances.Length > 128,
+            configuredCharacters,
             instances = instances
+                .Take(128)
                 .Select(instance =>
                     (object)
                         new
                         {
-                            characterName = instance.CharacterName,
-                            serverName = instance.ServerName,
-                            profileName = instance.ProfileName,
-                            botbaseName = instance.BotbaseName,
+                            characterName = LimitMultiCharacterText(instance.CharacterName),
+                            serverName = LimitMultiCharacterText(instance.ServerName),
+                            profileName = LimitMultiCharacterText(instance.ProfileName),
+                            botbaseName = LimitMultiCharacterText(instance.BotbaseName),
                             launchMode = instance.LaunchMode.ToString(),
                             status = instance.Status.ToString(),
                             stage = instance.Stage.ToString(),
@@ -3012,7 +3097,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             isDead = instance.IsDead,
                             isTeleporting = instance.IsTeleporting,
                             activityState = instance.ActivityState,
-                            areaName = instance.AreaName,
+                            areaName = LimitMultiCharacterText(instance.AreaName),
                             uptimeSeconds = instance.Uptime.TotalSeconds,
                             memoryBytes = instance.MemoryBytes,
                             ipcLatencyMs = instance.IpcLatencyMs,

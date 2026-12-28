@@ -12,6 +12,7 @@ using RSBot.Bridge;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.MultiChar;
 using RSBot.Statistics.Stats;
 using Xunit;
 
@@ -190,6 +191,52 @@ public sealed class BridgePipeIntegrationTests
             StringComparison.Ordinal
         );
         Assert.Equal(0, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
+    public void MultiCharacterProfileSnapshot_RedactsSecretsAndBoundsRestartSettings()
+    {
+        var profile = new CharacterProfile
+        {
+            Id = "private-character-id",
+            CharacterName = "TestCharacter\r\n",
+            ServerName = "TestServer",
+            ProfileName = "Default",
+            AccountName = "private-account-name",
+            AssociatedProcessName = "C:\\private\\client.exe",
+            Notes = "private-notes",
+            BotbaseName = "RSBot.Training",
+            RestartPolicy = new RestartPolicy
+            {
+                Enabled = true,
+                MaxRestarts = 999,
+                BackoffSeconds = 999,
+                ResetWindowSeconds = 99999,
+            },
+        };
+        var configuration = new CharacterConfiguration();
+        configuration.Settings.Protection.MinHpPotionPercent = 140;
+        configuration.Settings.Training.Areas.Add(
+            new RSBot.Core.PlayerConfigProfile.TrainingAreaConfig { Name = "private-area-name" }
+        );
+        var snapshot = JsonSerializer.Serialize(
+            AppBridgeRuntime.CaptureManagedCharacterConfiguration(profile, configuration)
+        );
+        using var document = JsonDocument.Parse(snapshot);
+        var data = document.RootElement;
+        Assert.Equal("TestCharacter", data.GetProperty("characterName").GetString());
+        Assert.True(data.GetProperty("hasSavedAccountName").GetBoolean());
+        Assert.Equal(20, data.GetProperty("restartPolicy").GetProperty("maxRestarts").GetInt32());
+        Assert.Equal(300, data.GetProperty("restartPolicy").GetProperty("backoffSeconds").GetInt32());
+        Assert.Equal(3600, data.GetProperty("restartPolicy").GetProperty("resetWindowSeconds").GetInt32());
+        var safeConfiguration = data.GetProperty("configuration");
+        Assert.Equal(100, safeConfiguration.GetProperty("protection").GetProperty("minHpPotionPercent").GetInt32());
+        Assert.Equal(1, safeConfiguration.GetProperty("training").GetProperty("areaCount").GetInt32());
+        Assert.DoesNotContain("private-area-name", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-character-id", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-account-name", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("private\\\\client.exe", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-notes", snapshot, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -771,6 +818,18 @@ public sealed class BridgePipeIntegrationTests
             statusKnown = true,
             totalCount = 1,
             runningCount = 0,
+            hasMore = false,
+            configuredCharacters = new[]
+            {
+                new
+                {
+                    characterName = "ManagedCharacter",
+                    serverName = "TestShard",
+                    profileName = "Default",
+                    botbaseName = "RSBot.Training",
+                    hasSavedAccountName = false,
+                },
+            },
         };
         harness.Runtime.ServerInformationSnapshot = new { statusKnown = true, joinedServer = "TestShard" };
         harness.Runtime.CommandCenterSnapshot = new { enabled = true };
@@ -803,6 +862,9 @@ public sealed class BridgePipeIntegrationTests
         var sessionStatistics = statistics.RootElement.GetProperty("data").GetProperty("sessionStatistics");
         Assert.Equal(1250, sessionStatistics.GetProperty("ratesPerHour").GetProperty("goldPerHour").GetInt32());
         Assert.Equal(8000, sessionStatistics.GetProperty("sessionGains").GetProperty("gold").GetInt32());
+        using var multiCharacter = await client.SendCommandAsync("getMultiCharacterStatus");
+        var configuredCharacters = multiCharacter.RootElement.GetProperty("data").GetProperty("configuredCharacters");
+        Assert.Equal("ManagedCharacter", configuredCharacters[0].GetProperty("characterName").GetString());
 
         using var logs = await client.SendCommandAsync("getRecentLogs");
         Assert.True(IsSuccess(logs.RootElement));
