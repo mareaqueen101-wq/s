@@ -212,18 +212,64 @@ public sealed class BridgePipeIntegrationTests
             },
         };
 
-        using var response = await client.SendCommandAsync("searchItems", new() { ["query"] = "potion" });
-        using var missing = await client.SendCommandAsync("searchItems", new() { ["query"] = "x" });
-        using var control = await client.SendCommandAsync("searchItems", new() { ["query"] = "ab\ncd" });
+        using var response = await client.SendCommandAsync(
+            "searchItems",
+            new()
+            {
+                ["query"] = "potion",
+                ["category"] = "equipment",
+                ["degreeFrom"] = 5,
+                ["degreeTo"] = 11,
+                ["gender"] = "female",
+                ["rareOnly"] = true,
+            }
+        );
 
         Assert.True(IsSuccess(response.RootElement));
         Assert.Equal("potion", harness.Runtime.LastItemSearchQuery);
+        Assert.Equal("equipment", harness.Runtime.LastItemSearchCategory);
+        Assert.Equal(5, harness.Runtime.LastItemSearchDegreeFrom);
+        Assert.Equal(11, harness.Runtime.LastItemSearchDegreeTo);
+        Assert.Equal("female", harness.Runtime.LastItemSearchGender);
+        Assert.True(harness.Runtime.LastItemSearchRareOnly);
         Assert.Equal(
             "ITEM_POTION_HP",
             response.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("codeName").GetString()
         );
+
+        using var defaults = await client.SendCommandAsync("searchItems", new() { ["query"] = "gear" });
+        Assert.True(IsSuccess(defaults.RootElement));
+        Assert.Equal("gear", harness.Runtime.LastItemSearchQuery);
+        Assert.Equal("all", harness.Runtime.LastItemSearchCategory);
+        Assert.Equal(0, harness.Runtime.LastItemSearchDegreeFrom);
+        Assert.Equal(0, harness.Runtime.LastItemSearchDegreeTo);
+        Assert.Equal("any", harness.Runtime.LastItemSearchGender);
+        Assert.False(harness.Runtime.LastItemSearchRareOnly);
+
+        using var missing = await client.SendCommandAsync("searchItems", new() { ["query"] = "x" });
+        using var control = await client.SendCommandAsync("searchItems", new() { ["query"] = "ab\ncd" });
+        using var invalidCategory = await client.SendCommandAsync(
+            "searchItems",
+            new() { ["query"] = "potion", ["category"] = "filesystem" }
+        );
+        using var invalidDegrees = await client.SendCommandAsync(
+            "searchItems",
+            new()
+            {
+                ["query"] = "potion",
+                ["degreeFrom"] = 12,
+                ["degreeTo"] = 3,
+            }
+        );
+        using var invalidRareOnly = await client.SendCommandAsync(
+            "searchItems",
+            new() { ["query"] = "potion", ["rareOnly"] = "yes" }
+        );
         Assert.False(IsSuccess(missing.RootElement));
         Assert.False(IsSuccess(control.RootElement));
+        Assert.False(IsSuccess(invalidCategory.RootElement));
+        Assert.False(IsSuccess(invalidDegrees.RootElement));
+        Assert.False(IsSuccess(invalidRareOnly.RootElement));
     }
 
     [Fact]
@@ -1944,6 +1990,11 @@ public sealed class BridgePipeIntegrationTests
             hasMore = false,
         };
         public string LastItemSearchQuery { get; private set; }
+        public string LastItemSearchCategory { get; private set; }
+        public int LastItemSearchDegreeFrom { get; private set; }
+        public int LastItemSearchDegreeTo { get; private set; }
+        public string LastItemSearchGender { get; private set; }
+        public bool LastItemSearchRareOnly { get; private set; }
         public object PickupSnapshot { get; set; } = new { statusKnown = false, filters = Array.Empty<object>() };
         public object ShoppingSnapshot { get; set; } = new
         {
@@ -1968,9 +2019,21 @@ public sealed class BridgePipeIntegrationTests
 
         public object CaptureInventory() => InventorySnapshot;
 
-        public object SearchItems(string query)
+        public object SearchItems(
+            string query,
+            string category,
+            int degreeFrom,
+            int degreeTo,
+            string gender,
+            bool rareOnly
+        )
         {
             LastItemSearchQuery = query;
+            LastItemSearchCategory = category;
+            LastItemSearchDegreeFrom = degreeFrom;
+            LastItemSearchDegreeTo = degreeTo;
+            LastItemSearchGender = gender;
+            LastItemSearchRareOnly = rareOnly;
             return SearchSnapshot;
         }
 

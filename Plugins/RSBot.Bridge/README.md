@@ -32,6 +32,7 @@ Only these case-sensitive commands are accepted:
 
 - `getStatus` — returns process ID, whether a character is loaded, character name (empty before login), bot running/paused state, and botbase name.
 - `getInventory` — returns a read-only snapshot of current character name, gold, inventory slot counts, and item ID/slot/amount/plus/durability values; it cannot use, move, sell, or drop items.
+- `searchItems` with `query` (2-64 printable characters) and optional `category` (`all`, `equipment`, `weapon`, `armor`, `accessory`, `shield`, `stackable`, `quest`, `alchemy`, `ammo`, `trading`), `degreeFrom`/`degreeTo` (0-15, zero is unbounded), `gender` (`any`, `neutral`, `male`, `female`; defaults to `any`), and boolean `rareOnly` — searches loaded reference data only and returns at most 50 sorted matches plus `hasMore`; it never reads inventory.
 - `getPartyStatus` — returns whether the current character is in a party and a bounded list of member name, level, guild, health/mana byte, and member ID.
 - `getQuestStatus` — returns active/completed quest IDs, objective progress metadata, and the locally tracked quest IDs; it cannot abandon or accept quests.
 - `getMapStatus` — returns the loaded character's region/position/world/layer and collision-detection state only; it does not expose map tiles or entities and cannot move the character.
@@ -63,7 +64,7 @@ Only these case-sensitive commands are accepted:
 - `selectCharacter` — requires `characterName` and accepts only a name from the current server character list.
 - `submitPromptResponse` — requires `promptId` and `response`; only a currently pending email-code prompt may accept a one-shot response. IDs expire after two minutes, responses are length-bounded, and invalid submissions are limited. Neither codes nor email addresses are included in prompt events. CAPTCHA remains in its existing local dialog; no challenge image or cookies are sent over the bridge.
 
-Command messages accept only `version`, `type`, `requestId`, and `command`, plus `characterName` for `selectCharacter`, `promptId` and `response` for `submitPromptResponse`, `profileName` for profile commands, `botbaseName` for `selectBotbase`, `value` for `setProfileDialogPreference`, or `setting` and `value` for allowlisted setting commands including `setQuestTracking`; all other fields are rejected. No generic execution or saved credentials are exposed.
+Command messages accept only `version`, `type`, `requestId`, and `command`, plus `characterName` for `selectCharacter`, `promptId` and `response` for `submitPromptResponse`, `profileName` for profile commands, `botbaseName` for `selectBotbase`, `value` for `setProfileDialogPreference`, or `setting` and `value` for allowlisted setting commands including `setQuestTracking`, or `query` and optional `category`, `degreeFrom`, `degreeTo`, `gender`, and `rareOnly` for `searchItems`; all other fields are rejected. No generic execution or saved credentials are exposed.
 
 For graphical startup, pass `--start-hidden` to initialize normally but hide the main window after it is shown, leaving the tray icon available. This does not suppress the startup splash, and is ignored in `--headless` mode.
 

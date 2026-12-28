@@ -46,6 +46,16 @@ internal static class Program
                 fields["value"] = options.Value;
             if (options.Query != null)
                 fields["query"] = options.Query;
+            if (options.Category != null)
+                fields["category"] = options.Category;
+            if (options.DegreeFrom.HasValue)
+                fields["degreeFrom"] = options.DegreeFrom.Value;
+            if (options.DegreeTo.HasValue)
+                fields["degreeTo"] = options.DegreeTo.Value;
+            if (options.Gender != null)
+                fields["gender"] = options.Gender;
+            if (options.RareOnly.HasValue)
+                fields["rareOnly"] = options.RareOnly.Value;
             using var response =
                 fields.Count == 0
                     ? await SendCommandAsync(manifest, command).ConfigureAwait(false)
@@ -663,6 +673,13 @@ internal static class Program
         throw new InvalidOperationException("Several bridge manifests exist. Select one with --pid <process-id>.");
     }
 
+    private static int ParseDegree(string value, string optionName)
+    {
+        if (!int.TryParse(value, out var degree) || degree is < 0 or > 15)
+            throw new ArgumentException($"{optionName} must be an integer from 0 through 15.");
+        return degree;
+    }
+
     private static ClientOptions ParseArguments(string[] args)
     {
         var options = new ClientOptions();
@@ -699,9 +716,26 @@ internal static class Program
                 case "--query" when i + 1 < args.Length:
                     options.Query = args[++i];
                     break;
+                case "--category" when i + 1 < args.Length:
+                    options.Category = args[++i];
+                    break;
+                case "--degree-from" when i + 1 < args.Length:
+                    options.DegreeFrom = ParseDegree(args[++i], "--degree-from");
+                    break;
+                case "--degree-to" when i + 1 < args.Length:
+                    options.DegreeTo = ParseDegree(args[++i], "--degree-to");
+                    break;
+                case "--gender" when i + 1 < args.Length:
+                    options.Gender = args[++i];
+                    break;
+                case "--rare-only" when i + 1 < args.Length:
+                    if (!bool.TryParse(args[++i], out var rareOnly))
+                        throw new ArgumentException("--rare-only requires true or false.");
+                    options.RareOnly = rareOnly;
+                    break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|searchItems|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setPickupSetting|setPickupFilter|setShoppingFilter|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] [--query <2-64 characters>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|searchItems|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setPickupSetting|setPickupFilter|setShoppingFilter|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] [--query <2-64 characters> --category <all|equipment|weapon|armor|accessory|shield|stackable|quest|alchemy|ammo|trading> --degree-from <0-15> --degree-to <0-15> --gender <any|neutral|male|female> --rare-only <true|false>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;
@@ -732,6 +766,11 @@ internal static class Program
         public string Setting { get; set; }
         public string Value { get; set; }
         public string Query { get; set; }
+        public string Category { get; set; }
+        public int? DegreeFrom { get; set; }
+        public int? DegreeTo { get; set; }
+        public string Gender { get; set; }
+        public bool? RareOnly { get; set; }
     }
 
     private sealed class PipeConnection : IDisposable

@@ -18,7 +18,7 @@ internal interface IBridgeRuntime
     object CaptureStatus();
     object CaptureCharacterStats();
     object CaptureInventory();
-    object SearchItems(string query);
+    object SearchItems(string query, string category, int degreeFrom, int degreeTo, string gender, bool rareOnly);
     object CapturePickupSettings();
     object CaptureShoppingSettings();
     object CapturePartyStatus();
@@ -2205,7 +2205,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         };
     }
 
-    public object SearchItems(string query)
+    public object SearchItems(string query, string category, int degreeFrom, int degreeTo, string gender, bool rareOnly)
     {
         var referenceManager = Game.ReferenceManager;
         if (referenceManager?.ItemData == null)
@@ -2213,17 +2213,48 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             {
                 statusKnown = false,
                 query,
+                category,
                 items = Array.Empty<object>(),
                 hasMore = false,
             };
 
+        bool MatchesCategory(RSBot.Core.Client.ReferenceObjects.RefObjItem item) =>
+            category switch
+            {
+                "all" => item.TypeID1 == 3,
+                "equipment" => item.IsEquip,
+                "weapon" => item.IsEquip && item.TypeID3 == 6,
+                "armor" => item.IsEquip && item.TypeID3 is 9 or 10 or 11,
+                "accessory" => item.IsEquip && item.TypeID3 is 5 or 12,
+                "shield" => item.IsEquip && item.TypeID3 == 4,
+                "stackable" => item.IsStackable,
+                "quest" => item.IsQuest,
+                "alchemy" => item.TypeID1 == 3 && item.TypeID2 == 3 && item.TypeID3 is 10 or 11,
+                "ammo" => item.IsAmmunition,
+                "trading" => item.IsTrading,
+                _ => false,
+            };
+        var requiredGender = gender switch
+        {
+            "female" => (byte)RSBot.Core.Client.ReferenceObjects.ObjectGender.Female,
+            "male" => (byte)RSBot.Core.Client.ReferenceObjects.ObjectGender.Male,
+            "neutral" => (byte)RSBot.Core.Client.ReferenceObjects.ObjectGender.Neutral,
+            _ => (byte)0,
+        };
+
         var matches = referenceManager
             .ItemData.Values.Where(item =>
                 item != null
+                && MatchesCategory(item)
                 && (
                     item.CodeName.Contains(query, StringComparison.InvariantCultureIgnoreCase)
                     || (item.GetRealName() ?? string.Empty).Contains(query, StringComparison.InvariantCultureIgnoreCase)
                 )
+                && (degreeFrom == 0 || item.Degree >= degreeFrom)
+                && (degreeTo == 0 || item.Degree <= degreeTo)
+                && (gender == "any" || item.ReqGender == requiredGender)
+                && (!rareOnly || (byte)item.Rarity >= 2)
+                && !item.IsGold
             )
             .OrderBy(item => item.CodeName, StringComparer.Ordinal)
             .Take(51)
@@ -2233,6 +2264,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             statusKnown = true,
             query,
+            category,
+            degreeFrom,
+            degreeTo,
+            gender,
+            rareOnly,
             hasMore = matches.Length > 50,
             items = matches
                 .Take(50)

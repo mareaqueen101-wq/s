@@ -483,7 +483,7 @@ internal sealed class BridgeServer : IDisposable
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
-                        "searchItems" => new[] { "query" },
+                        "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -513,23 +513,67 @@ internal sealed class BridgeServer : IDisposable
                     }
 
                     var searchQuery = BridgeProtocol.GetString(root, "query");
+                    var searchCategory = root.TryGetProperty("category", out var categoryProperty)
+                        ? categoryProperty.ValueKind == JsonValueKind.String
+                            ? categoryProperty.GetString()
+                            : null
+                        : "all";
+                    var searchGender = root.TryGetProperty("gender", out var genderProperty)
+                        ? genderProperty.ValueKind == JsonValueKind.String
+                            ? genderProperty.GetString()
+                            : null
+                        : "any";
+                    var degreeFrom = 0;
+                    var degreeTo = 0;
+                    var rareOnly = false;
+                    var validDegreeFrom =
+                        !root.TryGetProperty("degreeFrom", out var degreeFromProperty)
+                        || degreeFromProperty.TryGetInt32(out degreeFrom);
+                    var validDegreeTo =
+                        !root.TryGetProperty("degreeTo", out var degreeToProperty)
+                        || degreeToProperty.TryGetInt32(out degreeTo);
+                    var validRareOnly = true;
+                    if (root.TryGetProperty("rareOnly", out var rareOnlyProperty))
+                    {
+                        if (rareOnlyProperty.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            rareOnly = rareOnlyProperty.GetBoolean();
+                        else
+                            validRareOnly = false;
+                    }
+                    var validSearchCategory =
+                        searchCategory
+                        is "all"
+                            or "equipment"
+                            or "weapon"
+                            or "armor"
+                            or "accessory"
+                            or "shield"
+                            or "stackable"
+                            or "quest"
+                            or "alchemy"
+                            or "ammo"
+                            or "trading";
+                    var validSearchGender = searchGender is "any" or "neutral" or "male" or "female";
                     if (
                         command == "searchItems"
                         && (
                             string.IsNullOrWhiteSpace(searchQuery)
                             || searchQuery.Length is < 2 or > 64
                             || searchQuery.Any(char.IsControl)
+                            || !validSearchCategory
+                            || !validSearchGender
+                            || !validDegreeFrom
+                            || !validDegreeTo
+                            || degreeFrom is < 0 or > 15
+                            || degreeTo is < 0 or > 15
+                            || (degreeFrom != 0 && degreeTo != 0 && degreeFrom > degreeTo)
+                            || !validRareOnly
                         )
                     )
                     {
                         await connection
                             .TryWriteAsync(
-                                MakeResponse(
-                                    requestId,
-                                    command,
-                                    false,
-                                    error: "query must be 2-64 printable characters."
-                                )
+                                MakeResponse(requestId, command, false, error: "Search query or filters are invalid.")
                             )
                             .ConfigureAwait(false);
                         continue;
@@ -572,7 +616,14 @@ internal sealed class BridgeServer : IDisposable
                         {
                             var snapshot = command switch
                             {
-                                "searchItems" => _runtime.SearchItems(searchQuery),
+                                "searchItems" => _runtime.SearchItems(
+                                    searchQuery,
+                                    searchCategory,
+                                    degreeFrom,
+                                    degreeTo,
+                                    searchGender,
+                                    rareOnly
+                                ),
                                 "getInventory" => _runtime.CaptureInventory(),
                                 "getPickupSettings" => _runtime.CapturePickupSettings(),
                                 "getShoppingSettings" => _runtime.CaptureShoppingSettings(),
