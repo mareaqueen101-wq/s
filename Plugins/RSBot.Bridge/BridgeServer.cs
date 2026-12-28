@@ -425,8 +425,14 @@ internal sealed class BridgeServer : IDisposable
                         "createProfile" or "deleteProfile" or "selectProfile" => new[] { "profileName" },
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
-                        "setGeneralSetting" or "setTrainingSetting" or "setSkillSetting" or "setProtectionSetting" =>
-                            new[] { "setting", "value" },
+                        "setGeneralSetting"
+                        or "setTrainingSetting"
+                        or "setSkillSetting"
+                        or "setProtectionSetting"
+                        or "setTrainingArea"
+                        or "setWalkbackScript"
+                        or "setAttackSkills"
+                        or "setBuffSkills" => new[] { "setting", "value" },
                         _ => Array.Empty<string>(),
                     };
                     if (
@@ -510,7 +516,11 @@ internal sealed class BridgeServer : IDisposable
                             or "setGeneralSetting"
                             or "setTrainingSetting"
                             or "setSkillSetting"
-                            or "setProtectionSetting";
+                            or "setProtectionSetting"
+                            or "setTrainingArea"
+                            or "setWalkbackScript"
+                            or "setAttackSkills"
+                            or "setBuffSkills";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
                     var isSessionCommand =
                         command
@@ -615,6 +625,7 @@ internal sealed class BridgeServer : IDisposable
                             .ConfigureAwait(false);
                         continue;
                     }
+                    var maximumSettingValueLength = command is "setAttackSkills" or "setBuffSkills" ? 4096 : 128;
                     if (
                         (
                             command
@@ -622,13 +633,17 @@ internal sealed class BridgeServer : IDisposable
                                 or "setTrainingSetting"
                                 or "setSkillSetting"
                                 or "setProtectionSetting"
+                                or "setTrainingArea"
+                                or "setWalkbackScript"
+                                or "setAttackSkills"
+                                or "setBuffSkills"
                         )
                         && (
                             string.IsNullOrWhiteSpace(settingName)
                             || settingName.Length > 64
                             || settingName.Any(char.IsControl)
                             || settingValue == null
-                            || settingValue.Length > 128
+                            || settingValue.Length > maximumSettingValueLength
                             || settingValue.Any(char.IsControl)
                         )
                     )
@@ -735,6 +750,10 @@ internal sealed class BridgeServer : IDisposable
                             or "setTrainingSetting"
                             or "setSkillSetting"
                             or "setProtectionSetting"
+                            or "setTrainingArea"
+                            or "setWalkbackScript"
+                            or "setAttackSkills"
+                            or "setBuffSkills"
                     )
                         response = await _runtime
                             .ExecuteConfigurationCommandAsync(

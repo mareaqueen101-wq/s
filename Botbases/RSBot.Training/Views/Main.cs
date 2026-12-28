@@ -84,6 +84,17 @@ public partial class Main : DoubleBufferedControl
         this.SafeUi(() =>
         {
             _settingsLoaded = false;
+            var training = PlayerConfig.Profile.Training;
+            var area = training.Areas?.FirstOrDefault(candidate => candidate.IsActive);
+            if (area != null)
+            {
+                txtXCoord.Text = area.X.ToString("0.0");
+                txtYCoord.Text = area.Y.ToString("0.0");
+                txtRadius.Text = area.Radius.ToString();
+                txtRegion.Text = area.Region.ToString();
+            }
+            txtWalkscript.Text = training.WalkbackFile;
+            btnRemove.Visible = !string.IsNullOrEmpty(txtWalkscript.Text);
             LoadSettings();
             _settingsLoaded = true;
         });

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.Objects.Skill;
 
 namespace RSBot.Bridge;
 
@@ -345,6 +346,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
+                case "setTrainingArea":
+                case "setWalkbackScript":
+                case "setAttackSkills":
+                case "setBuffSkills":
                     return await SetPlayerSettingAsync(command, settingName, settingValue, token).ConfigureAwait(false);
 
                 default:
@@ -477,6 +482,14 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         if (Game.Player == null)
             return new BridgeCommandResult(false, error: "A loaded character is required to change player settings.");
 
+        var requiresStoppedBot =
+            command is "setTrainingArea" or "setWalkbackScript" or "setAttackSkills" or "setBuffSkills";
+        if (requiresStoppedBot && Kernel.Bot?.Running == true)
+            return new BridgeCommandResult(
+                false,
+                error: "Stop the bot before changing training area, script, or skill lists."
+            );
+
         var settingApplied = false;
         var error = string.Empty;
         var dispatch = await InvokeOnUiAsync(
@@ -487,7 +500,26 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         error = "A loaded character is required to change player settings.";
                         return new UiActionResult(translationFound: true);
                     }
-                    if (!TryApplyPlayerSetting(command, settingName, settingValue, out error))
+                    if (requiresStoppedBot && Kernel.Bot?.Running == true)
+                    {
+                        error = "Stop the bot before changing training area, script, or skill lists.";
+                        return new UiActionResult(translationFound: true);
+                    }
+
+                    var applied = command switch
+                    {
+                        "setTrainingArea" => TryApplyTrainingArea(settingName, settingValue, out error),
+                        "setWalkbackScript" => TryApplyWalkbackScript(settingName, settingValue, out error),
+                        "setAttackSkills" => TryApplySkillSelection(
+                            settingName,
+                            settingValue,
+                            isBuffs: false,
+                            out error
+                        ),
+                        "setBuffSkills" => TryApplySkillSelection(settingName, settingValue, isBuffs: true, out error),
+                        _ => TryApplyPlayerSetting(command, settingName, settingValue, out error),
+                    };
+                    if (!applied)
                         return new UiActionResult(translationFound: true);
                     if (!PlayerConfig.TrySave())
                     {
@@ -497,8 +529,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     EventManager.FireEvent(
                         command switch
                         {
-                            "setTrainingSetting" => "OnBridgeTrainingSettingsChanged",
+                            "setTrainingSetting" or "setTrainingArea" or "setWalkbackScript" =>
+                                "OnBridgeTrainingSettingsChanged",
                             "setSkillSetting" => "OnBridgeSkillSettingsChanged",
+                            "setAttackSkills" or "setBuffSkills" => "OnBridgeSkillSelectionChanged",
                             _ => "OnBridgeProtectionSettingsChanged",
                         }
                     );
@@ -512,7 +546,249 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             return new BridgeCommandResult(false, error: $"Could not apply player setting: {dispatch.Error}");
         if (!settingApplied)
             return new BridgeCommandResult(false, error: error);
-        return new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue });
+        return requiresStoppedBot
+            ? new BridgeCommandResult(true, data: new { saved = true, command })
+            : new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue });
+    }
+
+    private static bool TryApplyTrainingArea(string mode, string value, out string error)
+    {
+        error = string.Empty;
+        var player = Game.Player;
+        if (player == null)
+        {
+            error = "A loaded character is required to set a training area.";
+            return false;
+        }
+
+        var position = player.Position;
+        var region = position.Region.Id;
+
+        float x;
+        float y;
+        var z = position.ZOffset;
+        int radius;
+        if (string.Equals(mode, "current", StringComparison.Ordinal))
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out radius))
+            {
+                error = "For current-position mode, value must be a radius from 5 through 100.";
+                return false;
+            }
+            x = position.XOffset;
+            y = position.YOffset;
+        }
+        else if (string.Equals(mode, "coordinates", StringComparison.Ordinal))
+        {
+            var coordinates = value.Split(',', StringSplitOptions.None);
+            if (
+                coordinates.Length != 3
+                || !float.TryParse(coordinates[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+                || !float.TryParse(coordinates[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
+                || !int.TryParse(coordinates[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out radius)
+            )
+            {
+                error =
+                    "Coordinates must be finite local X,Y values in [0,1920), followed by a radius from 5 through 100.";
+                return false;
+            }
+        }
+        else
+        {
+            error = "setting must be current or coordinates.";
+            return false;
+        }
+
+        if (!float.IsFinite(x) || !float.IsFinite(y) || x < 0 || x >= 1920 || y < 0 || y >= 1920)
+        {
+            error = "Coordinates must be finite local X,Y values in [0,1920) within the loaded character's region.";
+            return false;
+        }
+        if (radius is < 5 or > 100)
+        {
+            error = "Training-area radius must be between 5 and 100, matching the old-window area control.";
+            return false;
+        }
+        if (!float.IsFinite(z))
+        {
+            error = "The loaded character position is not valid.";
+            return false;
+        }
+
+        var training = PlayerConfig.Profile.Training;
+        if (training == null)
+        {
+            error = "Training settings are unavailable.";
+            return false;
+        }
+        training.Areas ??= new();
+        var area = training.Areas.FirstOrDefault(existing => existing.IsActive);
+        if (area == null)
+        {
+            area = new RSBot.Core.PlayerConfigProfile.TrainingAreaConfig { Name = "Bridge area" };
+            training.Areas.Add(area);
+        }
+        foreach (var existing in training.Areas)
+            existing.IsActive = false;
+
+        area.Region = region;
+        area.X = x;
+        area.Y = y;
+        area.Z = z;
+        area.Radius = radius;
+        area.IsActive = true;
+        training.Index = training.Areas.IndexOf(area);
+        return true;
+    }
+
+    private static bool TryApplyWalkbackScript(string setting, string value, out string error)
+    {
+        error = string.Empty;
+        if (!string.Equals(setting, "file", StringComparison.Ordinal))
+        {
+            error = "setting must be file.";
+            return false;
+        }
+        var training = PlayerConfig.Profile.Training;
+        if (training == null)
+        {
+            error = "Training settings are unavailable.";
+            return false;
+        }
+        if (value.Length == 0)
+        {
+            training.WalkbackFile = string.Empty;
+            return true;
+        }
+        if (!BridgeScriptPathPolicy.TryResolve(ScriptManager.InitialDirectory, value, out var path, out error))
+            return false;
+
+        training.WalkbackFile = path;
+        return true;
+    }
+
+    private static bool TryApplySkillSelection(string setting, string value, bool isBuffs, out string error)
+    {
+        error = string.Empty;
+        var skillsConfig = PlayerConfig.Profile.Skills;
+        if (skillsConfig == null || Game.Player?.Skills == null)
+        {
+            error = "The loaded character's skills are unavailable.";
+            return false;
+        }
+
+        int rarityIndex = -1;
+        if (isBuffs)
+        {
+            if (!string.Equals(setting, "skills", StringComparison.Ordinal))
+            {
+                error = "setting must be skills.";
+                return false;
+            }
+        }
+        else if (
+            !int.TryParse(setting, NumberStyles.None, CultureInfo.InvariantCulture, out rarityIndex)
+            || rarityIndex is < 0 or > 9
+        )
+        {
+            error = "For attacks, setting must be a monster-rarity index from 0 through 9.";
+            return false;
+        }
+
+        if (!TryParseSkillIds(value, out var skillIds, out error))
+            return false;
+
+        var resolvedSkills = new List<SkillInfo>();
+        var abilitySkills = new List<SkillInfo>();
+        if (isBuffs)
+            Game.Player.TryGetAbilitySkills(out abilitySkills);
+
+        foreach (var skillId in skillIds)
+        {
+            var skill = isBuffs ? abilitySkills.FirstOrDefault(candidate => candidate.Id == skillId) : null;
+            var isAbilitySkill = skill != null;
+            skill ??= Game.Player.Skills.GetSkillInfoById(skillId);
+            if (
+                skill == null
+                || skill.Record == null
+                || skill.IsPassive
+                || !skill.Enabled
+                || skill.IsImbue
+                || (!isAbilitySkill && skill.Record.ReqCommon_Mastery1 == 1000)
+            )
+            {
+                error = $"Skill {skillId} is not an active skill available to the loaded character.";
+                return false;
+            }
+
+            if (
+                isBuffs
+                    ? (skill.IsAttack || skill.Record.TargetGroup_Enemy_M)
+                    : !(skill.IsAttack || skill.Record.TargetGroup_Enemy_M)
+            )
+            {
+                error = isBuffs
+                    ? $"Skill {skillId} is an attack skill and cannot be assigned as a buff."
+                    : $"Skill {skillId} is not an attack skill for the selected rarity list.";
+                return false;
+            }
+
+            if (
+                skill.Record.Action_Overlap != 0
+                && resolvedSkills.Any(existing => existing.Record.Action_Overlap == skill.Record.Action_Overlap)
+            )
+            {
+                error = $"Skill {skillId} overlaps another selected skill, matching the old-window list rules.";
+                return false;
+            }
+            resolvedSkills.Add(skill);
+        }
+
+        if (isBuffs)
+        {
+            skillsConfig.BuffSkills = skillIds;
+        }
+        else
+        {
+            skillsConfig.AttackSkillsByRarity ??= new();
+            skillsConfig.AttackSkillsByRarity[rarityIndex] = skillIds;
+        }
+        return true;
+    }
+
+    private static bool TryParseSkillIds(string value, out List<uint> skillIds, out string error)
+    {
+        skillIds = new List<uint>();
+        error = string.Empty;
+        if (value.Length == 0)
+            return true;
+        if (value.Length > 4096)
+        {
+            error = "Skill selection is too large.";
+            return false;
+        }
+
+        var entries = value.Split(',', StringSplitOptions.None);
+        if (entries.Length > 64)
+        {
+            error = "At most 64 skill IDs may be assigned at once.";
+            return false;
+        }
+        foreach (var entry in entries)
+        {
+            if (!uint.TryParse(entry, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id == 0)
+            {
+                error = "Skill IDs must be positive unsigned integers separated by commas.";
+                return false;
+            }
+            if (skillIds.Contains(id))
+            {
+                error = "Duplicate skill IDs are not allowed.";
+                return false;
+            }
+            skillIds.Add(id);
+        }
+        return true;
     }
 
     private static bool TryApplyPlayerSetting(string command, string settingName, string value, out string error)
@@ -1778,19 +2054,76 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
     public object CaptureSkillSettings()
     {
-        return Game.Player == null
-            ? new
+        var player = Game.Player;
+        if (player == null)
+            return new
             {
                 statusKnown = false,
                 characterName = (string)null,
                 skills = (object)null,
-            }
-            : new
-            {
-                statusKnown = true,
-                characterName = Game.Player.Name,
-                skills = PlayerConfig.Profile.Skills,
             };
+
+        var knownSkills = player.Skills.KnownSkills ?? new List<SkillInfo>();
+        var availableAttackSkills = knownSkills
+            .Where(skill =>
+                skill != null
+                && skill.Record != null
+                && skill.Enabled
+                && !skill.IsPassive
+                && !skill.IsImbue
+                && skill.Record.ReqCommon_Mastery1 != 1000
+                && (skill.IsAttack || skill.Record.TargetGroup_Enemy_M)
+            )
+            .OrderBy(skill => skill.Id)
+            .Take(512)
+            .Select(skill => new
+            {
+                id = skill.Id,
+                name = skill.Record.GetRealName(),
+                level = skill.Record.Basic_Level,
+            })
+            .ToArray();
+
+        player.TryGetAbilitySkills(out var abilitySkills);
+        var knownBuffSkills = knownSkills.Where(skill =>
+            skill != null
+            && skill.Record != null
+            && skill.Record.ReqCommon_Mastery1 != 1000
+            && !skill.IsPassive
+            && !skill.IsImbue
+            && !skill.IsAttack
+            && !skill.Record.TargetGroup_Enemy_M
+        );
+        var abilityBuffSkills = abilitySkills.Where(skill =>
+            skill != null
+            && skill.Record != null
+            && !skill.IsPassive
+            && !skill.IsImbue
+            && !skill.IsAttack
+            && !skill.Record.TargetGroup_Enemy_M
+        );
+        var availableBuffSkills = knownBuffSkills
+            .Concat(abilityBuffSkills)
+            .GroupBy(skill => skill.Id)
+            .Select(group => group.First())
+            .OrderBy(skill => skill.Id)
+            .Take(512)
+            .Select(skill => new
+            {
+                id = skill.Id,
+                name = skill.Record.GetRealName(),
+                level = skill.Record.Basic_Level,
+            })
+            .ToArray();
+
+        return new
+        {
+            statusKnown = true,
+            characterName = player.Name,
+            skills = PlayerConfig.Profile.Skills,
+            availableAttackSkills,
+            availableBuffSkills,
+        };
     }
 
     public object CaptureProtectionSettings()

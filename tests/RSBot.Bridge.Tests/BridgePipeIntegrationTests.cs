@@ -482,6 +482,126 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void BridgeScriptPathPolicy_AllowsOnlyExistingScriptsContainedInRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "RSBot.Bridge.ScriptPolicy", Guid.NewGuid().ToString("N"));
+        var nested = Path.Combine(root, "walkback");
+        Directory.CreateDirectory(nested);
+        var validScript = Path.Combine(nested, "safe.rbs");
+        var externalScript = Path.Combine(Path.GetDirectoryName(root), Guid.NewGuid().ToString("N") + ".rbs");
+        File.WriteAllText(validScript, "return");
+        File.WriteAllText(externalScript, "outside");
+
+        try
+        {
+            Assert.True(BridgeScriptPathPolicy.TryResolve(root, "walkback/safe.rbs", out var resolved, out _));
+            Assert.Equal(Path.GetFullPath(validScript), resolved);
+            Assert.False(BridgeScriptPathPolicy.TryResolve(root, "..\\outside.rbs", out _, out _));
+            Assert.False(BridgeScriptPathPolicy.TryResolve(root, validScript, out _, out _));
+            Assert.False(BridgeScriptPathPolicy.TryResolve(root, "walkback/missing.rbs", out _, out _));
+            Assert.False(BridgeScriptPathPolicy.TryResolve(root, "walkback/readme.txt", out _, out _));
+
+            var escapedLink = Path.Combine(nested, "outside-link.rbs");
+            try
+            {
+                File.CreateSymbolicLink(escapedLink, externalScript);
+                Assert.False(BridgeScriptPathPolicy.TryResolve(root, "walkback/outside-link.rbs", out _, out _));
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (PlatformNotSupportedException) { }
+            catch (IOException) { }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            File.Delete(externalScript);
+        }
+    }
+
+    [Fact]
+    public async Task TrainingAreaWalkbackAndSkillListCommands_ValidateStateAndRemainConfigurationOnly()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var currentArea = await client.SendCommandAsync(
+            "setTrainingArea",
+            new() { ["setting"] = "current", ["value"] = "50" }
+        );
+        using var coordinates = await client.SendCommandAsync(
+            "setTrainingArea",
+            new() { ["setting"] = "coordinates", ["value"] = "123.5,456.75,75" }
+        );
+        using var invalidCoordinates = await client.SendCommandAsync(
+            "setTrainingArea",
+            new() { ["setting"] = "coordinates", ["value"] = "2000,0,50" }
+        );
+        using var validScript = await client.SendCommandAsync(
+            "setWalkbackScript",
+            new() { ["setting"] = "file", ["value"] = "walkback.rbs" }
+        );
+        using var invalidScript = await client.SendCommandAsync(
+            "setWalkbackScript",
+            new() { ["setting"] = "file", ["value"] = "..\\outside.rbs" }
+        );
+        using var attackSkills = await client.SendCommandAsync(
+            "setAttackSkills",
+            new() { ["setting"] = "0", ["value"] = "1001,1002" }
+        );
+        using var invalidAttackSkills = await client.SendCommandAsync(
+            "setAttackSkills",
+            new() { ["setting"] = "0", ["value"] = "9999" }
+        );
+        using var buffSkills = await client.SendCommandAsync(
+            "setBuffSkills",
+            new() { ["setting"] = "skills", ["value"] = "2001" }
+        );
+        using var repeatedBuffs = await client.SendCommandAsync(
+            "setBuffSkills",
+            new() { ["setting"] = "skills", ["value"] = "2001" }
+        );
+
+        Assert.True(IsSuccess(currentArea.RootElement));
+        Assert.True(IsSuccess(coordinates.RootElement));
+        Assert.False(IsSuccess(invalidCoordinates.RootElement));
+        Assert.True(IsSuccess(validScript.RootElement));
+        Assert.False(IsSuccess(invalidScript.RootElement));
+        Assert.True(IsSuccess(attackSkills.RootElement));
+        Assert.False(IsSuccess(invalidAttackSkills.RootElement));
+        Assert.True(IsSuccess(buffSkills.RootElement));
+        Assert.True(IsSuccess(repeatedBuffs.RootElement));
+        Assert.Equal("coordinates:123.5,456.75,75", harness.Runtime.PlayerSettings["trainingArea"]);
+        Assert.Equal("walkback.rbs", harness.Runtime.PlayerSettings["walkbackScript"]);
+        Assert.Equal("1001,1002", harness.Runtime.PlayerSettings["attackSkills.0"]);
+        Assert.Equal("2001", harness.Runtime.PlayerSettings["buffSkills"]);
+        Assert.Equal(0, harness.Runtime.CharacterMovementCalls);
+        Assert.Equal(0, harness.Runtime.DirectSkillCastCalls);
+
+        harness.Runtime.BotRunning = true;
+        using var runningBotArea = await client.SendCommandAsync(
+            "setTrainingArea",
+            new() { ["setting"] = "current", ["value"] = "50" }
+        );
+        Assert.False(IsSuccess(runningBotArea.RootElement));
+        harness.Runtime.BotRunning = false;
+        harness.Runtime.CharacterLoaded = false;
+        using var noCharacterSkills = await client.SendCommandAsync(
+            "setAttackSkills",
+            new() { ["setting"] = "0", ["value"] = "1001" }
+        );
+        Assert.False(IsSuccess(noCharacterSkills.RootElement));
+
+        harness.Runtime.CharacterLoaded = true;
+        harness.Runtime.ConfigurationFailure = new IOException("fake player config save failure");
+        using var saveFailure = await client.SendCommandAsync(
+            "setTrainingArea",
+            new() { ["setting"] = "current", ["value"] = "50" }
+        );
+        Assert.False(IsSuccess(saveFailure.RootElement));
+        Assert.Equal("coordinates:123.5,456.75,75", harness.Runtime.PlayerSettings["trainingArea"]);
+    }
+
+    [Fact]
     public async Task StartStopCommands_AreSuccessfulAndRepeatedRequestsAreIdempotent()
     {
         await using var harness = new BridgeHarness();
@@ -1280,6 +1400,10 @@ public sealed class BridgePipeIntegrationTests
         public Exception ConfigurationFailure { get; set; }
         public Dictionary<string, string> GeneralSettings { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, string> PlayerSettings { get; } = new(StringComparer.Ordinal);
+        public int CharacterMovementCalls { get; private set; }
+        public int DirectSkillCastCalls { get; private set; }
+        private readonly HashSet<uint> _knownAttackSkillIds = new() { 1001, 1002 };
+        private readonly HashSet<uint> _knownBuffSkillIds = new() { 2001 };
         public int PauseCalls { get; private set; }
         public int ResumeCalls { get; private set; }
         public bool UiAvailable { get; set; } = true;
@@ -1663,6 +1787,112 @@ public sealed class BridgePipeIntegrationTests
                     return Task.FromResult(
                         new BridgeCommandResult(false, error: "Player setting is not allowlisted or invalid.")
                     );
+                case "setTrainingArea":
+                case "setWalkbackScript":
+                case "setAttackSkills":
+                case "setBuffSkills":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
+                    if (BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Stop the bot before changing training settings.")
+                        );
+                    if (command == "setTrainingArea")
+                    {
+                        if (
+                            settingName == "current"
+                            && int.TryParse(settingValue, out var currentRadius)
+                            && currentRadius is >= 5 and <= 100
+                        )
+                            PlayerSettings["trainingArea"] = $"current:{currentRadius}";
+                        else if (settingName == "coordinates")
+                        {
+                            var parts = settingValue.Split(',');
+                            if (
+                                parts.Length != 3
+                                || !float.TryParse(
+                                    parts[0],
+                                    System.Globalization.CultureInfo.InvariantCulture,
+                                    out var x
+                                )
+                                || !float.TryParse(
+                                    parts[1],
+                                    System.Globalization.CultureInfo.InvariantCulture,
+                                    out var y
+                                )
+                                || !int.TryParse(parts[2], out var radius)
+                                || !float.IsFinite(x)
+                                || !float.IsFinite(y)
+                                || x is < 0 or >= 1920
+                                || y is < 0 or >= 1920
+                                || radius is < 5 or > 100
+                            )
+                                return Task.FromResult(
+                                    new BridgeCommandResult(false, error: "Training area is invalid.")
+                                );
+                            PlayerSettings["trainingArea"] = $"coordinates:{settingValue}";
+                        }
+                        else
+                            return Task.FromResult(new BridgeCommandResult(false, error: "Training area is invalid."));
+                    }
+                    else if (command == "setWalkbackScript")
+                    {
+                        if (
+                            settingName != "file"
+                            || (
+                                settingValue.Length > 0
+                                && (
+                                    settingValue.Contains('\\')
+                                    || settingValue.Contains('/')
+                                    || !settingValue.EndsWith(".rbs", StringComparison.OrdinalIgnoreCase)
+                                )
+                            )
+                        )
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Script must be an in-folder .rbs file.")
+                            );
+                        PlayerSettings["walkbackScript"] = settingValue;
+                    }
+                    else
+                    {
+                        var expectedSetting =
+                            command == "setAttackSkills"
+                                ? int.TryParse(settingName, out var rarity) && rarity is >= 0 and <= 9
+                                : settingName == "skills";
+                        var allowedIds = command == "setAttackSkills" ? _knownAttackSkillIds : _knownBuffSkillIds;
+                        var selectedIds = new List<uint>();
+                        var valid = expectedSetting;
+                        if (settingValue.Length > 0)
+                        {
+                            foreach (var part in settingValue.Split(','))
+                            {
+                                if (
+                                    !uint.TryParse(
+                                        part,
+                                        System.Globalization.NumberStyles.None,
+                                        System.Globalization.CultureInfo.InvariantCulture,
+                                        out var id
+                                    )
+                                    || !allowedIds.Contains(id)
+                                    || selectedIds.Contains(id)
+                                )
+                                {
+                                    valid = false;
+                                    break;
+                                }
+                                selectedIds.Add(id);
+                            }
+                        }
+                        if (!valid)
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Skill selection is invalid.")
+                            );
+                        var key = command == "setAttackSkills" ? $"attackSkills.{settingName}" : "buffSkills";
+                        PlayerSettings[key] = settingValue;
+                    }
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { saved = true, command }));
                 default:
                     return Task.FromResult(new BridgeCommandResult(false, error: "Unsupported configuration command."));
             }

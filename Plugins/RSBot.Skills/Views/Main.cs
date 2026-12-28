@@ -44,6 +44,7 @@ public partial class Main : DoubleBufferedControl
     {
         EventManager.SubscribeEvent("OnLoadCharacter", OnLoadCharacter);
         EventManager.SubscribeEvent("OnBridgeSkillSettingsChanged", OnBridgeSkillSettingsChanged);
+        EventManager.SubscribeEvent("OnBridgeSkillSelectionChanged", OnBridgeSkillSelectionChanged);
 
         EventManager.SubscribeEvent("OnSkillLearned", new Action<SkillInfo>(OnSkillLearned));
         EventManager.SubscribeEvent("OnSkillUpgraded", new Action<SkillInfo, SkillInfo>(OnSkillUpgraded));
@@ -104,6 +105,16 @@ public partial class Main : DoubleBufferedControl
 
     private void OnBridgeSkillSettingsChanged()
     {
+        this.SafeUi(OnLoadCharacter);
+    }
+
+    private void OnBridgeSkillSelectionChanged()
+    {
+        if (Game.Player == null)
+            return;
+
+        SkillsManager.ApplyAttackSkills();
+        SkillsManager.ApplyBuffSkills();
         this.SafeUi(OnLoadCharacter);
     }
 
