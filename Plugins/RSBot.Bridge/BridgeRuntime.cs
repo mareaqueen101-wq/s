@@ -551,10 +551,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         }
     }
 
-    private async Task<BridgeCommandResult> InvitePartyMemberAsync(
-        string targetName,
-        CancellationToken token
-    )
+    private async Task<BridgeCommandResult> InvitePartyMemberAsync(string targetName, CancellationToken token)
     {
         if (
             string.IsNullOrWhiteSpace(targetName)
@@ -562,10 +559,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             || targetName != targetName.Trim()
             || targetName.Any(char.IsControl)
         )
-            return new BridgeCommandResult(
-                false,
-                error: "Target player name is invalid or too long."
-            );
+            return new BridgeCommandResult(false, error: "Target player name is invalid or too long.");
         return await InvokeConfigurationOnUiAsync(
                 () =>
                 {
@@ -575,10 +569,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             error: "A loaded character is required to invite a player."
                         );
                     if (Kernel.Bot?.Running == true)
-                        return new BridgeCommandResult(
-                            false,
-                            error: "Stop the bot before inviting a party member."
-                        );
+                        return new BridgeCommandResult(false, error: "Stop the bot before inviting a party member.");
                     var party = Game.Party;
                     if (party?.IsInParty != true || !party.IsLeader || !party.CanInvite)
                         return new BridgeCommandResult(
@@ -586,19 +577,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             error: "The current party must be active, led by this character, and accepting invites."
                         );
                     if (party.GetMemberByName(targetName) != null)
-                        return new BridgeCommandResult(
-                            false,
-                            error: "Target player is already in the current party."
-                        );
+                        return new BridgeCommandResult(false, error: "Target player is already in the current party.");
                     if (!SpawnManager.TryGetEntities<SpawnedPlayer>(out var players))
-                        return new BridgeCommandResult(
-                            false,
-                            error: "Current visible players are unavailable."
-                        );
+                        return new BridgeCommandResult(false, error: "Current visible players are unavailable.");
                     var matches = players
-                        .Where(player =>
-                            string.Equals(player.Name, targetName, StringComparison.Ordinal)
-                        )
+                        .Where(player => string.Equals(player.Name, targetName, StringComparison.Ordinal))
                         .Take(2)
                         .ToArray();
                     if (matches.Length != 1)

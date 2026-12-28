@@ -1713,10 +1713,7 @@ public sealed class BridgePipeIntegrationTests
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
-        using var noParty = await client.SendCommandAsync(
-            "invitePartyMember",
-            new() { ["setting"] = "VisibleTarget" }
-        );
+        using var noParty = await client.SendCommandAsync("invitePartyMember", new() { ["setting"] = "VisibleTarget" });
         Assert.False(IsSuccess(noParty.RootElement));
         Assert.Equal(0, harness.Runtime.PartyInviteCalls);
 
@@ -1725,10 +1722,7 @@ public sealed class BridgePipeIntegrationTests
         harness.Runtime.PartyCanInvite = true;
         harness.Runtime.VisiblePlayers.Add("VisibleTarget");
 
-        using var invite = await client.SendCommandAsync(
-            "invitePartyMember",
-            new() { ["setting"] = "VisibleTarget" }
-        );
+        using var invite = await client.SendCommandAsync("invitePartyMember", new() { ["setting"] = "VisibleTarget" });
         Assert.True(IsSuccess(invite.RootElement));
         Assert.Equal(1, harness.Runtime.PartyInviteCalls);
         Assert.Equal("VisibleTarget", Assert.Single(harness.Runtime.InvitedPlayers));
