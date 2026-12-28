@@ -327,6 +327,43 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ShoppingFilterMutation_IsAllowlistedAndRequiresStoppedCharacter()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var sellFilter = await client.SendCommandAsync(
+            "setShoppingFilter",
+            new() { ["setting"] = "addSell", ["value"] = "ITEM_POTION_HP" }
+        );
+        using var storeFilter = await client.SendCommandAsync(
+            "setShoppingFilter",
+            new() { ["setting"] = "addStore", ["value"] = "ITEM_ARROW" }
+        );
+        using var removeFilter = await client.SendCommandAsync(
+            "setShoppingFilter",
+            new() { ["setting"] = "removeSell", ["value"] = "ITEM_POTION_HP" }
+        );
+        using var invalidItem = await client.SendCommandAsync(
+            "setShoppingFilter",
+            new() { ["setting"] = "addSell", ["value"] = "../../outside" }
+        );
+
+        Assert.True(IsSuccess(sellFilter.RootElement));
+        Assert.True(IsSuccess(storeFilter.RootElement));
+        Assert.True(IsSuccess(removeFilter.RootElement));
+        Assert.False(IsSuccess(invalidItem.RootElement));
+        Assert.Equal("removeSell", harness.Runtime.PlayerSettings["shoppingFilter.ITEM_POTION_HP"]);
+
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync(
+            "setShoppingFilter",
+            new() { ["setting"] = "removeStore", ["value"] = "ITEM_ARROW" }
+        );
+        Assert.False(IsSuccess(running.RootElement));
+    }
+
+    [Fact]
     public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -2208,6 +2245,27 @@ public sealed class BridgePipeIntegrationTests
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
+                case "setShoppingFilter":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
+                    if (BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Stop the bot before changing shop filters.")
+                        );
+                    if (settingName is not "addSell" and not "removeSell" and not "addStore" and not "removeStore")
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Shop filter operation is unsupported.")
+                        );
+                    if (settingValue is not "ITEM_POTION_HP" and not "ITEM_ARROW")
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Shop filter item code is not in reference data.")
+                        );
+                    PlayerSettings[$"shoppingFilter.{settingValue}"] = settingName;
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { operation = settingName, codeName = settingValue })
                     );
                 case "setPickupFilter":
                     if (!CharacterLoaded)

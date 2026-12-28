@@ -372,6 +372,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setPickupFilter":
                     return await SetPickupFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setShoppingFilter":
+                    return await SetShoppingFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -556,6 +559,75 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                     EventManager.FireEvent("OnUpdateQuests");
                     return new BridgeCommandResult(true, data: new { questId, tracked });
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SetShoppingFilterAsync(
+        string operation,
+        string codeName,
+        CancellationToken token
+    )
+    {
+        if (Game.Player == null)
+            return new BridgeCommandResult(false, error: "A loaded character is required to change shop filters.");
+        if (Kernel.Bot?.Running == true)
+            return new BridgeCommandResult(false, error: "Stop the bot before changing shop filters.");
+        if (operation is not "addSell" and not "removeSell" and not "addStore" and not "removeStore")
+            return new BridgeCommandResult(false, error: "Shop filter operation is unsupported.");
+        if (string.IsNullOrWhiteSpace(codeName) || codeName.Length > 64 || codeName.Any(char.IsControl))
+            return new BridgeCommandResult(false, error: "Shop filter item code is invalid or too long.");
+        var refItem = Game.ReferenceManager?.GetRefItem(codeName);
+        if (refItem == null || !string.Equals(refItem.CodeName, codeName, StringComparison.Ordinal))
+            return new BridgeCommandResult(false, error: "Shop filter item code is not in loaded reference data.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (Game.Player == null || Kernel.Bot?.Running == true)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A loaded character and stopped bot are required."
+                        );
+                    var currentRefItem = Game.ReferenceManager?.GetRefItem(codeName);
+                    if (
+                        currentRefItem == null
+                        || !string.Equals(currentRefItem.CodeName, codeName, StringComparison.Ordinal)
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Shop filter item code is not in loaded reference data."
+                        );
+
+                    var shopping = PlayerConfig.Profile.Shopping;
+                    var oldSellList = shopping.SellList?.ToList() ?? new List<string>();
+                    var oldStoreList = shopping.StoreList?.ToList() ?? new List<string>();
+                    var oldSellManagerFilter = ShoppingManager.SellFilter;
+                    var oldStoreManagerFilter = ShoppingManager.StoreFilter;
+                    var sellList = oldSellList.ToList();
+                    var storeList = oldStoreList.ToList();
+                    var targetList = operation.EndsWith("Sell", StringComparison.Ordinal) ? sellList : storeList;
+                    targetList.RemoveAll(item => string.Equals(item, codeName, StringComparison.Ordinal));
+                    if (operation.StartsWith("add", StringComparison.Ordinal))
+                        targetList.Add(codeName);
+
+                    shopping.SellList = sellList;
+                    shopping.StoreList = storeList;
+                    ShoppingManager.SellFilter = sellList;
+                    ShoppingManager.StoreFilter = storeList;
+                    if (!PlayerConfig.TrySave())
+                    {
+                        shopping.SellList = oldSellList;
+                        shopping.StoreList = oldStoreList;
+                        ShoppingManager.SellFilter = oldSellManagerFilter;
+                        ShoppingManager.StoreFilter = oldStoreManagerFilter;
+                        return new BridgeCommandResult(false, error: "Shop filter could not be saved.");
+                    }
+
+                    EventManager.FireEvent("OnBridgeShoppingSettingsChanged");
+                    return new BridgeCommandResult(true, data: new { operation, codeName });
                 },
                 token
             )
