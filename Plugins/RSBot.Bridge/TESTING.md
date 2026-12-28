@@ -122,6 +122,33 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: each returns `success: true` with a credential-free, read-only snapshot. Inventory returns gold/slot counts and item IDs/quantities; party returns membership and member summaries; quests returns active/completed IDs and objective metadata. Missing game state is reported in the snapshot, not interpreted as a successful action. No item, quest, or party mutation is performed.
 
+## Authoritative Stage 5: Inventory, Items, Party, Quests, Chat, Map
+
+Only the fixed read commands below are safe to repeat; they do not use items, move, send chat, join/leave parties, or abandon quests. Run them as part of the single local Windows pass after Stage 6, not now. Stage 5's bridge suite uses fake state only.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getInventory
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getQuestStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getMapStatus
+```
+
+Expected: success responses contain whitelisted bag identifiers/counts and slots, party membership/member summaries, active/completed quest metadata and tracked IDs, and the loaded character's map position/region/world/layer. If no character or game data is loaded, the snapshots say so; do not interpret missing data as an action success. There is no live inventory/party/map push subscription; query when a fresh snapshot is needed.
+
+To track or untrack a quest in the final local pass, first read `getQuestStatus` and use an ID listed under `activeQuests`. The command accepts only an active quest and explicit `true` or `false`; at most four may be tracked. Record tracked IDs before changing them and restore the prior selection. This only saves the UI tracking preference and refreshes the quest sidebar; it does not abandon, complete, or otherwise change the game quest.
+
+```powershell
+# Replace <active-quest-id> with an ID shown by getQuestStatus; don't submit a placeholder.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setQuestTracking --setting <active-quest-id> --value true
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getQuestStatus
+# Restore after checking, if this ID was not originally tracked:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setQuestTracking --setting <active-quest-id> --value false
+```
+
+Expected: valid active-quest IDs save and appear/disappear in `trackedQuestIds`; repeating the current value is idempotent. Unknown/inactive IDs, malformed IDs, missing settings, non-boolean values, and attempts to exceed four tracked quests fail without a game action. The test suite checks fixed routing, invalid boolean, unknown-field rejection, and fake map/quest responses; only actual persistence/sidebar refresh and real game data require local verification.
+
+No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitations/membership changes, skill buffing, chat transmission/history export, quest abandonment, character movement, unique targeting, or collision behavior changes. These remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
+
 ## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
 Use a disposable character/profile with an already selected botbase and stand in a safe area. Starting the bot may move, attack, or consume configured potions; do not run this sequence in a valuable or crowded session.

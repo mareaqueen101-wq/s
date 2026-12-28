@@ -98,6 +98,64 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task MapSnapshotAndQuestTrackingCommands_AreFixedAndBounded()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.MapSnapshot = new { characterLoaded = true, regionId = 123, x = 45.5f, y = 67.5f };
+
+        using var map = await client.SendCommandAsync("getMapStatus");
+        Assert.True(IsSuccess(map.RootElement));
+        Assert.Equal(123, map.RootElement.GetProperty("data").GetProperty("regionId").GetInt32());
+
+        using var track = await client.SendCommandAsync(
+            "setQuestTracking",
+            new Dictionary<string, object> { ["setting"] = "9001", ["value"] = "true" }
+        );
+        Assert.True(IsSuccess(track.RootElement));
+        Assert.Equal("true", harness.Runtime.PlayerSettings["setQuestTracking.9001"]);
+        using var repeatedTrack = await client.SendCommandAsync(
+            "setQuestTracking",
+            new Dictionary<string, object> { ["setting"] = "9001", ["value"] = "true" }
+        );
+        Assert.True(IsSuccess(repeatedTrack.RootElement));
+
+        harness.Runtime.CharacterLoaded = false;
+        using var wrongState = await client.SendCommandAsync(
+            "setQuestTracking",
+            new Dictionary<string, object> { ["setting"] = "9001", ["value"] = "false" }
+        );
+        Assert.False(IsSuccess(wrongState.RootElement));
+        harness.Runtime.CharacterLoaded = true;
+        harness.Runtime.ConfigurationFailure = new InvalidOperationException("injected save failure");
+        using var failedSave = await client.SendCommandAsync(
+            "setQuestTracking",
+            new Dictionary<string, object> { ["setting"] = "9001", ["value"] = "false" }
+        );
+        Assert.False(IsSuccess(failedSave.RootElement));
+        harness.Runtime.ConfigurationFailure = null;
+
+        using var invalid = await client.SendCommandAsync(
+            "setQuestTracking",
+            new Dictionary<string, object> { ["setting"] = "9001", ["value"] = "yes" }
+        );
+        Assert.False(IsSuccess(invalid.RootElement));
+        using var unknownField = await client.SendRawAsync(
+            new Dictionary<string, object>
+            {
+                ["version"] = BridgeProtocol.Version,
+                ["type"] = "command",
+                ["requestId"] = Guid.NewGuid().ToString("N"),
+                ["command"] = "setQuestTracking",
+                ["setting"] = "9001",
+                ["value"] = "true",
+                ["extra"] = 1,
+            }
+        );
+        Assert.False(IsSuccess(unknownField.RootElement));
+    }
+
+    [Fact]
     public async Task ProfileBotbaseAndGeneralSettingsQueries_ReturnWhitelistedSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -1447,6 +1505,7 @@ public sealed class BridgePipeIntegrationTests
         public object InventorySnapshot { get; set; } = new { characterLoaded = true, items = Array.Empty<object>() };
         public object PartySnapshot { get; set; } = new { inParty = false, members = Array.Empty<object>() };
         public object QuestSnapshot { get; set; } = new { statusKnown = false, activeQuests = Array.Empty<object>() };
+        public object MapSnapshot { get; set; } = new { characterLoaded = false, statusKnown = false };
 
         public object CaptureStatus() => Status;
 
@@ -1457,6 +1516,8 @@ public sealed class BridgePipeIntegrationTests
         public object CapturePartyStatus() => PartySnapshot;
 
         public object CaptureQuestStatus() => QuestSnapshot;
+
+        public object CaptureMapStatus() => MapSnapshot;
 
         public object CaptureProfileStatus() =>
             new
@@ -1741,6 +1802,15 @@ public sealed class BridgePipeIntegrationTests
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                     );
+                case "setQuestTracking":
+                    if (!CharacterLoaded)
+                        return Task.FromResult(new BridgeCommandResult(false, error: "A loaded character is required."));
+                    if (!uint.TryParse(settingName, out var trackedQuestId) || trackedQuestId == 0)
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Quest ID is invalid."));
+                    if (!bool.TryParse(settingValue, out var tracked))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "value must be true or false."));
+                    PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked }));
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":

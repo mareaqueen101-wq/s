@@ -19,6 +19,7 @@ internal interface IBridgeRuntime
     object CaptureInventory();
     object CapturePartyStatus();
     object CaptureQuestStatus();
+    object CaptureMapStatus();
     object CaptureProfileStatus();
     object CaptureBotbaseStatus();
     object CaptureGeneralSettings();
@@ -343,6 +344,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setGeneralSetting":
                     return await SetGeneralSettingAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setQuestTracking":
+                    return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -470,6 +474,56 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             return new BridgeCommandResult(false, error: "The main window did not apply botbase selection.");
         }
+    }
+
+    private async Task<BridgeCommandResult> SetQuestTrackingAsync(
+        string questIdText,
+        string trackedText,
+        CancellationToken token
+    )
+    {
+        if (!uint.TryParse(questIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var questId) || questId == 0)
+            return new BridgeCommandResult(false, error: "setting must be a positive active quest ID.");
+        if (!bool.TryParse(trackedText, out var tracked))
+            return new BridgeCommandResult(false, error: "value must be true or false.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    var player = Game.Player;
+                    if (player?.QuestLog == null)
+                        return new BridgeCommandResult(false, error: "A loaded character with quest data is required.");
+                    var quests = PlayerConfig.Profile.Quests.TrackedQuests;
+                    var previousIndex = quests.IndexOf(questId);
+                    if (
+                        !BridgeQuestTrackingPolicy.TrySet(
+                            quests,
+                            player.QuestLog.ActiveQuests.ContainsKey(questId),
+                            questId,
+                            tracked,
+                            out var changed,
+                            out var policyError
+                        )
+                    )
+                        return new BridgeCommandResult(false, error: policyError);
+                    if (!changed)
+                        return new BridgeCommandResult(true, data: new { questId, tracked, unchanged = true });
+
+                    if (!PlayerConfig.TrySave())
+                    {
+                        if (tracked)
+                            quests.Remove(questId);
+                        else
+                            quests.Insert(Math.Clamp(previousIndex, 0, quests.Count), questId);
+                        return new BridgeCommandResult(false, error: "Quest tracking could not be saved.");
+                    }
+
+                    EventManager.FireEvent("OnUpdateQuests");
+                    return new BridgeCommandResult(true, data: new { questId, tracked });
+                },
+                token
+            )
+            .ConfigureAwait(false);
     }
 
     private async Task<BridgeCommandResult> SetPlayerSettingAsync(
@@ -1930,6 +1984,28 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             statusKnown = questLog != null,
             activeQuests,
             completedQuestIds = questLog?.CompletedQuests ?? Array.Empty<uint>(),
+            trackedQuestIds = PlayerConfig.Profile.Quests.TrackedQuests.ToArray(),
+        };
+    }
+
+    public object CaptureMapStatus()
+    {
+        var player = Game.Player;
+        var position = player?.Position;
+        return new
+        {
+            characterLoaded = player != null,
+            statusKnown = position.HasValue,
+            characterName = player?.Name ?? string.Empty,
+            regionId = position?.Region.Id,
+            regionX = position?.Region.X,
+            regionY = position?.Region.Y,
+            x = position?.X,
+            y = position?.Y,
+            z = position?.ZOffset,
+            worldId = position?.WorldId,
+            layerId = position?.LayerId,
+            collisionDetectionEnabled = Kernel.EnableCollisionDetection,
         };
     }
 

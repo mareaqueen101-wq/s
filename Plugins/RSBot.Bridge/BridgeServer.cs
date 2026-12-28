@@ -429,6 +429,7 @@ internal sealed class BridgeServer : IDisposable
                         or "setTrainingSetting"
                         or "setSkillSetting"
                         or "setProtectionSetting"
+                        or "setQuestTracking"
                         or "setTrainingArea"
                         or "setWalkbackScript"
                         or "setAttackSkills"
@@ -462,6 +463,7 @@ internal sealed class BridgeServer : IDisposable
                         is "getInventory"
                             or "getPartyStatus"
                             or "getQuestStatus"
+                            or "getMapStatus"
                             or "getProfileStatus"
                             or "getBotbaseStatus"
                             or "getGeneralSettings"
@@ -477,6 +479,7 @@ internal sealed class BridgeServer : IDisposable
                                 "getInventory" => _runtime.CaptureInventory(),
                                 "getPartyStatus" => _runtime.CapturePartyStatus(),
                                 "getQuestStatus" => _runtime.CaptureQuestStatus(),
+                                "getMapStatus" => _runtime.CaptureMapStatus(),
                                 "getProfileStatus" => _runtime.CaptureProfileStatus(),
                                 "getBotbaseStatus" => _runtime.CaptureBotbaseStatus(),
                                 "getGeneralSettings" => _runtime.CaptureGeneralSettings(),
@@ -517,6 +520,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setTrainingSetting"
                             or "setSkillSetting"
                             or "setProtectionSetting"
+                        or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
                             or "setAttackSkills"
@@ -633,6 +637,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "setTrainingSetting"
                                 or "setSkillSetting"
                                 or "setProtectionSetting"
+                                or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
                                 or "setAttackSkills"
@@ -750,6 +755,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setTrainingSetting"
                             or "setSkillSetting"
                             or "setProtectionSetting"
+                        or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
                             or "setAttackSkills"

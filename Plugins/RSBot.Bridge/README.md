@@ -33,7 +33,9 @@ Only these case-sensitive commands are accepted:
 - `getStatus` — returns process ID, whether a character is loaded, character name (empty before login), bot running/paused state, and botbase name.
 - `getInventory` — returns a read-only snapshot of current character name, gold, inventory slot counts, and item ID/slot/amount/plus/durability values; it cannot use, move, sell, or drop items.
 - `getPartyStatus` — returns whether the current character is in a party and a bounded list of member name, level, guild, health/mana byte, and member ID.
-- `getQuestStatus` — returns active/completed quest IDs and objective progress metadata; it cannot abandon or accept quests.
+- `getQuestStatus` — returns active/completed quest IDs, objective progress metadata, and the locally tracked quest IDs; it cannot abandon or accept quests.
+- `getMapStatus` — returns the loaded character's region/position/world/layer and collision-detection state only; it does not expose map tiles or entities and cannot move the character.
+- `setQuestTracking` with `setting` as an active quest ID and boolean-string `value` — saves/clears the existing UI's quest tracking selection, enforces the four-quest limit, and refreshes the quest/sidebar view. It cannot track inactive/completed IDs or abandon a quest.
 - `getProfileStatus`, `getBotbaseStatus`, and `getGeneralSettings` — read the selected profile and profile names, selected/available botbases, and a redacted allowlisted subset of general settings. Credentials and CAPTCHA material are not returned.
 - `createProfile` / `deleteProfile` / `selectProfile` with `profileName` — create without selecting, remove a non-default inactive profile from the profile list without deleting its user data, or switch profile and reload the same config/player state as the old window. Switching to a profile with a different client path is refused; use the existing window to review its restart confirmation.
 - `setProfileDialogPreference` with boolean-string `value` — persist whether the startup profile dialog is shown.
@@ -55,7 +57,7 @@ Only these case-sensitive commands are accepted:
 - `selectCharacter` — requires `characterName` and accepts only a name from the current server character list.
 - `submitPromptResponse` — requires `promptId` and `response`; only a currently pending email-code prompt may accept a one-shot response. IDs expire after two minutes, responses are length-bounded, and invalid submissions are limited. Neither codes nor email addresses are included in prompt events. CAPTCHA remains in its existing local dialog; no challenge image or cookies are sent over the bridge.
 
-Command messages accept only `version`, `type`, `requestId`, and `command`, plus `characterName` for `selectCharacter` or `promptId` and `response` for `submitPromptResponse`; all other fields are rejected. No generic execution or saved credentials are exposed.
+Command messages accept only `version`, `type`, `requestId`, and `command`, plus `characterName` for `selectCharacter`, `promptId` and `response` for `submitPromptResponse`, `profileName` for profile commands, `botbaseName` for `selectBotbase`, `value` for `setProfileDialogPreference`, or `setting` and `value` for allowlisted setting commands including `setQuestTracking`; all other fields are rejected. No generic execution or saved credentials are exposed.
 
 For graphical startup, pass `--start-hidden` to initialize normally but hide the main window after it is shown, leaving the tray icon available. This does not suppress the startup splash, and is ignored in `--headless` mode.
 
