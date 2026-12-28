@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Windows.Forms;
 using RSBot.Core;
@@ -27,6 +27,7 @@ public partial class Main : DoubleBufferedControl
     private void SubscribeEvents()
     {
         EventManager.SubscribeEvent("OnSaveScript", new Action<int, string>(OnSaveScript));
+        EventManager.SubscribeEvent("OnBridgeLureSettingsChanged", LoadConfig);
     }
 
     private void OnSaveScript(int ownerId, string path)

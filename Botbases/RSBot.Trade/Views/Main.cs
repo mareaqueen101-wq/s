@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -29,6 +29,7 @@ public partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnJobJoin", OnUpdateJobInfo);
         EventManager.SubscribeEvent("OnJobLeave", OnUpdateJobInfo);
         EventManager.SubscribeEvent("OnJobAliasUpdate", OnUpdateJobInfo);
+        EventManager.SubscribeEvent("OnBridgeTradeSettingsChanged", OnBridgeTradeSettingsChanged);
     }
 
     private void OnUpdateJobInfo()
@@ -90,6 +91,25 @@ public partial class Main : DoubleBufferedControl
         numMaxDistance.Value = TradeConfig.MaxTransportDistance;
         txtTracePlayerName.Text = TradeConfig.TracePlayerName;
 
+        _loadingConfig = false;
+    }
+
+    private void OnBridgeTradeSettingsChanged()
+    {
+        if (IsDisposed || Disposing)
+            return;
+
+        _loadingConfig = true;
+        checkAttackThiefNpc.Checked = TradeConfig.AttackThiefNpcs;
+        checkAttackThiefPlayers.Checked = TradeConfig.AttackThiefPlayers;
+        checkCastBuffs.Checked = TradeConfig.CastBuffs;
+        checkWaitForHunter.Checked = TradeConfig.WaitForHunter;
+        checkCounterAttack.Checked = TradeConfig.CounterAttack;
+        checkRunTownscript.Checked = TradeConfig.RunTownScript;
+        checkBuyGoods.Checked = TradeConfig.BuyGoods;
+        checkSellGoods.Checked = TradeConfig.SellGoods;
+        checkProtectTransport.Checked = TradeConfig.ProtectTransport;
+        checkMountTransport.Checked = TradeConfig.MountTransport;
         _loadingConfig = false;
     }
 

@@ -387,6 +387,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
+                case "setLureSetting":
+                case "setTradeSetting":
                 case "setTrainingArea":
                 case "setWalkbackScript":
                 case "setAttackSkills":
@@ -1085,15 +1087,19 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 or "setWalkbackScript"
                 or "setAttackSkills"
                 or "setBuffSkills"
-                or "setPickupSetting";
+                or "setPickupSetting"
+                or "setLureSetting"
+                or "setTradeSetting";
         if (requiresStoppedBot && Kernel.Bot?.Running == true)
             return new BridgeCommandResult(
                 false,
-                error: "Stop the bot before changing training area, script, skill lists, or pickup behavior."
+                error: "Stop the bot before changing training, pickup, Lure, or Trade settings."
             );
 
         var settingApplied = false;
         var error = string.Empty;
+        var previousBooleanSetting = false;
+        var hasPreviousBooleanSetting = false;
         var dispatch = await InvokeOnUiAsync(
                 () =>
                 {
@@ -1104,9 +1110,16 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     }
                     if (requiresStoppedBot && Kernel.Bot?.Running == true)
                     {
-                        error = "Stop the bot before changing training area, script, skill lists, or pickup behavior.";
+                        error = "Stop the bot before changing training, pickup, Lure, or Trade settings.";
                         return new UiActionResult(translationFound: true);
                     }
+
+                    if (command is "setLureSetting" or "setTradeSetting")
+                        hasPreviousBooleanSetting = TryGetLureOrTradeBooleanSetting(
+                            command,
+                            settingName,
+                            out previousBooleanSetting
+                        );
 
                     var applied = command switch
                     {
@@ -1120,13 +1133,26 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         ),
                         "setBuffSkills" => TryApplySkillSelection(settingName, settingValue, isBuffs: true, out error),
                         "setPickupSetting" => TryApplyPickupSetting(settingName, settingValue, out error),
+                        "setLureSetting" or "setTradeSetting" => TryApplyPlayerSetting(
+                            command,
+                            settingName,
+                            settingValue,
+                            out error
+                        ),
                         _ => TryApplyPlayerSetting(command, settingName, settingValue, out error),
                     };
                     if (!applied)
                         return new UiActionResult(translationFound: true);
                     if (!PlayerConfig.TrySave())
                     {
-                        error = "Player settings could not be saved; the previous persisted settings were reloaded.";
+                        if (hasPreviousBooleanSetting)
+                            TryApplyPlayerSetting(
+                                command,
+                                settingName,
+                                previousBooleanSetting ? "true" : "false",
+                                out _
+                            );
+                        error = "Player settings could not be saved; the change was not confirmed as persisted.";
                         return new UiActionResult(translationFound: true);
                     }
                     EventManager.FireEvent(
@@ -1135,6 +1161,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             "setTrainingSetting" or "setTrainingArea" or "setWalkbackScript" =>
                                 "OnBridgeTrainingSettingsChanged",
                             "setSkillSetting" => "OnBridgeSkillSettingsChanged",
+                            "setLureSetting" => "OnBridgeLureSettingsChanged",
+                            "setTradeSetting" => "OnBridgeTradeSettingsChanged",
                             "setPickupSetting" => "OnBridgePickupSettingsChanged",
                             "setAttackSkills" or "setBuffSkills" => "OnBridgeSkillSelectionChanged",
                             _ => "OnBridgeProtectionSettingsChanged",
@@ -1446,12 +1474,229 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return true;
     }
 
+    private static bool TryGetLureOrTradeBooleanSetting(string command, string settingName, out bool value)
+    {
+        value = false;
+        if (command == "setLureSetting")
+        {
+            var lure = PlayerConfig.Profile.Lure;
+            switch (settingName)
+            {
+                case "walkRandomly":
+                    value = lure.WalkRandomly;
+                    return true;
+                case "stayAtCenter":
+                    value = lure.StayAtCenter;
+                    return true;
+                case "stayAtCenterForN":
+                    value = lure.StayAtCenterForN;
+                    return true;
+                case "useSpeedDrug":
+                    value = lure.UseSpeedDrug;
+                    return true;
+                case "useHowlingShout":
+                    value = lure.UseHowlingShout;
+                    return true;
+                case "useNormalAttack":
+                    value = lure.UseNormalAttack;
+                    return true;
+                case "noHowlingAtCenter":
+                    value = lure.NoHowlingAtCenter;
+                    return true;
+                case "useAttackingSkills":
+                    value = lure.UseAttackingSkills;
+                    return true;
+                case "stopIfNumPartyMemberDead":
+                    value = lure.StopIfNumPartyMemberDead;
+                    return true;
+                case "stopIfNumPartyMember":
+                    value = lure.StopIfNumPartyMember;
+                    return true;
+                case "stopIfNumMonsterType":
+                    value = lure.StopIfNumMonsterType;
+                    return true;
+                case "stopIfNumPartyMembersOnSpot":
+                    value = lure.StopIfNumPartyMembersOnSpot;
+                    return true;
+            }
+        }
+        else if (command == "setTradeSetting")
+        {
+            var trade = PlayerConfig.Profile.Trade;
+            switch (settingName)
+            {
+                case "mountTransport":
+                    value = trade.MountTransport;
+                    return true;
+                case "runTownScript":
+                    value = trade.RunTownScript;
+                    return true;
+                case "waitForHunter":
+                    value = trade.WaitForHunter;
+                    return true;
+                case "attackThiefPlayers":
+                    value = trade.AttackThiefPlayers;
+                    return true;
+                case "attackThiefNpcs":
+                    value = trade.AttackThiefNpcs;
+                    return true;
+                case "castBuffs":
+                    value = trade.CastBuffs;
+                    return true;
+                case "counterAttack":
+                    value = trade.CounterAttack;
+                    return true;
+                case "protectTransport":
+                    value = trade.ProtectTransport;
+                    return true;
+                case "buyGoods":
+                    value = trade.BuyGoods;
+                    return true;
+                case "sellGoods":
+                    value = trade.SellGoods;
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool TryApplyPlayerSetting(string command, string settingName, string value, out string error)
     {
         error = string.Empty;
         bool boolValue;
         decimal number;
         var profile = PlayerConfig.Profile;
+
+        if (command == "setLureSetting")
+        {
+            var lure = profile.Lure;
+            if (
+                settingName
+                is not "walkRandomly"
+                    and not "stayAtCenter"
+                    and not "stayAtCenterForN"
+                    and not "useSpeedDrug"
+                    and not "useHowlingShout"
+                    and not "useNormalAttack"
+                    and not "noHowlingAtCenter"
+                    and not "useAttackingSkills"
+                    and not "stopIfNumPartyMemberDead"
+                    and not "stopIfNumPartyMember"
+                    and not "stopIfNumMonsterType"
+                    and not "stopIfNumPartyMembersOnSpot"
+            )
+            {
+                error = "Lure setting is not allowlisted.";
+                return false;
+            }
+            if (!bool.TryParse(value, out boolValue))
+            {
+                error = "value must be true or false.";
+                return false;
+            }
+            switch (settingName)
+            {
+                case "walkRandomly":
+                    lure.WalkRandomly = boolValue;
+                    break;
+                case "stayAtCenter":
+                    lure.StayAtCenter = boolValue;
+                    break;
+                case "stayAtCenterForN":
+                    lure.StayAtCenterForN = boolValue;
+                    break;
+                case "useSpeedDrug":
+                    lure.UseSpeedDrug = boolValue;
+                    break;
+                case "useHowlingShout":
+                    lure.UseHowlingShout = boolValue;
+                    break;
+                case "useNormalAttack":
+                    lure.UseNormalAttack = boolValue;
+                    break;
+                case "noHowlingAtCenter":
+                    lure.NoHowlingAtCenter = boolValue;
+                    break;
+                case "useAttackingSkills":
+                    lure.UseAttackingSkills = boolValue;
+                    break;
+                case "stopIfNumPartyMemberDead":
+                    lure.StopIfNumPartyMemberDead = boolValue;
+                    break;
+                case "stopIfNumPartyMember":
+                    lure.StopIfNumPartyMember = boolValue;
+                    break;
+                case "stopIfNumMonsterType":
+                    lure.StopIfNumMonsterType = boolValue;
+                    break;
+                case "stopIfNumPartyMembersOnSpot":
+                    lure.StopIfNumPartyMembersOnSpot = boolValue;
+                    break;
+            }
+            return true;
+        }
+
+        if (command == "setTradeSetting")
+        {
+            var trade = profile.Trade;
+            if (
+                settingName
+                is not "mountTransport"
+                    and not "runTownScript"
+                    and not "waitForHunter"
+                    and not "attackThiefPlayers"
+                    and not "attackThiefNpcs"
+                    and not "castBuffs"
+                    and not "counterAttack"
+                    and not "protectTransport"
+                    and not "buyGoods"
+                    and not "sellGoods"
+            )
+            {
+                error = "Trade setting is not allowlisted.";
+                return false;
+            }
+            if (!bool.TryParse(value, out boolValue))
+            {
+                error = "value must be true or false.";
+                return false;
+            }
+            switch (settingName)
+            {
+                case "mountTransport":
+                    trade.MountTransport = boolValue;
+                    break;
+                case "runTownScript":
+                    trade.RunTownScript = boolValue;
+                    break;
+                case "waitForHunter":
+                    trade.WaitForHunter = boolValue;
+                    break;
+                case "attackThiefPlayers":
+                    trade.AttackThiefPlayers = boolValue;
+                    break;
+                case "attackThiefNpcs":
+                    trade.AttackThiefNpcs = boolValue;
+                    break;
+                case "castBuffs":
+                    trade.CastBuffs = boolValue;
+                    break;
+                case "counterAttack":
+                    trade.CounterAttack = boolValue;
+                    break;
+                case "protectTransport":
+                    trade.ProtectTransport = boolValue;
+                    break;
+                case "buyGoods":
+                    trade.BuyGoods = boolValue;
+                    break;
+                case "sellGoods":
+                    trade.SellGoods = boolValue;
+                    break;
+            }
+            return true;
+        }
 
         if (command == "setTrainingSetting")
         {

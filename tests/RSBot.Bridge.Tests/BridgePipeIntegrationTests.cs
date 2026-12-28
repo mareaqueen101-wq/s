@@ -1268,6 +1268,43 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task LureAndTradeSettings_OnlyAcceptFixedStoppedBotBooleanToggles()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        using var lure = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "useSpeedDrug", ["value"] = "true" }
+        );
+        using var trade = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "buyGoods", ["value"] = "false" }
+        );
+        using var hidden = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "tracePlayerName", ["value"] = "other-character" }
+        );
+        using var invalidBoolean = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "useNormalAttack", ["value"] = "yes" }
+        );
+
+        Assert.True(IsSuccess(lure.RootElement));
+        Assert.True(IsSuccess(trade.RootElement));
+        Assert.False(IsSuccess(hidden.RootElement));
+        Assert.False(IsSuccess(invalidBoolean.RootElement));
+        Assert.Equal("true", harness.Runtime.PlayerSettings["setLureSetting.useSpeedDrug"]);
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
+
+        harness.Runtime.BotRunning = true;
+        using var wrongState = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "sellGoods", ["value"] = "false" }
+        );
+        Assert.False(IsSuccess(wrongState.RootElement));
+    }
+
+    [Fact]
     public async Task TrainingSkillAndProtectionSettings_ValidateStatePersistAndRepeat()
     {
         await using var harness = new BridgeHarness();
@@ -2798,6 +2835,29 @@ public sealed class BridgePipeIntegrationTests
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                     );
+                case "setLureSetting":
+                case "setTradeSetting":
+                {
+                    if (!CharacterLoaded || BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character and stopped bot are required.")
+                        );
+                    var allowedSettings =
+                        command == "setLureSetting"
+                            ? new[] { "useSpeedDrug", "useNormalAttack" }
+                            : new[] { "buyGoods", "sellGoods" };
+                    if (
+                        !allowedSettings.Contains(settingName, StringComparer.Ordinal)
+                        || !bool.TryParse(settingValue, out var fixedBoolean)
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Setting is not allowlisted or value is invalid.")
+                        );
+                    PlayerSettings[$"{command}.{settingName}"] = fixedBoolean.ToString().ToLowerInvariant();
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                    );
+                }
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
