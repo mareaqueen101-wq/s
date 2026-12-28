@@ -278,6 +278,32 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void SkillSettingsSnapshot_AllowListsAndBoundsConfiguredCollections()
+    {
+        var skills = new RSBot.Core.PlayerConfigProfile.SkillConfig
+        {
+            SelectedMastery = "Mastery\r\n" + new string('x', 140),
+            MasteryGap = int.MaxValue,
+        };
+        skills.AttackSkillsByRarity[0] = Enumerable.Range(1, 129).Select(value => (uint)value).ToList();
+        skills.AttackSkillsByRarity[99] = new List<uint> { uint.MaxValue };
+        skills.BuffSkills = Enumerable.Range(1, 129).Select(value => (uint)value).ToList();
+
+        var snapshot = JsonSerializer.Serialize(AppBridgeRuntime.CaptureSafeSkillConfiguration(skills));
+        using var document = JsonDocument.Parse(snapshot);
+        var data = document.RootElement;
+        Assert.Equal(10, data.GetProperty("attackSkillsByRarity").GetArrayLength());
+        Assert.Equal(9, data.GetProperty("attackSkillsByRarity")[9].GetProperty("rarity").GetInt32());
+        Assert.Equal(128, data.GetProperty("attackSkillsByRarity")[0].GetProperty("skillIds").GetArrayLength());
+        Assert.True(data.GetProperty("attackSkillsByRarity")[0].GetProperty("hasMore").GetBoolean());
+        Assert.Equal(128, data.GetProperty("buffSkillIds").GetArrayLength());
+        Assert.True(data.GetProperty("buffSkillsHasMore").GetBoolean());
+        Assert.Equal(128, data.GetProperty("selectedMastery").GetString().Length);
+        Assert.Equal(9999, data.GetProperty("masteryGap").GetInt32());
+        Assert.DoesNotContain("4294967295", snapshot, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void StatisticsRateSnapshot_ReadsPublishedValuesWithoutChangingThem()
     {
         StatisticsRateSnapshot.Publish(

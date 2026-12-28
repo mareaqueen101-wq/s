@@ -3310,6 +3310,55 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return CaptureSafeTrainingConfiguration(profile.Training, profile.Avoidance, true, Game.Player.Name);
     }
 
+    internal static object CaptureSafeSkillConfiguration(RSBot.Core.PlayerConfigProfile.SkillConfig skills)
+    {
+        var rarityEntries = skills?.AttackSkillsByRarity ?? new Dictionary<int, List<uint>>();
+        var buffSkills = skills?.BuffSkills ?? new List<uint>();
+        return skills == null
+            ? null
+            : new
+            {
+                imbueSkillId = skills.ImbueSkillId,
+                teleportSkillId = skills.TeleportSkillId,
+                resurrectionSkillId = skills.ResurrectionSkillId,
+                attackSkillsByRarity = Enumerable
+                    .Range(0, 10)
+                    .Where(rarity => rarityEntries.ContainsKey(rarity))
+                    .Select(rarity =>
+                    {
+                        var configuredSkills = rarityEntries[rarity];
+                        return new
+                        {
+                            rarity,
+                            skillIds = (configuredSkills ?? new List<uint>()).Take(128).ToArray(),
+                            hasMore = (configuredSkills?.Count ?? 0) > 128,
+                        };
+                    })
+                    .ToArray(),
+                buffSkillIds = buffSkills.Take(128).ToArray(),
+                buffSkillsHasMore = buffSkills.Count > 128,
+                skills.UseSkillsInOrder,
+                skills.UseDefaultAttack,
+                skills.CastBuffsBetweenAttacks,
+                skills.CastBuffsDuringWalkBack,
+                skills.CastBuffsInTowns,
+                skills.UseTeleportSkill,
+                skills.WarlockMode,
+                skills.DoNotAttack,
+                skills.AcceptResurrection,
+                skills.ResurrectPartyMembers,
+                skills.ResDelaySeconds,
+                skills.ResRadius,
+                skills.AutoLearnMastery,
+                skills.LearnMasteryWhenBotStopped,
+                masteryGap = Math.Clamp(skills.MasteryGap, 0, 9999),
+                selectedMastery = LimitMultiCharacterText(skills.SelectedMastery),
+                skills.ShowAttacks,
+                skills.ShowBuffs,
+                skills.HideLowerLevelSkills,
+            };
+    }
+
     public object CaptureSkillSettings()
     {
         var player = Game.Player;
@@ -3333,11 +3382,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 && (skill.IsAttack || skill.Record.TargetGroup_Enemy_M)
             )
             .OrderBy(skill => skill.Id)
-            .Take(512)
+            .Take(513)
             .Select(skill => new
             {
                 id = skill.Id,
-                name = skill.Record.GetRealName(),
+                name = LimitMultiCharacterText(skill.Record.GetRealName()),
                 level = skill.Record.Basic_Level,
             })
             .ToArray();
@@ -3365,11 +3414,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             .GroupBy(skill => skill.Id)
             .Select(group => group.First())
             .OrderBy(skill => skill.Id)
-            .Take(512)
+            .Take(513)
             .Select(skill => new
             {
                 id = skill.Id,
-                name = skill.Record.GetRealName(),
+                name = LimitMultiCharacterText(skill.Record.GetRealName()),
                 level = skill.Record.Basic_Level,
             })
             .ToArray();
@@ -3377,10 +3426,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return new
         {
             statusKnown = true,
-            characterName = player.Name,
-            skills = PlayerConfig.Profile.Skills,
-            availableAttackSkills,
-            availableBuffSkills,
+            characterName = LimitMultiCharacterText(player.Name),
+            skills = CaptureSafeSkillConfiguration(PlayerConfig.Profile.Skills),
+            availableAttackSkills = availableAttackSkills.Take(512).ToArray(),
+            availableAttackSkillsHasMore = availableAttackSkills.Length > 512,
+            availableBuffSkills = availableBuffSkills.Take(512).ToArray(),
+            availableBuffSkillsHasMore = availableBuffSkills.Length > 512,
         };
     }
 
