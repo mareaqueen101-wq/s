@@ -777,6 +777,7 @@ public sealed class BridgePipeIntegrationTests
             inParty = true,
             memberCount = 1,
             members = new[] { new { name = "TestMember", level = 42 } },
+            settings = new { expAutoShare = true, itemAutoShare = false },
         };
         harness.Runtime.QuestSnapshot = new
         {
@@ -795,6 +796,12 @@ public sealed class BridgePipeIntegrationTests
             inventory.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("itemId").GetUInt32()
         );
         Assert.True(IsSuccess(party.RootElement));
+        Assert.True(
+            party.RootElement.GetProperty("data").GetProperty("settings").GetProperty("expAutoShare").GetBoolean()
+        );
+        Assert.False(
+            party.RootElement.GetProperty("data").GetProperty("settings").GetProperty("itemAutoShare").GetBoolean()
+        );
         Assert.Equal(
             "TestMember",
             party.RootElement.GetProperty("data").GetProperty("members")[0].GetProperty("name").GetString()
@@ -1315,6 +1322,51 @@ public sealed class BridgePipeIntegrationTests
             new() { ["setting"] = "sellGoods", ["value"] = "false" }
         );
         Assert.False(IsSuccess(wrongState.RootElement));
+    }
+
+    [Fact]
+    public async Task PartyShareSettings_OnlyAcceptFixedStoppedBotBooleans()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        using var expShare = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "expAutoShare", ["value"] = "false" }
+        );
+        using var itemShare = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "itemAutoShare", ["value"] = "true" }
+        );
+        using var unsafeSetting = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "acceptAll", ["value"] = "true" }
+        );
+        using var invalidBoolean = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "expAutoShare", ["value"] = "1" }
+        );
+
+        Assert.True(IsSuccess(expShare.RootElement));
+        Assert.True(IsSuccess(itemShare.RootElement));
+        Assert.False(IsSuccess(unsafeSetting.RootElement));
+        Assert.False(IsSuccess(invalidBoolean.RootElement));
+        Assert.Equal("false", harness.Runtime.PlayerSettings["setPartySetting.expAutoShare"]);
+        Assert.Equal("true", harness.Runtime.PlayerSettings["setPartySetting.itemAutoShare"]);
+
+        harness.Runtime.BotRunning = true;
+        using var wrongState = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "expAutoShare", ["value"] = "true" }
+        );
+        Assert.False(IsSuccess(wrongState.RootElement));
+
+        harness.Runtime.BotRunning = false;
+        harness.Runtime.CharacterLoaded = false;
+        using var noCharacter = await client.SendCommandAsync(
+            "setPartySetting",
+            new() { ["setting"] = "itemAutoShare", ["value"] = "false" }
+        );
+        Assert.False(IsSuccess(noCharacter.RootElement));
     }
 
     [Fact]
@@ -2853,15 +2905,18 @@ public sealed class BridgePipeIntegrationTests
                     );
                 case "setLureSetting":
                 case "setTradeSetting":
+                case "setPartySetting":
                 {
                     if (!CharacterLoaded || BotRunning)
                         return Task.FromResult(
                             new BridgeCommandResult(false, error: "A loaded character and stopped bot are required.")
                         );
-                    var allowedSettings =
-                        command == "setLureSetting"
-                            ? new[] { "useSpeedDrug", "useNormalAttack" }
-                            : new[] { "buyGoods", "sellGoods" };
+                    var allowedSettings = command switch
+                    {
+                        "setLureSetting" => new[] { "useSpeedDrug", "useNormalAttack" },
+                        "setTradeSetting" => new[] { "buyGoods", "sellGoods" },
+                        _ => new[] { "expAutoShare", "itemAutoShare" },
+                    };
                     if (
                         !allowedSettings.Contains(settingName, StringComparer.Ordinal)
                         || !bool.TryParse(settingValue, out var fixedBoolean)

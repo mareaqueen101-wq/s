@@ -85,6 +85,7 @@ public partial class Main : DoubleBufferedControl
         EventManager.SubscribeEvent("OnPartyDismiss", OnPartyDismiss);
         EventManager.SubscribeEvent("OnPartyLeaderChange", OnPartyData);
         EventManager.SubscribeEvent("OnAgentServerDisconnected", OnAgentDisconnected);
+        EventManager.SubscribeEvent("OnBridgePartySettingsChanged", OnBridgePartySettingsChanged);
     }
 
     private void RunOnUiThread(Action action)
@@ -334,6 +335,24 @@ public partial class Main : DoubleBufferedControl
     /// <summary>
     ///     Loads the settings.
     /// </summary>
+    private void OnBridgePartySettingsChanged()
+    {
+        RunOnUiThread(() =>
+        {
+            var applySettings = _applySettings;
+            _applySettings = false;
+            try
+            {
+                checkAutoExpAutoShare.Checked = PlayerConfig.Profile.Party.ExpAutoShare;
+                checkAutoItemAutoShare.Checked = PlayerConfig.Profile.Party.ItemAutoShare;
+            }
+            finally
+            {
+                _applySettings = applySettings;
+            }
+        });
+    }
+
     private void LoadSettings()
     {
         _applySettings = false;

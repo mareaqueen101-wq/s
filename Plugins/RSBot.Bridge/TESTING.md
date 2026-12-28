@@ -157,6 +157,17 @@ Expected: valid active-quest IDs save and appear/disappear in `trackedQuestIds`;
 
 No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitations/membership changes, skill buffing, chat transmission/history export, quest abandonment, character movement, unique targeting, or collision behavior changes. These remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
 
+### Reversible Party share settings
+
+For the final local Windows checklist only (not during Stage 7), use a loaded disposable character with the bot stopped. Record both current share toggles from `getPartyStatus`, then test each fixed boolean and restore the original values. These commands only change saved share configuration and refresh Party controls; they do not alter membership or send a party packet.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting expAutoShare --value false
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setPartySetting --setting itemAutoShare --value false
+# Restore the exact expAutoShare and itemAutoShare booleans recorded above.
+```
+
 ## Authoritative Stage 6: Lure, Trade, Alchemy, multi-character, Statistics, Command Center, Server Information, logs, Python
 
 The following reads are fixed read-only queries; the final two config examples are stopped-bot boolean changes that only save settings for future use. Run during the single local Windows pass after all Stage 7 Actions gates pass; do not run live sessions before then. Use no trade/alchemy/lure execution during these checks.

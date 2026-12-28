@@ -22,6 +22,7 @@ namespace RSBot.Party
             EventManager.SubscribeEvent("OnPartyMemberBanned", new Action<PartyMember>(HandlePartyMemberRemoved));
             EventManager.SubscribeEvent("OnPartyDismiss", HandlePartyDismissed);
             EventManager.SubscribeEvent("OnAgentServerDisconnected", HandleAgentDisconnected);
+            EventManager.SubscribeEvent("OnBridgePartySettingsChanged", HandleBridgePartySettingsChanged);
         }
 
         private async void OnEnterGame()
@@ -46,6 +47,11 @@ namespace RSBot.Party
         private static void HandleAgentDisconnected()
         {
             Bundle.Container.PartyMatching?.ResetEntry(allowAutoReform: false);
+        }
+
+        private static void HandleBridgePartySettingsChanged()
+        {
+            Bundle.Container.Refresh();
         }
 
         private static void HandleMatchingEntryDeleted(uint _, bool allowAutoReform)

@@ -390,6 +390,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setProtectionSetting":
                 case "setLureSetting":
                 case "setTradeSetting":
+                case "setPartySetting":
                 case "setTrainingArea":
                 case "setWalkbackScript":
                 case "setAttackSkills":
@@ -1090,11 +1091,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 or "setBuffSkills"
                 or "setPickupSetting"
                 or "setLureSetting"
-                or "setTradeSetting";
+                or "setTradeSetting"
+                or "setPartySetting";
         if (requiresStoppedBot && Kernel.Bot?.Running == true)
             return new BridgeCommandResult(
                 false,
-                error: "Stop the bot before changing training, pickup, Lure, or Trade settings."
+                error: "Stop the bot before changing training, pickup, Lure, Trade, or Party settings."
             );
 
         var settingApplied = false;
@@ -1111,12 +1113,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     }
                     if (requiresStoppedBot && Kernel.Bot?.Running == true)
                     {
-                        error = "Stop the bot before changing training, pickup, Lure, or Trade settings.";
+                        error = "Stop the bot before changing training, pickup, Lure, Trade, or Party settings.";
                         return new UiActionResult(translationFound: true);
                     }
 
-                    if (command is "setLureSetting" or "setTradeSetting")
-                        hasPreviousBooleanSetting = TryGetLureOrTradeBooleanSetting(
+                    if (command is "setLureSetting" or "setTradeSetting" or "setPartySetting")
+                        hasPreviousBooleanSetting = TryGetSavedBooleanSetting(
                             command,
                             settingName,
                             out previousBooleanSetting
@@ -1134,7 +1136,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         ),
                         "setBuffSkills" => TryApplySkillSelection(settingName, settingValue, isBuffs: true, out error),
                         "setPickupSetting" => TryApplyPickupSetting(settingName, settingValue, out error),
-                        "setLureSetting" or "setTradeSetting" => TryApplyPlayerSetting(
+                        "setLureSetting" or "setTradeSetting" or "setPartySetting" => TryApplyPlayerSetting(
                             command,
                             settingName,
                             settingValue,
@@ -1164,6 +1166,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             "setSkillSetting" => "OnBridgeSkillSettingsChanged",
                             "setLureSetting" => "OnBridgeLureSettingsChanged",
                             "setTradeSetting" => "OnBridgeTradeSettingsChanged",
+                            "setPartySetting" => "OnBridgePartySettingsChanged",
                             "setPickupSetting" => "OnBridgePickupSettingsChanged",
                             "setAttackSkills" or "setBuffSkills" => "OnBridgeSkillSelectionChanged",
                             _ => "OnBridgeProtectionSettingsChanged",
@@ -1475,7 +1478,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return true;
     }
 
-    private static bool TryGetLureOrTradeBooleanSetting(string command, string settingName, out bool value)
+    private static bool TryGetSavedBooleanSetting(string command, string settingName, out bool value)
     {
         value = false;
         if (command == "setLureSetting")
@@ -1555,6 +1558,19 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     return true;
                 case "sellGoods":
                     value = trade.SellGoods;
+                    return true;
+            }
+        }
+        else if (command == "setPartySetting")
+        {
+            var party = PlayerConfig.Profile.Party;
+            switch (settingName)
+            {
+                case "expAutoShare":
+                    value = party.ExpAutoShare;
+                    return true;
+                case "itemAutoShare":
+                    value = party.ItemAutoShare;
                     return true;
             }
         }
@@ -1696,6 +1712,26 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     trade.SellGoods = boolValue;
                     break;
             }
+            return true;
+        }
+
+        if (command == "setPartySetting")
+        {
+            var party = profile.Party;
+            if (settingName is not "expAutoShare" and not "itemAutoShare")
+            {
+                error = "Party setting is not allowlisted.";
+                return false;
+            }
+            if (!bool.TryParse(value, out boolValue))
+            {
+                error = "value must be true or false.";
+                return false;
+            }
+            if (settingName == "expAutoShare")
+                party.ExpAutoShare = boolValue;
+            else
+                party.ItemAutoShare = boolValue;
             return true;
         }
 
@@ -3042,6 +3078,13 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             isLeader = party?.Leader?.Name == Game.Player?.Name && Game.Player != null,
             memberCount = members.Length,
             members,
+            settings = Game.Player == null
+                ? null
+                : new
+                {
+                    expAutoShare = PlayerConfig.Profile.Party.ExpAutoShare,
+                    itemAutoShare = PlayerConfig.Profile.Party.ItemAutoShare,
+                },
         };
     }
 
