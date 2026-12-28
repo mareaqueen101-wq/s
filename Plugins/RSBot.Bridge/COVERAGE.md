@@ -2,9 +2,9 @@
 
 Status values describe bridge exposure and CI evidence. `Implemented and CI-tested` means the named bridge surface has an automated Windows named-pipe test using fake runtime/event collaborators; it does **not** mean it was tested in a running game. `Partial` means only the stated subset is exposed. No saved credentials or live game account is used by CI.
 
-**Authoritative stage numbering:** follow `PLAN.md`. The previous labels for Stages 3–5 referred to different feature groups and are retained as prior work only; they do not satisfy or complete the authoritative Stages 3–6.
+**Authoritative stage numbering:** follow `PLAN.md`. The previous labels for Stages 3–5 referred to different feature groups and are retained as prior work only; they do not satisfy or complete the authoritative Stages 3–7.
 
-| Whole-bot feature area (24-area audit grouping) | Status at `5bff818` | Bridge surface / remaining gap |
+| Whole-bot feature area (24-area audit grouping) | Status (Stage 7 in progress) | Bridge surface / remaining gap |
 |---|---|---|
 | Bot lifecycle controls | Implemented and CI-tested | `startBot`, `stopBot`, `pauseBot`, `resumeBot`; named-pipe tests cover guarded transitions and repeats. |
 | Runtime status and character stats | Implemented and CI-tested | `getStatus`, `status`, `characterStats`; status snapshots/events include bot state, character identity, and HP/MP. |
@@ -22,7 +22,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Items | Not implemented | No item query/actions or pickup/shop filter bridge surface yet. |
 | Party | Partial | `getPartyStatus` returns membership/member summaries. Party actions/settings are not implemented yet. |
 | Quests | Partial | `getQuestStatus` returns active/completed IDs and objective metadata; quest mutations (including abandon) are not implemented yet. |
-| Chat | Not implemented | No bridge send/receive API yet. This is a Stage 7 implementation gap, not an impossible feature. |
+| Chat | Partial | `chatReceived` streams bounded message/sender/type fields from the old window's `OnMessageReceived` event; `watch-chat` is available in the test client. No send command yet. Chat bodies are not copied into bridge logs or recent-log history. |
 | Map | Partial | `getMapStatus` exposes a safe current map snapshot; entity targeting, movement, and navigation actions are not implemented yet. |
 | Lure, Trade, Alchemy | Partial | Read-only Lure/Trade settings and status snapshots exist; setup/execution remain incomplete. Alchemy actions are not exposed. |
 | Multi-character | Partial | `getMultiCharacterStatus` exposes redacted manager status and aggregate counts. Profile management and start/stop orchestration are not implemented yet. |
@@ -31,12 +31,12 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Server Information | Partial | `getServerInformation` returns a current joined-server summary; full login server list/refresh is not exposed. |
 | Python plugins | Partial | `getPythonPluginStatus` returns configured enabled names only. Runtime management and arbitrary Python/user scripts remain prohibited. |
 
-This is the corrected **pre-Stage 7 baseline** for the same 24 grouped areas: **3 Implemented, 19 Partial, 2 Not implemented**. “Implemented and CI-tested” means fixed bridge surface plus automated fake-collaborator named-pipe coverage, not live-game verification. Stage 7 is intended to close approved action gaps; it is not complete merely because this inventory records them. No live-session tests have been run.
+This is the corrected in-progress inventory for the same 24 grouped areas: **3 Implemented, 20 Partial, 1 Not implemented** (the remaining Not implemented area is Items). “Implemented and CI-tested” means fixed bridge surface plus automated fake-collaborator named-pipe coverage, not live-game verification. Stage 7 is not complete merely because this inventory records implemented slices. No live-session tests have been run.
 ## Authoritative Stage 3 old-window inventory (complete)
 
 Each row names an existing user-facing feature discovered in the old window. Stage 3's supported subset and all remaining omissions are accounted for with explicit safety or state reasons; none are silently pending. The bounded bridge surface was validated by the Stage 3 Windows Actions run. Settings passwords, saved account secrets, and CAPTCHA text are not returned by `getGeneralSettings`. The current UI remains responsible for flows that require its restart confirmation, file/color dialogs, transient pending-window ownership, or tightly coupled connection/security state.
 
-Stage 3 is implemented in commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` (`Stage 3: profiles, botbase selection, and settings`). Its required Windows Actions gate, run `52187406103`, passed for that exact SHA: Debug/Release builds, formatting, Core tests (184/184), and Bridge pipe tests (17/17). Final local Windows/live-session checks remain deferred until after Stage 6; they are not a Stage 3 Actions failure.
+Stage 3 is implemented in commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` (`Stage 3: profiles, botbase selection, and settings`). Its required Windows Actions gate, run `52187406103`, passed for that exact SHA: Debug/Release builds, formatting, Core tests (184/184), and Bridge pipe tests (17/17). Final local Windows/live-session checks remain deferred until after Stage 7; they are not a Stage 3 Actions failure.
 
 | Old-window feature | Bridge command/event or reason |
 |---|---|
@@ -108,7 +108,7 @@ Stage 3 is implemented in commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` (`St
 | Map: minimap/map rendering, entity/object labels, zoom, recenter/reset, map/grid display | `getMapStatus` returns only the loaded character's position/region/world/layer and current collision-detection flag. It does not export rendered map or entity lists. |
 | Map: click-to-move, auto-select uniques, collision-detection toggle | Omitted: click-to-move moves the character; unique selection can start combat and collision toggle changes movement behavior. Keep these actions in the visible UI. |
 
-Stage 5's CI coverage uses fake snapshots and validates the new map read, fixed quest-tracking command route, required fields, boolean validation, and unknown-field rejection. Fake runtime tests do not prove actual server-side quest acceptance, UI refresh, persistent profile write, or live inventory/party/map data; those remain for the single final local Windows checklist after Stage 6.
+Stage 5's CI coverage uses fake snapshots and validates the new map read, fixed quest-tracking command route, required fields, boolean validation, and unknown-field rejection. Fake runtime tests do not prove actual server-side quest acceptance, UI refresh, persistent profile write, or live inventory/party/map data; those remain for the single final local Windows checklist after Stage 7.
 
 ## Authoritative Stage 6 old-window inventory (Lure, Trade, Alchemy, multi-character, Statistics, Command Center, Server Information, logs, Python)
 
@@ -134,11 +134,11 @@ Stage 5's CI coverage uses fake snapshots and validates the new map read, fixed 
 | Python plugins: configured enabled plugin names | `getPythonPluginStatus` returns the saved enabled-name list only; it does not claim runtime-loaded state or expose plugin paths. |
 | Python plugins: scan, load/unload, reload, invoke, GUI, Python API, user scripts | Omitted: arbitrary Python execution and its network/filesystem/game APIs are outside the fixed safe bridge boundary. The bridge never evaluates user code or plugin commands. |
 
-Stage 6 CI tests exercise fixed command routing, fake safe snapshots, recent-log ring output, unknown-field rejection, and prior protocol regression cases. Production reads use the application/Core snapshots; CI does not launch multi-character child processes, run botbases, send trades, consume Alchemy items, run Python, access the live server list, or inspect archive log files. Those actions are intentionally omitted, not silently narrowed.
+Stage 6 CI tests exercise fixed command routing, fake safe snapshots, recent-log ring output, unknown-field rejection, and prior protocol regression cases. Production reads use the application/Core snapshots; CI does not launch multi-character child processes, run botbases, send trades, consume Alchemy items, run Python, access the live server list, or inspect archive log files. Those actions were omitted at the Stage 6 snapshot and are being revisited only within the approved Stage 7 fixed-operation boundary; arbitrary execution remains prohibited.
 
-## Prior bridge foundation CI test coverage (does not define authoritative Stages 3–6)
+## Prior bridge foundation CI test coverage (does not define authoritative Stages 3–7)
 
-`tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. Fake runtime/UI collaborators and a fake typed General controller isolate game state and side effects. Coverage includes authenticated status snapshots, status/stats/log/session/character/prompt events, start/stop and window-control success/repeats, wrong-state and injected failures, shutdown acknowledgement/idempotence, fixed session-command routing/validation, character allowlisting, one-shot prompt correlation, invalid-attempt limits and secret non-echo, missing-General errors, malformed/unsupported command fields, protocol/type errors, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
+`tests/RSBot.Bridge.Tests` uses the real `BridgeServer`, current-user-only named pipe, protected temporary manifest, protocol parser/serializer, bounded line reader, and production `EventManagerBridgeEventSource`. Fake runtime/UI collaborators and a fake typed General controller isolate game state and side effects. Coverage includes authenticated status snapshots, status/stats/log/session/character/prompt and bounded chat events, chat-body non-persistence, start/stop and window-control success/repeats, wrong-state and injected failures, shutdown acknowledgement/idempotence, fixed session-command routing/validation, character allowlisting, one-shot prompt correlation, invalid-attempt limits and secret non-echo, missing-General errors, malformed/unsupported command fields, protocol/type errors, unknown commands, wrong-token rejection, oversized frames, and disconnect/reconnect.
 
 Stage 1 adds `--start-hidden` and Main-form event handlers for show/hide/safe shutdown. The existing form startup/shutdown side effects are not exercised by the pipe suite: `--start-hidden`, actual tray/window behavior, and process exit need a local Windows desktop check. The same-user runner does not prove cross-user denial; no live game, client, account, or server is involved.
 
@@ -161,7 +161,7 @@ Stage 3 makes the already-fixed Stage 2 commands invokable from the standalone t
 
 ## Prior read-only snapshots (previously labeled Stage 4)
 
-The fixed `getInventory`, `getPartyStatus`, and `getQuestStatus` commands return explicit whitelisted snapshots. Inventory reports item identifiers and counts but offers no use/move/sell/drop operation; party and quest commands do not invite/leave/abandon. The pipe suite verifies responses and data correlation with fake snapshots. Real game values are deferred to the one final local Windows pass. `Items` search/configuration, quest mutation, and party controls remain outside this stage.
+The fixed `getInventory`, `getPartyStatus`, and `getQuestStatus` commands return explicit whitelisted snapshots. At this prior implementation snapshot, inventory had no use/move/sell/drop operation, party had no invite/leave/kick, and quests had no abandon. The pipe suite verifies responses and data correlation with fake snapshots. Real game values are deferred to the one final local Windows pass. These approved omissions are Stage 7 work, not out-of-scope features.
 
 ## Prior pause/resume controls (previously labeled Stage 5)
 

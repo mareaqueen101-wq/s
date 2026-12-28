@@ -151,6 +151,37 @@ internal static class Program
                 return 0;
             }
 
+            case "watch-chat":
+            {
+                using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
+                await AuthenticateAsync(connection).ConfigureAwait(false);
+                Console.WriteLine(
+                    "Waiting up to 60 seconds for a chatReceived event. Chat text is displayed once and is not saved."
+                );
+                var until = DateTime.UtcNow.AddSeconds(60);
+                while (DateTime.UtcNow < until)
+                {
+                    try
+                    {
+                        using var message = await ReadJsonAsync(connection.Reader, TimeSpan.FromSeconds(8))
+                            .ConfigureAwait(false);
+                        if (
+                            message.RootElement.TryGetProperty("type", out var type)
+                            && type.GetString() == "event"
+                            && message.RootElement.TryGetProperty("event", out var eventName)
+                            && eventName.GetString() == "chatReceived"
+                        )
+                        {
+                            Console.WriteLine(message.RootElement.GetRawText());
+                            return 0;
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                }
+
+                throw new TimeoutException("No chatReceived event was received within 60 seconds.");
+            }
+
             case "pending-prompt":
             {
                 using var connection = await ConnectAsync(manifest).ConfigureAwait(false);
@@ -253,7 +284,7 @@ internal static class Program
 
             default:
                 throw new ArgumentException(
-                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, pending-prompt, window-controls, or disconnect-during-updates."
+                    "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, pending-prompt, window-controls, disconnect-during-updates, or watch-chat."
                 );
         }
     }
@@ -595,7 +626,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

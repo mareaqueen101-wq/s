@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 
 namespace RSBot.Bridge;
@@ -61,7 +62,8 @@ internal interface IBridgeEventSource
         Action<LocalSessionSnapshot> sessionChanged,
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
-        Action<string> promptClosed
+        Action<string> promptClosed,
+        Action<string, string, ChatType> chatMessageReceived
     );
     void Unsubscribe(
         Action statusChanged,
@@ -71,7 +73,8 @@ internal interface IBridgeEventSource
         Action<LocalSessionSnapshot> sessionChanged,
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
-        Action<string> promptClosed
+        Action<string> promptClosed,
+        Action<string, string, ChatType> chatMessageReceived
     );
 }
 
@@ -85,7 +88,8 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         Action<LocalSessionSnapshot> sessionChanged,
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
-        Action<string> promptClosed
+        Action<string> promptClosed,
+        Action<string, string, ChatType> chatMessageReceived
     )
     {
         EventManager.SubscribeEvent("OnStartBot", statusChanged);
@@ -101,6 +105,7 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         EventManager.SubscribeEvent("OnAddLog", logAdded);
         EventManager.SubscribeEvent("OnBridgeSessionStateChanged", sessionChanged);
         EventManager.SubscribeEvent("OnBridgeCharacterList", charactersAvailable);
+        EventManager.SubscribeEvent("OnMessageReceived", chatMessageReceived);
         InteractivePromptBroker.PromptCreated += promptCreated;
         InteractivePromptBroker.PromptClosed += promptClosed;
     }
@@ -113,7 +118,8 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         Action<LocalSessionSnapshot> sessionChanged,
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
-        Action<string> promptClosed
+        Action<string> promptClosed,
+        Action<string, string, ChatType> chatMessageReceived
     )
     {
         EventManager.UnsubscribeEvent("OnStartBot", statusChanged);
@@ -129,6 +135,7 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         EventManager.UnsubscribeEvent("OnAddLog", logAdded);
         EventManager.UnsubscribeEvent("OnBridgeSessionStateChanged", sessionChanged);
         EventManager.UnsubscribeEvent("OnBridgeCharacterList", charactersAvailable);
+        EventManager.UnsubscribeEvent("OnMessageReceived", chatMessageReceived);
         InteractivePromptBroker.PromptCreated -= promptCreated;
         InteractivePromptBroker.PromptClosed -= promptClosed;
     }

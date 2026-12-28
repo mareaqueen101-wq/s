@@ -12,6 +12,7 @@ using RSBot.Bridge;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
+using RSBot.Core.Objects;
 using Xunit;
 
 namespace RSBot.Bridge.Tests;
@@ -42,6 +43,35 @@ public sealed class BridgePipeIntegrationTests
             response.RootElement.GetProperty("data").GetProperty("characterName").GetString()
         );
         Assert.Equal("RSBot.Test", response.RootElement.GetProperty("data").GetProperty("botbaseName").GetString());
+    }
+
+    [Fact]
+    public async Task ChatReceiveEvent_IsBoundedAndNeverAddedToRecentLogs()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        const string chatBody = "private-chat-body-must-not-enter-logs";
+
+        EventManager.FireEvent("OnMessageReceived", chatBody, "TestSpeaker", ChatType.Party);
+
+        using (var chatEvent = await client.ReadUntilEventAsync("chatReceived"))
+        {
+            var data = chatEvent.RootElement.GetProperty("data");
+            Assert.Equal(chatBody, data.GetProperty("message").GetString());
+            Assert.Equal("TestSpeaker", data.GetProperty("sender").GetString());
+            Assert.Equal("Party", data.GetProperty("chatType").GetString());
+        }
+
+        EventManager.FireEvent("OnMessageReceived", new string('c', 4097), new string('s', 65), ChatType.Guild);
+        using (var boundedEvent = await client.ReadUntilEventAsync("chatReceived"))
+        {
+            var data = boundedEvent.RootElement.GetProperty("data");
+            Assert.Equal(4096, data.GetProperty("message").GetString().Length);
+            Assert.Equal(64, data.GetProperty("sender").GetString().Length);
+        }
+
+        using var recentLogs = await client.SendCommandAsync("getRecentLogs");
+        Assert.DoesNotContain(chatBody, recentLogs.RootElement.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]

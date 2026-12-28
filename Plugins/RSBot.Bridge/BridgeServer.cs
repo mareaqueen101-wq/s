@@ -10,6 +10,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Components;
+using RSBot.Core.Objects;
 
 namespace RSBot.Bridge;
 
@@ -41,6 +42,7 @@ internal sealed class BridgeServer : IDisposable
     private readonly Action<string[]> _charactersAvailableHandler;
     private readonly Action<InteractivePromptDescriptor> _promptCreatedHandler;
     private readonly Action<string> _promptClosedHandler;
+    private readonly Action<string, string, ChatType> _chatMessageReceivedHandler;
 
     private BridgeConnection _activeConnection;
     private NamedPipeServerStream _activePipe;
@@ -65,6 +67,7 @@ internal sealed class BridgeServer : IDisposable
         _charactersAvailableHandler = OnCharactersAvailable;
         _promptCreatedHandler = OnPromptCreated;
         _promptClosedHandler = OnPromptClosed;
+        _chatMessageReceivedHandler = OnChatMessageReceived;
     }
 
     public void Start()
@@ -138,7 +141,8 @@ internal sealed class BridgeServer : IDisposable
             _sessionChangedHandler,
             _charactersAvailableHandler,
             _promptCreatedHandler,
-            _promptClosedHandler
+            _promptClosedHandler,
+            _chatMessageReceivedHandler
         );
         _subscribed = true;
     }
@@ -156,7 +160,8 @@ internal sealed class BridgeServer : IDisposable
             _sessionChangedHandler,
             _charactersAvailableHandler,
             _promptCreatedHandler,
-            _promptClosedHandler
+            _promptClosedHandler,
+            _chatMessageReceivedHandler
         );
         _subscribed = false;
     }
@@ -229,6 +234,11 @@ internal sealed class BridgeServer : IDisposable
     private void OnPromptClosed(string requestId)
     {
         Volatile.Read(ref _activeConnection)?.QueuePromptClosed(requestId);
+    }
+
+    private void OnChatMessageReceived(string message, string sender, ChatType type)
+    {
+        Volatile.Read(ref _activeConnection)?.QueueChatMessage(message, sender, type);
     }
 
     private async Task AcceptLoopAsync(CancellationToken token)
@@ -990,6 +1000,30 @@ internal sealed class BridgeServer : IDisposable
                 boundedMessage = boundedMessage[..8192] + " [truncated]";
 
             TryQueueEvent("log", new { level = level.ToString(), message = boundedMessage });
+        }
+
+        public void QueueChatMessage(string message, string sender, ChatType type)
+        {
+            if (!Enum.IsDefined(type))
+                return;
+
+            var boundedMessage = message ?? string.Empty;
+            if (boundedMessage.Length > 4096)
+                boundedMessage = boundedMessage[..4096];
+
+            var boundedSender = sender ?? string.Empty;
+            if (boundedSender.Length > 64)
+                boundedSender = boundedSender[..64];
+
+            TryQueueEvent(
+                "chatReceived",
+                new
+                {
+                    message = boundedMessage,
+                    sender = boundedSender,
+                    chatType = type.ToString(),
+                }
+            );
         }
 
         public async Task WriteEventsAsync(SemaphoreSlim writeLock)

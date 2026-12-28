@@ -1,6 +1,6 @@
 # Bridge local Windows test checklist
 
-This checklist is for the **single live Windows validation pass after Stage 6**. Until then, use GitHub Actions for formatting, Debug/Release builds, Core tests, and the named-pipe bridge suite; do not run the live sequence stage-by-stage. Use a disposable/local test profile and a safe game session. The test client reads the protected manifest; never copy or display its token.
+This checklist is for the **single live Windows validation pass after Stage 7 is fully complete**, including the final whole-bot audit and all required Actions gates. Until then, use GitHub Actions with fake runtime/game collaborators; do not run any live-session or live chat checks stage-by-stage. Use a disposable/local test profile and a safe game session for the eventual pass. The test client reads the protected manifest; never copy or display its token.
 
 ## Prerequisites and variables
 
@@ -69,7 +69,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: create and valid mutations return success; the repeated queue setting stays at 30; the profile preference and botbase are reflected by the next snapshots. Selection applies General/Global/Player configuration and fires the same profile/character reload events as the old window. Botbase selection fails while the bot is running or when no matching loaded botbase view exists. Invalid profile names, duplicate creation, deletion of `Default` or the active profile, unknown botbase names, non-boolean profile-dialog values, unsupported settings, out-of-range numbers, and invalid bind IPs must return failure without changing persisted values. Do not pass saved-account credentials or CAPTCHA values in arguments; those settings are not allowlisted.
 
-The full current non-secret setting allowlist is `general.language`, `general.autoTheme`, `general.autoUpdate`, `general.showExitDialog`, `application.themeMode`, `application.showSidebar`, `application.showPythonPlugins`, `application.overlayEnabled`, `bot.enableLog`, `bot.clientType`, `bot.enableAutomatedLogin`, `bot.startBot`, `bot.useReturnScroll`, `bot.stayConnected`, `bot.trayWhenMinimize`, `bot.enableLoginDelay`, `bot.loginDelay`, `bot.enableWaitAfterDisconnect`, `bot.waitAfterDisconnect`, `bot.hideOnStartClient`, `bot.characterAutoSelect`, `bot.characterAutoSelectFirst`, `bot.characterAutoSelectHigher`, `bot.autoHidePendingWindow`, `bot.enableQueueLogs`, `bot.enableQueueNotification`, `bot.queueLeft`, and `bot.bindIp`. Booleans accept only `true`/`false`; theme mode is `auto`/`light`/`dark`; language must be installed; `clientType` must be a defined `GameClientType` name and can change only with no character loaded; `loginDelay` is 1–60 seconds, `waitAfterDisconnect` is 1–10 minutes, `queueLeft` is 0–9999, and bind IP must parse as an IP address. Automated-login enable affects future authentication, so do not change it on a normal account. Only use a disposable profile for changes that affect future login behavior. Authoritative Stage 3 is complete within this documented fixed-command boundary; all unavailable old-window features and their safety/state reasons are itemized in `COVERAGE.md`. Keep the restart-confirmation, credential/security, color/file-dialog, and coupled proxy/overlay flows in the existing UI. Stage 3 commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` passed Windows Actions run `52187406103` (Core 184/184; Bridge 17/17); do not run live-session checks until after Stage 6.
+The full current non-secret setting allowlist is `general.language`, `general.autoTheme`, `general.autoUpdate`, `general.showExitDialog`, `application.themeMode`, `application.showSidebar`, `application.showPythonPlugins`, `application.overlayEnabled`, `bot.enableLog`, `bot.clientType`, `bot.enableAutomatedLogin`, `bot.startBot`, `bot.useReturnScroll`, `bot.stayConnected`, `bot.trayWhenMinimize`, `bot.enableLoginDelay`, `bot.loginDelay`, `bot.enableWaitAfterDisconnect`, `bot.waitAfterDisconnect`, `bot.hideOnStartClient`, `bot.characterAutoSelect`, `bot.characterAutoSelectFirst`, `bot.characterAutoSelectHigher`, `bot.autoHidePendingWindow`, `bot.enableQueueLogs`, `bot.enableQueueNotification`, `bot.queueLeft`, and `bot.bindIp`. Booleans accept only `true`/`false`; theme mode is `auto`/`light`/`dark`; language must be installed; `clientType` must be a defined `GameClientType` name and can change only with no character loaded; `loginDelay` is 1–60 seconds, `waitAfterDisconnect` is 1–10 minutes, `queueLeft` is 0–9999, and bind IP must parse as an IP address. Automated-login enable affects future authentication, so do not change it on a normal account. Only use a disposable profile for changes that affect future login behavior. Authoritative Stage 3 is complete within this documented fixed-command boundary; all unavailable old-window features and their safety/state reasons are itemized in `COVERAGE.md`. Keep the restart-confirmation, credential/security, color/file-dialog, and coupled proxy/overlay flows in the existing UI. Stage 3 commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` passed Windows Actions run `52187406103` (Core 184/184; Bridge 17/17); do not run live-session checks until after Stage 7.
 
 ## Authoritative Stage 4 Training, Skills, Protection settings
 
@@ -124,7 +124,7 @@ Expected: each returns `success: true` with a credential-free, read-only snapsho
 
 ## Authoritative Stage 5: Inventory, Items, Party, Quests, Chat, Map
 
-Only the fixed read commands below are safe to repeat; they do not use items, move, send chat, join/leave parties, or abandon quests. Run them as part of the single local Windows pass after Stage 6, not now. Stage 5's bridge suite uses fake state only.
+Only the fixed read commands below are safe to repeat; they do not use items, move, send chat, join/leave parties, or abandon quests. Run them as part of the single local Windows pass after Stage 7, not now. Stage 5's bridge suite uses fake state only.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getInventory
@@ -151,7 +151,7 @@ No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitatio
 
 ## Authoritative Stage 6: Lure, Trade, Alchemy, multi-character, Statistics, Command Center, Server Information, logs, Python
 
-The following commands are fixed read-only queries. Run during the single local Windows pass after the Stage 6 Actions gate passes; do not run live sessions before then. Use no trade/alchemy/lure execution during these checks.
+The following commands are fixed read-only queries. Run during the single local Windows pass after all Stage 7 Actions gates pass; do not run live sessions before then. Use no trade/alchemy/lure execution during these checks.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getLureSettings
@@ -166,7 +166,19 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: Lure and Trade show persisted safe scalar summaries but never script/route paths or trace target names; statistics show current character counters and saved filter flags; multi-character reports sanitized roster/process/IPC status without account names or configuration paths; server information is only this process's current server; Command Center reports its enable flag and five configured mappings; Python reports saved enabled plugin names but does not claim runtime state; recent logs contain at most 100 bridge-observed messages with level/timestamp. If values are unavailable, preserve `statusKnown` and do not interpret a missing optional value as an action result. `getRecentLogs` reports only the current process's bounded in-memory history, never archived files.
 
-No Stage 6 mutation command exists. Do not try to remotely execute chat/Command Center text, Python code, bot-manager lifecycle operations, script recording, trade/sale/purchase, or Alchemy fusions. The visible UI is required for those actions. Any disposable-session verification of sell/drop/trade/Alchemy remains the final manual checklist segment, after non-destructive checks, with explicit item/gold/equipment pre/post-state captures. The bridge suite uses fake runtime/snapshot collaborators and a synthetic log event; no live Lure, Trade, Alchemy, multi-character child process, Python plugin, login-server list, or archived log file is touched in CI.
+At the Stage 6 implementation snapshot there were no Stage 6 mutation commands. Stage 7 is now implementing the user-approved actions in safe order; do not treat these historical Stage 6 omissions as excluded scope. Do not remotely execute arbitrary Command Center text, Python code, or arbitrary user commands. Any disposable-session verification of sell/drop/trade/Alchemy remains the final manual checklist segment, after non-destructive checks, with explicit item/gold/equipment pre/post-state captures. The bridge suite uses fake runtime/snapshot collaborators and a synthetic log event; no live Lure, Trade, Alchemy, multi-character child process, Python plugin, login-server list, or archived log file is touched in CI.
+
+## Stage 7 safe slice: chat receive (implemented; live check deferred)
+
+The bridge now forwards the old Chat window's `OnMessageReceived` event as a bounded `chatReceived` event (`message`, `sender`, and `chatType`). The pipe test uses synthetic text and verifies that the body does not appear in `getRecentLogs`; the event is bounded to 4,096 message characters and 64 sender characters. The bridge does not persist or log this content. Chat sending and the other Stage 7 work packages are still in progress.
+
+Do not run this live command before all Stage 7 work and Actions gates are complete. For the final local Windows pass only, start the watcher and have the disposable test session receive a harmless message:
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --scenario watch-chat
+```
+
+Expected: within 60 seconds the client prints one `chatReceived` JSON event with the visible message, sender, and chat type. This test client output is transient; do not redirect it to a file, paste private chat, or capture it in logs. No chat-send command is available in this slice.
 
 ## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
@@ -233,4 +245,4 @@ Any future bridge operation that sells, drops, trades, or performs alchemy on it
 
 ## Stage completion record
 
-For each stage, append the commit, existing files modified, CI run link/ID, and any locally skipped tests with reason. Live tests are performed once after Stage 6; record actual results and leave unrun risky checks clearly marked as skipped.
+For each stage, append the commit, existing files modified, CI run link/ID, and any locally skipped tests with reason. Live tests are performed once after Stage 7; record actual results and leave unrun risky checks clearly marked as skipped.
