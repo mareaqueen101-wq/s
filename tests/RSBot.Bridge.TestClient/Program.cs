@@ -32,7 +32,7 @@ internal static class Program
                 return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
 
             var command = options.Command ?? "getStatus";
-            if (command is "selectCharacter" or "submitPromptResponse")
+            if (command is "selectCharacter" or "submitPromptResponse" or "sendChat")
                 return await RunInteractiveCommandAsync(manifest, command).ConfigureAwait(false);
 
             var fields = new Dictionary<string, object>();
@@ -291,6 +291,36 @@ internal static class Program
 
     private static async Task<int> RunInteractiveCommandAsync(BridgeManifest manifest, string command)
     {
+        if (command == "sendChat")
+        {
+            Console.Write("Chat type (All, Private, Party, Guild, Stall, Union, Academy): ");
+            var chatType = Console.ReadLine();
+            var recipient = string.Empty;
+            if (string.Equals(chatType, "Private", StringComparison.Ordinal))
+            {
+                Console.Write("Recipient: ");
+                recipient = Console.ReadLine();
+            }
+            Console.Write("Message: ");
+            var message = Console.ReadLine();
+            if (string.IsNullOrEmpty(message))
+                throw new ArgumentException("A chat message is required.");
+
+            using var response = await SendCommandWithFieldsAsync(
+                    manifest,
+                    command,
+                    new Dictionary<string, object>
+                    {
+                        ["chatType"] = chatType ?? string.Empty,
+                        ["recipient"] = recipient ?? string.Empty,
+                        ["message"] = message,
+                    }
+                )
+                .ConfigureAwait(false);
+            Console.WriteLine(IsSuccess(response.RootElement) ? "Chat send accepted." : "Chat send rejected.");
+            return IsSuccess(response.RootElement) ? 0 : 1;
+        }
+
         if (command == "selectCharacter")
         {
             Console.Write("Character name: ");
@@ -626,7 +656,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

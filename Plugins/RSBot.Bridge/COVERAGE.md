@@ -22,7 +22,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Items | Not implemented | No item query/actions or pickup/shop filter bridge surface yet. |
 | Party | Partial | `getPartyStatus` returns membership/member summaries. Party actions/settings are not implemented yet. |
 | Quests | Partial | `getQuestStatus` returns active/completed IDs and objective metadata; quest mutations (including abandon) are not implemented yet. |
-| Chat | Partial | `chatReceived` streams bounded message/sender/type fields from the old window's `OnMessageReceived` event; `watch-chat` is available in the test client. No send command yet. Chat bodies are not copied into bridge logs or recent-log history. |
+| Chat | Partial | `chatReceived` streams bounded message/sender/type fields; `sendChat` supports bounded, rate-limited All/Private/Party/Guild/Stall/Union/Academy sends. `watch-chat` and interactive `sendChat` are in the test client. Global chat remains rejected until its item-consumption confirmation is implemented. Chat bodies are not copied into bridge logs or recent-log history. |
 | Map | Partial | `getMapStatus` exposes a safe current map snapshot; entity targeting, movement, and navigation actions are not implemented yet. |
 | Lure, Trade, Alchemy | Partial | Read-only Lure/Trade settings and status snapshots exist; setup/execution remain incomplete. Alchemy actions are not exposed. |
 | Multi-character | Partial | `getMultiCharacterStatus` exposes redacted manager status and aggregate counts. Profile management and start/stop orchestration are not implemented yet. |

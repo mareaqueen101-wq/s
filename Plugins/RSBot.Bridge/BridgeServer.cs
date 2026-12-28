@@ -33,6 +33,7 @@ internal sealed class BridgeServer : IDisposable
         }
     );
     private readonly object _activePipeLock = new();
+    private readonly object _chatSendLock = new();
     private readonly Action _statusChangedHandler;
     private readonly Action _characterChangedHandler;
     private readonly Action _statsChangedHandler;
@@ -47,6 +48,7 @@ internal sealed class BridgeServer : IDisposable
     private NamedPipeServerStream _activePipe;
     private string _pipeName = string.Empty;
     private string _token = string.Empty;
+    private DateTime _lastChatSendUtc = DateTime.MinValue;
     private int _disposed;
     private bool _subscribed;
 
@@ -123,6 +125,19 @@ internal sealed class BridgeServer : IDisposable
 
         Volatile.Read(ref _activeConnection)?.Dispose();
         _manifestStore.Delete();
+    }
+
+    private bool TryAcquireChatSendSlot()
+    {
+        lock (_chatSendLock)
+        {
+            var now = DateTime.UtcNow;
+            if (now - _lastChatSendUtc < TimeSpan.FromSeconds(1))
+                return false;
+
+            _lastChatSendUtc = now;
+            return true;
+        }
     }
 
     private void OnProcessExit(object sender, EventArgs e) => Dispose();
@@ -467,6 +482,7 @@ internal sealed class BridgeServer : IDisposable
                         "createProfile" or "deleteProfile" or "selectProfile" => new[] { "profileName" },
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
+                        "sendChat" => new[] { "chatType", "recipient", "message" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -584,6 +600,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setAttackSkills"
                             or "setBuffSkills";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
+                    var isChatCommand = command == "sendChat";
                     var isSessionCommand =
                         command
                         is "getSessionStatus"
@@ -596,7 +613,13 @@ internal sealed class BridgeServer : IDisposable
                             or "startLogin"
                             or "selectCharacter"
                             or "submitPromptResponse";
-                    if (!isLifecycleCommand && !isConfigurationCommand && !isUiCommand && !isSessionCommand)
+                    if (
+                        !isLifecycleCommand
+                        && !isConfigurationCommand
+                        && !isUiCommand
+                        && !isSessionCommand
+                        && !isChatCommand
+                    )
                     {
                         await connection
                             .TryWriteAsync(
@@ -618,6 +641,9 @@ internal sealed class BridgeServer : IDisposable
                     var botbaseName = BridgeProtocol.GetString(root, "botbaseName");
                     var settingName = BridgeProtocol.GetString(root, "setting");
                     var settingValue = BridgeProtocol.GetString(root, "value");
+                    var chatType = BridgeProtocol.GetString(root, "chatType");
+                    var chatRecipient = BridgeProtocol.GetString(root, "recipient");
+                    var chatMessage = BridgeProtocol.GetString(root, "message");
                     if (
                         command == "selectCharacter"
                         && (
@@ -687,6 +713,46 @@ internal sealed class BridgeServer : IDisposable
                             .ConfigureAwait(false);
                         continue;
                     }
+                    if (command == "sendChat")
+                    {
+                        var validChatType =
+                            chatType
+                            is "All"
+                                or "Private"
+                                or "Party"
+                                or "Guild"
+                                or "Global"
+                                or "Stall"
+                                or "Union"
+                                or "Academy";
+                        var validMessage =
+                            !string.IsNullOrWhiteSpace(chatMessage)
+                            && chatMessage.Length <= 500
+                            && !chatMessage.Any(char.IsControl);
+                        var validRecipient =
+                            chatType == "Private"
+                                ? !string.IsNullOrWhiteSpace(chatRecipient)
+                                    && chatRecipient.Length <= 32
+                                    && chatRecipient.All(character =>
+                                        char.IsLetterOrDigit(character) || character == '_'
+                                    )
+                                : string.IsNullOrEmpty(chatRecipient);
+                        if (!validChatType || !validMessage || !validRecipient)
+                        {
+                            await connection
+                                .TryWriteAsync(
+                                    MakeResponse(
+                                        requestId,
+                                        command,
+                                        false,
+                                        error: "Chat type, message, or recipient is invalid."
+                                    )
+                                )
+                                .ConfigureAwait(false);
+                            continue;
+                        }
+                    }
+
                     var maximumSettingValueLength = command is "setAttackSkills" or "setBuffSkills" ? 4096 : 128;
                     if (
                         (
@@ -734,7 +800,10 @@ internal sealed class BridgeServer : IDisposable
                         profileName,
                         botbaseName,
                         settingName,
-                        settingValue
+                        settingValue,
+                        chatType,
+                        chatRecipient,
+                        chatMessage
                     );
                     try
                     {
@@ -798,7 +867,23 @@ internal sealed class BridgeServer : IDisposable
                 BridgeCommandResult response;
                 try
                 {
-                    if (command.Command is "startBot" or "stopBot" or "pauseBot" or "resumeBot")
+                    if (command.Command == "sendChat")
+                    {
+                        response = TryAcquireChatSendSlot()
+                            ? await _runtime
+                                .ExecuteChatCommandAsync(
+                                    command.ChatType,
+                                    command.ChatRecipient,
+                                    command.ChatMessage,
+                                    token
+                                )
+                                .ConfigureAwait(false)
+                            : new BridgeCommandResult(
+                                false,
+                                error: "Chat rate limit exceeded; wait before sending again."
+                            );
+                    }
+                    else if (command.Command is "startBot" or "stopBot" or "pauseBot" or "resumeBot")
                         response = await _runtime
                             .ExecuteLifecycleCommandAsync(command.Command, token)
                             .ConfigureAwait(false);
@@ -840,7 +925,10 @@ internal sealed class BridgeServer : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    response = new BridgeCommandResult(false, error: $"Command failed: {ex.Message}");
+                    response =
+                        command.Command == "sendChat"
+                            ? new BridgeCommandResult(false, error: "Chat could not be sent.")
+                            : new BridgeCommandResult(false, error: $"Command failed: {ex.Message}");
                 }
 
                 command.Completion.TrySetResult(
@@ -1143,6 +1231,9 @@ internal sealed class BridgeServer : IDisposable
         public string BotbaseName { get; }
         public string SettingName { get; }
         public string SettingValue { get; }
+        public string ChatType { get; }
+        public string ChatRecipient { get; }
+        public string ChatMessage { get; }
         public TaskCompletionSource<BridgeWireResponse> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1156,7 +1247,10 @@ internal sealed class BridgeServer : IDisposable
             string profileName,
             string botbaseName,
             string settingName,
-            string settingValue
+            string settingValue,
+            string chatType,
+            string chatRecipient,
+            string chatMessage
         )
         {
             Command = command;
@@ -1169,6 +1263,9 @@ internal sealed class BridgeServer : IDisposable
             BotbaseName = botbaseName;
             SettingName = settingName;
             SettingValue = settingValue;
+            ChatType = chatType;
+            ChatRecipient = chatRecipient;
+            ChatMessage = chatMessage;
         }
     }
 }

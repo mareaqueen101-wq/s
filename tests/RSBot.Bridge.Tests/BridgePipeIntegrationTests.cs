@@ -79,6 +79,119 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ChatSend_ValidatesInputAndRateLimitsWithoutEchoingMessage()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        const string message = "message-body-must-not-appear-in-the-response";
+
+        using var sent = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Private",
+                ["recipient"] = "TestFriend",
+                ["message"] = message,
+            }
+        );
+        Assert.True(IsSuccess(sent.RootElement));
+        Assert.DoesNotContain(message, sent.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(1, harness.Runtime.ChatSendCalls);
+        Assert.Equal("Private", harness.Runtime.LastChatType);
+        Assert.Equal("TestFriend", harness.Runtime.LastChatRecipient);
+        Assert.Equal(message, harness.Runtime.LastChatMessage);
+
+        var oversizedMessage = new string('x', 501);
+        using var invalidMessage = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Party",
+                ["recipient"] = string.Empty,
+                ["message"] = oversizedMessage,
+            }
+        );
+        Assert.False(IsSuccess(invalidMessage.RootElement));
+        Assert.DoesNotContain(oversizedMessage, invalidMessage.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(1, harness.Runtime.ChatSendCalls);
+
+        using var rateLimited = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Party",
+                ["recipient"] = string.Empty,
+                ["message"] = "second-message",
+            }
+        );
+        Assert.False(IsSuccess(rateLimited.RootElement));
+        Assert.Equal(1, harness.Runtime.ChatSendCalls);
+
+        using var invalidTarget = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Party",
+                ["recipient"] = "unexpected-target",
+                ["message"] = "target-validation",
+            }
+        );
+        Assert.False(IsSuccess(invalidTarget.RootElement));
+        Assert.Equal(1, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
+    public async Task ChatSend_RejectsWhenCharacterIsNotConnected()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.AgentConnected = false;
+
+        using var response = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Party",
+                ["recipient"] = string.Empty,
+                ["message"] = "must-not-send-while-disconnected",
+            }
+        );
+
+        Assert.False(IsSuccess(response.RootElement));
+        Assert.DoesNotContain(
+            "must-not-send-while-disconnected",
+            response.RootElement.GetRawText(),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(0, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
+    public async Task ChatGlobalSend_IsRejectedUntilItemConfirmationExists()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var response = await client.SendCommandAsync(
+            "sendChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Global",
+                ["recipient"] = string.Empty,
+                ["message"] = "would-consume-a-global-chat-item",
+            }
+        );
+
+        Assert.False(IsSuccess(response.RootElement));
+        Assert.DoesNotContain(
+            "would-consume-a-global-chat-item",
+            response.RootElement.GetRawText(),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(0, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
     public async Task ReadOnlyFeatureQueries_ReturnTypedInventoryPartyAndQuestSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -1570,6 +1683,10 @@ public sealed class BridgePipeIntegrationTests
         public Dictionary<string, string> PlayerSettings { get; } = new(StringComparer.Ordinal);
         public int CharacterMovementCalls { get; private set; }
         public int DirectSkillCastCalls { get; private set; }
+        public int ChatSendCalls { get; private set; }
+        public string LastChatType { get; private set; }
+        public string LastChatRecipient { get; private set; }
+        public string LastChatMessage { get; private set; }
         private readonly HashSet<uint> _knownAttackSkillIds = new() { 1001, 1002 };
         private readonly HashSet<uint> _knownBuffSkillIds = new() { 2001 };
         public int PauseCalls { get; private set; }
@@ -2101,6 +2218,25 @@ public sealed class BridgePipeIntegrationTests
                 default:
                     return Task.FromResult(new BridgeCommandResult(false, error: "Unsupported configuration command."));
             }
+        }
+
+        public Task<BridgeCommandResult> ExecuteChatCommandAsync(
+            string chatType,
+            string recipient,
+            string message,
+            CancellationToken token
+        )
+        {
+            if (!AgentConnected || !CharacterLoaded)
+                return Task.FromResult(new BridgeCommandResult(false, error: "A connected character is required."));
+            if (chatType == "Global")
+                return Task.FromResult(new BridgeCommandResult(false, error: "Global chat requires confirmation."));
+
+            ChatSendCalls++;
+            LastChatType = chatType;
+            LastChatRecipient = recipient;
+            LastChatMessage = message;
+            return Task.FromResult(new BridgeCommandResult(true, data: new { accepted = true, chatType }));
         }
 
         public Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token)

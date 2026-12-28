@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using RSBot.Chat;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
@@ -37,6 +38,12 @@ internal interface IBridgeRuntime
     void UpdateSessionStatus(LocalSessionSnapshot status);
     InteractivePromptDescriptor[] CapturePendingPrompts();
     Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token);
+    Task<BridgeCommandResult> ExecuteChatCommandAsync(
+        string chatType,
+        string recipient,
+        string message,
+        CancellationToken token
+    );
     Task<BridgeCommandResult> ExecuteConfigurationCommandAsync(
         string command,
         string profileName,
@@ -1621,6 +1628,53 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             rollback?.Invoke();
             throw;
         }
+    }
+
+    public async Task<BridgeCommandResult> ExecuteChatCommandAsync(
+        string chatType,
+        string recipient,
+        string message,
+        CancellationToken token
+    )
+    {
+        if (_uiContext == null)
+            return new BridgeCommandResult(false, error: "Windows UI synchronization context is unavailable.");
+
+        if (!Game.Ready || Game.Player == null || Kernel.Proxy == null || !Kernel.Proxy.IsConnectedToAgentserver)
+            return new BridgeCommandResult(false, error: "A connected character is required to send chat.");
+
+        if (chatType == "Global")
+            return new BridgeCommandResult(false, error: "Global chat requires the item-confirmation flow.");
+
+        if (
+            chatType
+            is not "All"
+                and not "Private"
+                and not "Party"
+                and not "Guild"
+                and not "Stall"
+                and not "Union"
+                and not "Academy"
+        )
+            return new BridgeCommandResult(false, error: "Chat type is not allowed.");
+
+        var dispatch = await InvokeOnUiAsync(
+                () =>
+                {
+                    ChatManager.Send(
+                        (RSBot.Core.Objects.ChatType)Enum.Parse(typeof(RSBot.Core.Objects.ChatType), chatType),
+                        message,
+                        recipient
+                    );
+                    return new UiActionResult(translationFound: true);
+                },
+                token
+            )
+            .ConfigureAwait(false);
+
+        return dispatch.Succeeded
+            ? new BridgeCommandResult(true, data: new { accepted = true, chatType })
+            : new BridgeCommandResult(false, error: "Chat could not be sent.");
     }
 
     public async Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token)

@@ -170,15 +170,16 @@ At the Stage 6 implementation snapshot there were no Stage 6 mutation commands. 
 
 ## Stage 7 safe slice: chat receive (implemented; live check deferred)
 
-The bridge now forwards the old Chat window's `OnMessageReceived` event as a bounded `chatReceived` event (`message`, `sender`, and `chatType`). The pipe test uses synthetic text and verifies that the body does not appear in `getRecentLogs`; the event is bounded to 4,096 message characters and 64 sender characters. The bridge does not persist or log this content. Chat sending and the other Stage 7 work packages are still in progress.
+The bridge forwards the old Chat window's `OnMessageReceived` event as a bounded `chatReceived` event (`message`, `sender`, and `chatType`) and exposes `sendChat` for bounded, rate-limited non-global channels. Pipe tests use synthetic text and verify body redaction from responses/recent logs, the 4,096-character message and 64-character sender caps, field validation, and rate limiting. The bridge does not persist or log chat content. Global chat is rejected until the item-consumption confirmation flow is implemented; the other Stage 7 work packages are still in progress.
 
-Do not run this live command before all Stage 7 work and Actions gates are complete. For the final local Windows pass only, start the watcher and have the disposable test session receive a harmless message:
+Do not run these live commands before all Stage 7 work and Actions gates are complete. The test client prompts interactively so message text is not placed in the process command line. For the final local Windows pass only, use a disposable test session:
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --scenario watch-chat
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command sendChat
 ```
 
-Expected: within 60 seconds the client prints one `chatReceived` JSON event with the visible message, sender, and chat type. This test client output is transient; do not redirect it to a file, paste private chat, or capture it in logs. No chat-send command is available in this slice.
+Expected: the watcher prints one `chatReceived` JSON event within 60 seconds; the interactive sender prompts for a supported type, recipient when private, and message, then prints only accepted/rejected status (never echoing the message). The server permits at most one send per second and does not retry. Global is rejected without consuming an item. Do not redirect terminal output to a file, paste private chat, or capture it in logs.
 
 ## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
