@@ -801,8 +801,8 @@ public sealed class BridgePipeIntegrationTests
 
         using var statistics = await client.SendCommandAsync("getStatisticsStatus");
         var sessionStatistics = statistics.RootElement.GetProperty("data").GetProperty("sessionStatistics");
-        Assert.Equal(1250, sessionStatistics.GetProperty("ratesPerHour").GetProperty("GoldPerHour").GetInt32());
-        Assert.Equal(8000, sessionStatistics.GetProperty("sessionGains").GetProperty("Gold").GetInt32());
+        Assert.Equal(1250, sessionStatistics.GetProperty("ratesPerHour").GetProperty("goldPerHour").GetInt32());
+        Assert.Equal(8000, sessionStatistics.GetProperty("sessionGains").GetProperty("gold").GetInt32());
 
         using var logs = await client.SendCommandAsync("getRecentLogs");
         Assert.True(IsSuccess(logs.RootElement));
