@@ -483,6 +483,7 @@ internal sealed class BridgeServer : IDisposable
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
+                        "searchItems" => new[] { "query" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -511,6 +512,29 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
 
+                    var searchQuery = BridgeProtocol.GetString(root, "query");
+                    if (
+                        command == "searchItems"
+                        && (
+                            string.IsNullOrWhiteSpace(searchQuery)
+                            || searchQuery.Length is < 2 or > 64
+                            || searchQuery.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "query must be 2-64 printable characters."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+
                     if (string.Equals(command, "getStatus", StringComparison.Ordinal))
                     {
                         await connection
@@ -521,7 +545,8 @@ internal sealed class BridgeServer : IDisposable
 
                     if (
                         command
-                        is "getInventory"
+                        is "searchItems"
+                            or "getInventory"
                             or "getPickupSettings"
                             or "getShoppingSettings"
                             or "getPartyStatus"
@@ -547,6 +572,7 @@ internal sealed class BridgeServer : IDisposable
                         {
                             var snapshot = command switch
                             {
+                                "searchItems" => _runtime.SearchItems(searchQuery),
                                 "getInventory" => _runtime.CaptureInventory(),
                                 "getPickupSettings" => _runtime.CapturePickupSettings(),
                                 "getShoppingSettings" => _runtime.CaptureShoppingSettings(),

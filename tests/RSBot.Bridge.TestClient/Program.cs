@@ -44,6 +44,8 @@ internal static class Program
                 fields["setting"] = options.Setting;
             if (options.Value != null)
                 fields["value"] = options.Value;
+            if (options.Query != null)
+                fields["query"] = options.Query;
             using var response =
                 fields.Count == 0
                     ? await SendCommandAsync(manifest, command).ConfigureAwait(false)
@@ -694,9 +696,12 @@ internal static class Program
                 case "--value" when i + 1 < args.Length:
                     options.Value = args[++i];
                     break;
+                case "--query" when i + 1 < args.Length:
+                    options.Query = args[++i];
+                    break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setPickupSetting|setPickupFilter|setShoppingFilter|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|searchItems|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|getQuestStatus|getMapStatus|getLureSettings|getTradeSettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setPickupSetting|setPickupFilter|setShoppingFilter|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] [--query <2-64 characters>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;
@@ -726,6 +731,7 @@ internal static class Program
         public string BotbaseName { get; set; }
         public string Setting { get; set; }
         public string Value { get; set; }
+        public string Query { get; set; }
     }
 
     private sealed class PipeConnection : IDisposable

@@ -18,6 +18,7 @@ internal interface IBridgeRuntime
     object CaptureStatus();
     object CaptureCharacterStats();
     object CaptureInventory();
+    object SearchItems(string query);
     object CapturePickupSettings();
     object CaptureShoppingSettings();
     object CapturePartyStatus();
@@ -2201,6 +2202,52 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             capacity = inventory?.Capacity,
             freeSlots = inventory?.FreeSlots,
             items,
+        };
+    }
+
+    public object SearchItems(string query)
+    {
+        var referenceManager = Game.ReferenceManager;
+        if (referenceManager?.ItemData == null)
+            return new
+            {
+                statusKnown = false,
+                query,
+                items = Array.Empty<object>(),
+                hasMore = false,
+            };
+
+        var matches = referenceManager
+            .ItemData.Values.Where(item =>
+                item != null
+                && (
+                    item.CodeName.Contains(query, StringComparison.InvariantCultureIgnoreCase)
+                    || (item.GetRealName() ?? string.Empty).Contains(query, StringComparison.InvariantCultureIgnoreCase)
+                )
+            )
+            .OrderBy(item => item.CodeName, StringComparer.Ordinal)
+            .Take(51)
+            .ToArray();
+
+        return new
+        {
+            statusKnown = true,
+            query,
+            hasMore = matches.Length > 50,
+            items = matches
+                .Take(50)
+                .Select(item => new
+                {
+                    codeName = item.CodeName,
+                    name = item.GetRealName(),
+                    degree = item.Degree,
+                    requiredLevel = item.ReqLevel1,
+                    gender = item.ReqGender,
+                    rarity = item.Rarity.ToString(),
+                    isEquipment = item.IsEquip,
+                    maxStack = item.MaxStack,
+                })
+                .ToArray(),
         };
     }
 

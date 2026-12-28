@@ -192,6 +192,41 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task SearchItems_ValidatesQueryAndReturnsBoundedFakeSnapshot()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.SearchSnapshot = new
+        {
+            statusKnown = true,
+            query = "potion",
+            hasMore = false,
+            items = new[]
+            {
+                new
+                {
+                    codeName = "ITEM_POTION_HP",
+                    name = "Health Potion",
+                    maxStack = 50,
+                },
+            },
+        };
+
+        using var response = await client.SendCommandAsync("searchItems", new() { ["query"] = "potion" });
+        using var missing = await client.SendCommandAsync("searchItems", new() { ["query"] = "x" });
+        using var control = await client.SendCommandAsync("searchItems", new() { ["query"] = "ab\ncd" });
+
+        Assert.True(IsSuccess(response.RootElement));
+        Assert.Equal("potion", harness.Runtime.LastItemSearchQuery);
+        Assert.Equal(
+            "ITEM_POTION_HP",
+            response.RootElement.GetProperty("data").GetProperty("items")[0].GetProperty("codeName").GetString()
+        );
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.False(IsSuccess(control.RootElement));
+    }
+
+    [Fact]
     public async Task PickupSettingsQuery_ReturnsFakeSettingsAndFilterWithoutMutation()
     {
         await using var harness = new BridgeHarness();
@@ -1902,6 +1937,13 @@ public sealed class BridgePipeIntegrationTests
         };
 
         public object InventorySnapshot { get; set; } = new { characterLoaded = true, items = Array.Empty<object>() };
+        public object SearchSnapshot { get; set; } = new
+        {
+            statusKnown = true,
+            items = Array.Empty<object>(),
+            hasMore = false,
+        };
+        public string LastItemSearchQuery { get; private set; }
         public object PickupSnapshot { get; set; } = new { statusKnown = false, filters = Array.Empty<object>() };
         public object ShoppingSnapshot { get; set; } = new
         {
@@ -1925,6 +1967,12 @@ public sealed class BridgePipeIntegrationTests
         public object CaptureCharacterStats() => Stats;
 
         public object CaptureInventory() => InventorySnapshot;
+
+        public object SearchItems(string query)
+        {
+            LastItemSearchQuery = query;
+            return SearchSnapshot;
+        }
 
         public object CapturePickupSettings() => PickupSnapshot;
 
