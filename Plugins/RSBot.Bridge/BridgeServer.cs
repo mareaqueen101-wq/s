@@ -603,6 +603,7 @@ internal sealed class BridgeServer : IDisposable
                             or "getMapStatus"
                             or "getLureSettings"
                             or "getTradeSettings"
+                            or "getAlchemySettings"
                             or "getStatisticsStatus"
                             or "getMultiCharacterStatus"
                             or "getServerInformation"
@@ -637,6 +638,7 @@ internal sealed class BridgeServer : IDisposable
                                 "getMapStatus" => _runtime.CaptureMapStatus(),
                                 "getLureSettings" => _runtime.CaptureLureSettings(),
                                 "getTradeSettings" => _runtime.CaptureTradeSettings(),
+                                "getAlchemySettings" => _runtime.CaptureAlchemySettings(),
                                 "getStatisticsStatus" => _runtime.CaptureStatistics(),
                                 "getMultiCharacterStatus" => _runtime.CaptureMultiCharacterStatus(),
                                 "getServerInformation" => _runtime.CaptureServerInformation(),

@@ -28,6 +28,7 @@ internal interface IBridgeRuntime
     object CaptureMapStatus();
     object CaptureLureSettings();
     object CaptureTradeSettings();
+    object CaptureAlchemySettings();
     object CaptureStatistics();
     object CaptureMultiCharacterStatus();
     object CaptureServerInformation();
@@ -3176,6 +3177,20 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             buyGoodsQuantity = trade.BuyGoodsQuantity,
             maxTransportDistance = trade.MaxTransportDistance,
         };
+    }
+
+    public object CaptureAlchemySettings()
+    {
+        if (Kernel.BotbaseManager?.Bots == null)
+            return new { statusKnown = false, configurationAvailable = false };
+
+        if (
+            !Kernel.BotbaseManager.Bots.TryGetValue("RSBot.Alchemy", out var alchemyBotbase)
+            || alchemyBotbase is not RSBot.Core.Plugins.IBridgeReadOnlySettingsProvider provider
+        )
+            return new { statusKnown = false, configurationAvailable = false };
+
+        return provider.CaptureBridgeReadOnlySettings();
     }
 
     public object CaptureStatistics()

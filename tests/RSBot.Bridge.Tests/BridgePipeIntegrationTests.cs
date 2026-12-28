@@ -887,6 +887,13 @@ public sealed class BridgePipeIntegrationTests
             buyGoods = false,
             routeCount = 2,
         };
+        harness.Runtime.AlchemySnapshot = new
+        {
+            statusKnown = true,
+            selectedEngine = "Enhance",
+            configurationAvailable = true,
+            configuration = new { targetConfigured = true, selectedElixirCount = 2 },
+        };
         harness.Runtime.StatisticsSnapshot = new
         {
             statusKnown = true,
@@ -932,6 +939,7 @@ public sealed class BridgePipeIntegrationTests
             {
                 "getLureSettings",
                 "getTradeSettings",
+                "getAlchemySettings",
                 "getStatisticsStatus",
                 "getMultiCharacterStatus",
                 "getServerInformation",
@@ -943,6 +951,11 @@ public sealed class BridgePipeIntegrationTests
             using var response = await client.SendCommandAsync(command);
             Assert.True(IsSuccess(response.RootElement));
         }
+
+        using var alchemy = await client.SendCommandAsync("getAlchemySettings");
+        var alchemyData = alchemy.RootElement.GetProperty("data");
+        Assert.Equal("Enhance", alchemyData.GetProperty("selectedEngine").GetString());
+        Assert.Equal(2, alchemyData.GetProperty("configuration").GetProperty("selectedElixirCount").GetInt32());
 
         using var statistics = await client.SendCommandAsync("getStatisticsStatus");
         var sessionStatistics = statistics.RootElement.GetProperty("data").GetProperty("sessionStatistics");
@@ -2381,6 +2394,7 @@ public sealed class BridgePipeIntegrationTests
         public object MapSnapshot { get; set; } = new { characterLoaded = false, statusKnown = false };
         public object LureSnapshot { get; set; } = new { statusKnown = false };
         public object TradeSnapshot { get; set; } = new { statusKnown = false };
+        public object AlchemySnapshot { get; set; } = new { statusKnown = false, configurationAvailable = false };
         public object StatisticsSnapshot { get; set; } = new { statusKnown = false };
         public object MultiCharacterSnapshot { get; set; } = new { statusKnown = false };
         public object ServerInformationSnapshot { get; set; } = new { statusKnown = false };
@@ -2424,6 +2438,8 @@ public sealed class BridgePipeIntegrationTests
         public object CaptureLureSettings() => LureSnapshot;
 
         public object CaptureTradeSettings() => TradeSnapshot;
+
+        public object CaptureAlchemySettings() => AlchemySnapshot;
 
         public object CaptureStatistics() => StatisticsSnapshot;
 
