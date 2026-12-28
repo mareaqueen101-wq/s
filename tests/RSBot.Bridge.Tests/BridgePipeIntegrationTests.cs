@@ -1804,13 +1804,17 @@ public sealed class BridgePipeIntegrationTests
                     );
                 case "setQuestTracking":
                     if (!CharacterLoaded)
-                        return Task.FromResult(new BridgeCommandResult(false, error: "A loaded character is required."));
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character is required.")
+                        );
                     if (!uint.TryParse(settingName, out var trackedQuestId) || trackedQuestId == 0)
                         return Task.FromResult(new BridgeCommandResult(false, error: "Quest ID is invalid."));
                     if (!bool.TryParse(settingValue, out var tracked))
                         return Task.FromResult(new BridgeCommandResult(false, error: "value must be true or false."));
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
-                    return Task.FromResult(new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked }));
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":

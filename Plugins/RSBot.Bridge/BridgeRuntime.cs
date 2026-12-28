@@ -482,7 +482,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         CancellationToken token
     )
     {
-        if (!uint.TryParse(questIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var questId) || questId == 0)
+        if (
+            !uint.TryParse(questIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var questId)
+            || questId == 0
+        )
             return new BridgeCommandResult(false, error: "setting must be a positive active quest ID.");
         if (!bool.TryParse(trackedText, out var tracked))
             return new BridgeCommandResult(false, error: "value must be true or false.");
@@ -507,7 +510,15 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     )
                         return new BridgeCommandResult(false, error: policyError);
                     if (!changed)
-                        return new BridgeCommandResult(true, data: new { questId, tracked, unchanged = true });
+                        return new BridgeCommandResult(
+                            true,
+                            data: new
+                            {
+                                questId,
+                                tracked,
+                                unchanged = true,
+                            }
+                        );
 
                     if (!PlayerConfig.TrySave())
                     {
