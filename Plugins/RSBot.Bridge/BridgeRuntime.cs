@@ -20,6 +20,13 @@ internal interface IBridgeRuntime
     object CapturePartyStatus();
     object CaptureQuestStatus();
     object CaptureMapStatus();
+    object CaptureLureSettings();
+    object CaptureTradeSettings();
+    object CaptureStatistics();
+    object CaptureMultiCharacterStatus();
+    object CaptureServerInformation();
+    object CaptureCommandCenterStatus();
+    object CapturePythonPluginStatus();
     object CaptureProfileStatus();
     object CaptureBotbaseStatus();
     object CaptureGeneralSettings();
@@ -2017,6 +2024,199 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             worldId = position?.WorldId,
             layerId = position?.LayerId,
             collisionDetectionEnabled = Kernel.EnableCollisionDetection,
+        };
+    }
+
+    public object CaptureLureSettings()
+    {
+        var player = Game.Player;
+        var lure = PlayerConfig.Profile.Lure;
+        var area = lure.Area;
+        return new
+        {
+            statusKnown = player != null,
+            characterName = player?.Name ?? string.Empty,
+            area = new
+            {
+                region = area?.Region,
+                x = area?.X,
+                y = area?.Y,
+                z = area?.Z,
+                radius = area?.Radius,
+                active = area?.IsActive,
+            },
+            useScript = lure.UseScript,
+            hasSelectedScript = !string.IsNullOrWhiteSpace(lure.SelectedScriptPath),
+            walkRandomly = lure.WalkRandomly,
+            stayAtCenter = lure.StayAtCenter,
+            stayAtCenterForN = lure.StayAtCenterForN,
+            stayAtCenterForSeconds = lure.StayAtCenterForSeconds,
+            useSpeedDrug = lure.UseSpeedDrug,
+            useHowlingShout = lure.UseHowlingShout,
+            useNormalAttack = lure.UseNormalAttack,
+            noHowlingAtCenter = lure.NoHowlingAtCenter,
+            useAttackingSkills = lure.UseAttackingSkills,
+            stopIfNumPartyMemberDead = lure.StopIfNumPartyMemberDead,
+            numPartyMemberDead = lure.NumPartyMemberDead,
+            stopIfNumPartyMember = lure.StopIfNumPartyMember,
+            numPartyMember = lure.NumPartyMember,
+            stopIfNumMonsterType = lure.StopIfNumMonsterType,
+            numMonsterType = lure.NumMonsterType,
+            selectedMonsterType = lure.SelectedMonsterType.ToString(),
+            stopIfNumPartyMembersOnSpot = lure.StopIfNumPartyMembersOnSpot,
+            numPartyMembersOnSpot = lure.NumPartyMembersOnSpot,
+            hasWalkbackScript = !string.IsNullOrWhiteSpace(lure.WalkbackPath),
+        };
+    }
+
+    public object CaptureTradeSettings()
+    {
+        var player = Game.Player;
+        var trade = PlayerConfig.Profile.Trade;
+        return new
+        {
+            statusKnown = player != null,
+            characterName = player?.Name ?? string.Empty,
+            tracePlayer = trade.TracePlayer,
+            hasTraceTarget = !string.IsNullOrWhiteSpace(trade.TracePlayerName),
+            mountTransport = trade.MountTransport,
+            useRouteScripts = trade.UseRouteScripts,
+            selectedRouteListIndex = trade.SelectedRouteListIndex,
+            routeCount = trade.RouteScriptList?.Count ?? 0,
+            runTownScript = trade.RunTownScript,
+            waitForHunter = trade.WaitForHunter,
+            attackThiefPlayers = trade.AttackThiefPlayers,
+            attackThiefNpcs = trade.AttackThiefNpcs,
+            castBuffs = trade.CastBuffs,
+            counterAttack = trade.CounterAttack,
+            protectTransport = trade.ProtectTransport,
+            buyGoods = trade.BuyGoods,
+            sellGoods = trade.SellGoods,
+            buyGoodsQuantity = trade.BuyGoodsQuantity,
+            maxTransportDistance = trade.MaxTransportDistance,
+        };
+    }
+
+    public object CaptureStatistics()
+    {
+        var player = Game.Player;
+        var statistics = PlayerConfig.Profile.Statistics;
+        return new
+        {
+            statusKnown = player != null,
+            characterName = player?.Name ?? string.Empty,
+            level = player?.Level,
+            maxLevel = player?.MaxLevel,
+            experience = player?.Experience,
+            skillExperience = player?.SkillExperience,
+            skillPoints = player?.SkillPoints,
+            unspentStatPoints = player?.StatPoints,
+            gold = player?.Gold,
+            statistics = new
+            {
+                expPerHour = statistics.EXPPerHour,
+                goldPerHour = statistics.GoldPerHour,
+                killsPerHour = statistics.KillsPerHour,
+                itemsPerHour = statistics.ItemsPerHour,
+                skillPointsPerHour = statistics.SPPerHour,
+                expGained = statistics.EXPGained,
+                goldGained = statistics.GoldGained,
+                kills = statistics.Kills,
+                itemsPicked = statistics.ItemsPicked,
+                deaths = statistics.Deaths,
+                levelUps = statistics.LevelUps,
+                skillPointsGained = statistics.SPGained,
+                bottingTime = statistics.BottingTime,
+            },
+        };
+    }
+
+    public object CaptureMultiCharacterStatus()
+    {
+        var manager = Kernel.BotManager;
+        var instances = manager?.GetSnapshots() ?? Array.Empty<RSBot.Core.MultiChar.BotRuntimeSnapshot>();
+        var summary = manager?.GetSummary();
+        return new
+        {
+            statusKnown = manager != null,
+            maxConcurrentInstances = summary?.MaxConcurrentInstances,
+            totalCount = summary?.TotalCount ?? 0,
+            runningCount = summary?.RunningCount ?? 0,
+            activeCount = summary?.ActiveCount ?? 0,
+            errorCount = summary?.ErrorCount ?? 0,
+            instances = instances.Select(instance => (object)new
+            {
+                characterName = instance.CharacterName,
+                serverName = instance.ServerName,
+                profileName = instance.ProfileName,
+                botbaseName = instance.BotbaseName,
+                launchMode = instance.LaunchMode.ToString(),
+                status = instance.Status.ToString(),
+                stage = instance.Stage.ToString(),
+                processRunning = instance.ProcessRunning,
+                clientConnected = instance.ClientConnected,
+                characterLoggedIn = instance.CharacterLoggedIn,
+                botRunning = instance.BotRunning,
+                botPaused = instance.BotPaused,
+                ipcConnected = instance.IpcConnected,
+                processId = instance.ProcessId,
+                level = instance.Level,
+                health = instance.Health,
+                maxHealth = instance.MaxHealth,
+                mana = instance.Mana,
+                maxMana = instance.MaxMana,
+                regionId = instance.RegionId,
+                x = instance.PosX,
+                y = instance.PosY,
+                z = instance.PosZ,
+                isDead = instance.IsDead,
+                isTeleporting = instance.IsTeleporting,
+                activityState = instance.ActivityState,
+                areaName = instance.AreaName,
+                uptimeSeconds = instance.Uptime.TotalSeconds,
+                memoryBytes = instance.MemoryBytes,
+                ipcLatencyMs = instance.IpcLatencyMs,
+                hasError = !string.IsNullOrWhiteSpace(instance.LastError),
+            }).ToArray(),
+        };
+    }
+
+    public object CaptureServerInformation()
+    {
+        return new
+        {
+            statusKnown = true,
+            gameReady = Game.Ready,
+            joinedServer = Game.JoinedServer ?? string.Empty,
+            port = Game.Port,
+            clientType = Game.ClientType.ToString(),
+        };
+    }
+
+    public object CaptureCommandCenterStatus()
+    {
+        var commands = PlayerConfig.Profile.Commands;
+        return new
+        {
+            enabled = PlayerConfig.Profile.EnableCommandCenter,
+            emoticonCommands = new
+            {
+                yes = commands?.EmoticonYes ?? string.Empty,
+                no = commands?.EmoticonNo ?? string.Empty,
+                rush = commands?.EmoticonRush ?? string.Empty,
+                greeting = commands?.EmoticonGreeting ?? string.Empty,
+                smile = commands?.EmoticonSmile ?? string.Empty,
+            },
+        };
+    }
+
+    public object CapturePythonPluginStatus()
+    {
+        return new
+        {
+            statusKnown = true,
+            configuredEnabledPluginNames = GlobalConfig.Profile.PythonPlugins?.EnabledPlugins?.ToArray() ?? Array.Empty<string>(),
+            runtimeLoadedStateAvailable = false,
         };
     }
 

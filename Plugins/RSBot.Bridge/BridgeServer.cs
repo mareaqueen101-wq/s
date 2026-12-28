@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -15,7 +16,10 @@ namespace RSBot.Bridge;
 internal sealed class BridgeServer : IDisposable
 {
     private static readonly TimeSpan AuthenticationTimeout = TimeSpan.FromSeconds(5);
+    private const int RecentLogCapacity = 100;
 
+    private readonly object _logBufferLock = new();
+    private readonly Queue<object> _recentLogs = new();
     private readonly IBridgeRuntime _runtime;
     private readonly IBridgeEventSource _eventSource;
     private readonly BridgeManifestStore _manifestStore;
@@ -174,7 +178,24 @@ internal sealed class BridgeServer : IDisposable
 
     private void OnLogAdded(string message, LogLevel level)
     {
+        var boundedMessage = message ?? string.Empty;
+        if (boundedMessage.Length > 8192)
+            boundedMessage = boundedMessage[..8192] + " [truncated]";
+
+        lock (_logBufferLock)
+        {
+            if (_recentLogs.Count >= RecentLogCapacity)
+                _recentLogs.Dequeue();
+            _recentLogs.Enqueue(new { timestampUtc = DateTime.UtcNow, level = level.ToString(), message = boundedMessage });
+        }
+
         Volatile.Read(ref _activeConnection)?.QueueLog(message, level);
+    }
+
+    private object CaptureRecentLogs()
+    {
+        lock (_logBufferLock)
+            return new { capacity = RecentLogCapacity, count = _recentLogs.Count, logs = _recentLogs.ToArray() };
     }
 
     private void OnSessionChanged(LocalSessionSnapshot status)
@@ -464,6 +485,14 @@ internal sealed class BridgeServer : IDisposable
                             or "getPartyStatus"
                             or "getQuestStatus"
                             or "getMapStatus"
+                            or "getLureSettings"
+                            or "getTradeSettings"
+                            or "getStatisticsStatus"
+                            or "getMultiCharacterStatus"
+                            or "getServerInformation"
+                            or "getCommandCenterStatus"
+                            or "getPythonPluginStatus"
+                            or "getRecentLogs"
                             or "getProfileStatus"
                             or "getBotbaseStatus"
                             or "getGeneralSettings"
@@ -480,6 +509,14 @@ internal sealed class BridgeServer : IDisposable
                                 "getPartyStatus" => _runtime.CapturePartyStatus(),
                                 "getQuestStatus" => _runtime.CaptureQuestStatus(),
                                 "getMapStatus" => _runtime.CaptureMapStatus(),
+                                "getLureSettings" => _runtime.CaptureLureSettings(),
+                                "getTradeSettings" => _runtime.CaptureTradeSettings(),
+                                "getStatisticsStatus" => _runtime.CaptureStatistics(),
+                                "getMultiCharacterStatus" => _runtime.CaptureMultiCharacterStatus(),
+                                "getServerInformation" => _runtime.CaptureServerInformation(),
+                                "getCommandCenterStatus" => _runtime.CaptureCommandCenterStatus(),
+                                "getPythonPluginStatus" => _runtime.CapturePythonPluginStatus(),
+                                "getRecentLogs" => CaptureRecentLogs(),
                                 "getProfileStatus" => _runtime.CaptureProfileStatus(),
                                 "getBotbaseStatus" => _runtime.CaptureBotbaseStatus(),
                                 "getGeneralSettings" => _runtime.CaptureGeneralSettings(),

@@ -162,6 +162,52 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task Stage6SafeReadCommands_ReturnFixedSnapshotsAndBoundedRecentLogs()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.LureSnapshot = new { statusKnown = true, useScript = true, hasSelectedScript = true };
+        harness.Runtime.TradeSnapshot = new { statusKnown = true, buyGoods = false, routeCount = 2 };
+        harness.Runtime.StatisticsSnapshot = new { statusKnown = true, level = 42, skillPoints = 900U };
+        harness.Runtime.MultiCharacterSnapshot = new { statusKnown = true, totalCount = 1, runningCount = 0 };
+        harness.Runtime.ServerInformationSnapshot = new { statusKnown = true, joinedServer = "TestShard" };
+        harness.Runtime.CommandCenterSnapshot = new { enabled = true };
+        harness.Runtime.PythonPluginSnapshot = new { statusKnown = true, configuredEnabledPluginNames = new[] { "SafeInfo" } };
+        for (var index = 0; index < 105; index++)
+            EventManager.FireEvent("OnAddLog", $"stage six log sample {index}", LogLevel.Notify);
+
+        foreach (
+            var command in new[]
+            {
+                "getLureSettings",
+                "getTradeSettings",
+                "getStatisticsStatus",
+                "getMultiCharacterStatus",
+                "getServerInformation",
+                "getCommandCenterStatus",
+                "getPythonPluginStatus",
+            }
+        )
+        {
+            using var response = await client.SendCommandAsync(command);
+            Assert.True(IsSuccess(response.RootElement));
+        }
+
+        using var logs = await client.SendCommandAsync("getRecentLogs");
+        Assert.True(IsSuccess(logs.RootElement));
+        Assert.Equal(100, logs.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+        Assert.Equal(
+            "stage six log sample 5",
+            logs.RootElement.GetProperty("data").GetProperty("logs")[0].GetProperty("message").GetString()
+        );
+        using var invalidFields = await client.SendCommandAsync(
+            "getRecentLogs",
+            new Dictionary<string, object> { ["path"] = "arbitrary.txt" }
+        );
+        Assert.False(IsSuccess(invalidFields.RootElement));
+    }
+
+    [Fact]
     public async Task ProfileBotbaseAndGeneralSettingsQueries_ReturnWhitelistedSnapshots()
     {
         await using var harness = new BridgeHarness();
@@ -1512,6 +1558,13 @@ public sealed class BridgePipeIntegrationTests
         public object PartySnapshot { get; set; } = new { inParty = false, members = Array.Empty<object>() };
         public object QuestSnapshot { get; set; } = new { statusKnown = false, activeQuests = Array.Empty<object>() };
         public object MapSnapshot { get; set; } = new { characterLoaded = false, statusKnown = false };
+        public object LureSnapshot { get; set; } = new { statusKnown = false };
+        public object TradeSnapshot { get; set; } = new { statusKnown = false };
+        public object StatisticsSnapshot { get; set; } = new { statusKnown = false };
+        public object MultiCharacterSnapshot { get; set; } = new { statusKnown = false };
+        public object ServerInformationSnapshot { get; set; } = new { statusKnown = false };
+        public object CommandCenterSnapshot { get; set; } = new { enabled = false };
+        public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
 
@@ -1524,6 +1577,20 @@ public sealed class BridgePipeIntegrationTests
         public object CaptureQuestStatus() => QuestSnapshot;
 
         public object CaptureMapStatus() => MapSnapshot;
+
+        public object CaptureLureSettings() => LureSnapshot;
+
+        public object CaptureTradeSettings() => TradeSnapshot;
+
+        public object CaptureStatistics() => StatisticsSnapshot;
+
+        public object CaptureMultiCharacterStatus() => MultiCharacterSnapshot;
+
+        public object CaptureServerInformation() => ServerInformationSnapshot;
+
+        public object CaptureCommandCenterStatus() => CommandCenterSnapshot;
+
+        public object CapturePythonPluginStatus() => PythonPluginSnapshot;
 
         public object CaptureProfileStatus() =>
             new

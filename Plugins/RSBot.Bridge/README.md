@@ -35,6 +35,12 @@ Only these case-sensitive commands are accepted:
 - `getPartyStatus` — returns whether the current character is in a party and a bounded list of member name, level, guild, health/mana byte, and member ID.
 - `getQuestStatus` — returns active/completed quest IDs, objective progress metadata, and the locally tracked quest IDs; it cannot abandon or accept quests.
 - `getMapStatus` — returns the loaded character's region/position/world/layer and collision-detection state only; it does not expose map tiles or entities and cannot move the character.
+- `getLureSettings` / `getTradeSettings` — return fixed persisted scalar snapshots, with script paths, route contents, and trace-target names redacted; they do not start botbases or execute transactions.
+- `getStatisticsStatus` — returns current character counters and persisted Statistics display filters; no stat points are spent and process-local rate baselines are not claimed.
+- `getMultiCharacterStatus` — returns sanitized managed-instance status and aggregate counts, excluding account names, character IDs, and local configuration paths. It cannot start/stop managed processes.
+- `getServerInformation` — returns this process's current joined-server name, port, client type, and readiness only; it does not expose login credentials or control the server list.
+- `getCommandCenterStatus` / `getPythonPluginStatus` — return fixed configuration summaries only; no free-form command, chat command, or Python execution is supported.
+- `getRecentLogs` — returns at most 100 bridge-observed log events since startup, each bounded to 8192 characters. It does not read or clear archived log files.
 - `setQuestTracking` with `setting` as an active quest ID and boolean-string `value` — saves/clears the existing UI's quest tracking selection, enforces the four-quest limit, and refreshes the quest/sidebar view. It cannot track inactive/completed IDs or abandon a quest.
 - `getProfileStatus`, `getBotbaseStatus`, and `getGeneralSettings` — read the selected profile and profile names, selected/available botbases, and a redacted allowlisted subset of general settings. Credentials and CAPTCHA material are not returned.
 - `createProfile` / `deleteProfile` / `selectProfile` with `profileName` — create without selecting, remove a non-default inactive profile from the profile list without deleting its user data, or switch profile and reload the same config/player state as the old window. Switching to a profile with a different client path is refused; use the existing window to review its restart confirmation.
@@ -91,6 +97,15 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getInventory
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getPartyStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getQuestStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getMapStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getLureSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getTradeSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getStatisticsStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getMultiCharacterStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getServerInformation
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getCommandCenterStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getPythonPluginStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getRecentLogs
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getProfileStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getBotbaseStatus
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid <OasisBot-process-id> --command getGeneralSettings

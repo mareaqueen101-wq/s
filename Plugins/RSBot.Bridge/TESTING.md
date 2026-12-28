@@ -149,6 +149,25 @@ Expected: valid active-quest IDs save and appear/disappear in `trackedQuestIds`;
 
 No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitations/membership changes, skill buffing, chat transmission/history export, quest abandonment, character movement, unique targeting, or collision behavior changes. These remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
 
+## Authoritative Stage 6: Lure, Trade, Alchemy, multi-character, Statistics, Command Center, Server Information, logs, Python
+
+The following commands are fixed read-only queries. Run during the single local Windows pass after the Stage 6 Actions gate passes; do not run live sessions before then. Use no trade/alchemy/lure execution during these checks.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getLureSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getTradeSettings
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getStatisticsStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getMultiCharacterStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getServerInformation
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getCommandCenterStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPythonPluginStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getRecentLogs
+```
+
+Expected: Lure and Trade show persisted safe scalar summaries but never script/route paths or trace target names; statistics show current character counters and saved filter flags; multi-character reports sanitized roster/process/IPC status without account names or configuration paths; server information is only this process's current server; Command Center reports its enable flag and five configured mappings; Python reports saved enabled plugin names but does not claim runtime state; recent logs contain at most 100 bridge-observed messages with level/timestamp. If values are unavailable, preserve `statusKnown` and do not interpret a missing optional value as an action result. `getRecentLogs` reports only the current process's bounded in-memory history, never archived files.
+
+No Stage 6 mutation command exists. Do not try to remotely execute chat/Command Center text, Python code, bot-manager lifecycle operations, script recording, trade/sale/purchase, or Alchemy fusions. The visible UI is required for those actions. Any disposable-session verification of sell/drop/trade/Alchemy remains the final manual checklist segment, after non-destructive checks, with explicit item/gold/equipment pre/post-state captures. The bridge suite uses fake runtime/snapshot collaborators and a synthetic log event; no live Lure, Trade, Alchemy, multi-character child process, Python plugin, login-server list, or archived log file is touched in CI.
+
 ## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
 Use a disposable character/profile with an already selected botbase and stand in a safe area. Starting the bot may move, attack, or consume configured potions; do not run this sequence in a valuable or crowded session.
