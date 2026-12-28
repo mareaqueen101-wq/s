@@ -380,6 +380,40 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void ShoppingPurchaseListSnapshot_ValidatesAndBoundsSavedRows()
+    {
+        var invalidSnapshot = AppBridgeRuntime.CapturePurchaseList(
+            new[]
+            {
+                "PACKAGE_POTION_HP|10",
+                "not-an-entry",
+                "UNRECOGNIZED|5",
+                "PACKAGE_POTION_HP|0",
+                "PACKAGE_POTION_HP|not-a-number",
+            },
+            codeName => codeName == "PACKAGE_POTION_HP" ? "ITEM_POTION_HP" : null
+        );
+        using var invalidDocument = JsonDocument.Parse(JsonSerializer.Serialize(invalidSnapshot));
+        var invalidRows = invalidDocument.RootElement.GetProperty("rows");
+        Assert.Equal(5, invalidRows.GetArrayLength());
+        Assert.True(invalidRows[0].GetProperty("valid").GetBoolean());
+        Assert.Equal("ITEM_POTION_HP", invalidRows[0].GetProperty("itemCodeName").GetString());
+        Assert.False(invalidRows[1].GetProperty("valid").GetBoolean());
+        Assert.Equal(string.Empty, invalidRows[1].GetProperty("packageCodeName").GetString());
+        Assert.Equal(string.Empty, invalidRows[2].GetProperty("packageCodeName").GetString());
+        Assert.Equal(0, invalidRows[3].GetProperty("amount").GetInt32());
+        Assert.False(invalidDocument.RootElement.GetProperty("hasMore").GetBoolean());
+
+        var oversizedSnapshot = AppBridgeRuntime.CapturePurchaseList(
+            Enumerable.Repeat("PACKAGE_POTION_HP|10", 130),
+            _ => "ITEM_POTION_HP"
+        );
+        using var oversizedDocument = JsonDocument.Parse(JsonSerializer.Serialize(oversizedSnapshot));
+        Assert.Equal(128, oversizedDocument.RootElement.GetProperty("rows").GetArrayLength());
+        Assert.True(oversizedDocument.RootElement.GetProperty("hasMore").GetBoolean());
+    }
+
+    [Fact]
     public async Task ShoppingSettingsQuery_ReturnsBoundedFakeConfiguration()
     {
         await using var harness = new BridgeHarness();
@@ -393,6 +427,24 @@ public sealed class BridgePipeIntegrationTests
             sellFilters = new[] { "ITEM_TEST_SELL" },
             storeFilters = Array.Empty<string>(),
             configuredPurchaseRows = 2,
+            purchaseLists = new
+            {
+                potion = new
+                {
+                    rows = new[]
+                    {
+                        new
+                        {
+                            packageCodeName = "PACKAGE_POTION_HP",
+                            itemCodeName = "ITEM_POTION_HP",
+                            amount = 10,
+                            valid = true,
+                        },
+                    },
+                    hasMore = false,
+                },
+                stable = new { rows = Array.Empty<object>(), hasMore = false },
+            },
             selectedShopGroups = new { potion = 1 },
         };
 
@@ -405,6 +457,10 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(data.GetProperty("enabled").GetBoolean());
         Assert.Equal("ITEM_TEST_SELL", data.GetProperty("sellFilters")[0].GetString());
         Assert.Equal(2, data.GetProperty("configuredPurchaseRows").GetInt32());
+        var potionRows = data.GetProperty("purchaseLists").GetProperty("potion").GetProperty("rows");
+        Assert.Equal("PACKAGE_POTION_HP", potionRows[0].GetProperty("packageCodeName").GetString());
+        Assert.Equal(10, potionRows[0].GetProperty("amount").GetInt32());
+        Assert.True(potionRows[0].GetProperty("valid").GetBoolean());
     }
 
     [Fact]

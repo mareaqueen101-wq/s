@@ -32,6 +32,7 @@ Only these case-sensitive commands are accepted:
 
 - `getStatus` — returns process ID, whether a character is loaded, character name (empty before login), bot running/paused state, and botbase name.
 - `getInventory` — returns a read-only snapshot of current character name, gold, inventory slot counts, and item ID/slot/amount/plus/durability values; it cannot use, move, sell, or drop items.
+- `getShoppingSettings` — reads persisted shopping toggles, bounded sell/store filters, and saved purchase code/quantity rows grouped by the five old-window categories. At most 128 rows per group are returned; malformed saved rows are redacted. This does not buy, sell, or store items.
 - `searchItems` with `query` (2-64 printable characters) and optional `category` (`all`, `equipment`, `weapon`, `armor`, `accessory`, `shield`, `stackable`, `quest`, `alchemy`, `ammo`, `trading`), `degreeFrom`/`degreeTo` (0-15, zero is unbounded), `gender` (`any`, `neutral`, `male`, `female`; defaults to `any`), and boolean `rareOnly` — searches loaded reference data only and returns at most 50 sorted matches plus `hasMore`; it never reads inventory.
 - `getPartyStatus` — returns whether the current character is in a party and a bounded list of member name, level, guild, health/mana byte, and member ID.
 - `getQuestStatus` — returns active/completed quest IDs, objective progress metadata, and the locally tracked quest IDs; it cannot abandon or accept quests.

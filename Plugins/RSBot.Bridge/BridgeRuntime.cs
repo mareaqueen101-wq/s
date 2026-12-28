@@ -2221,7 +2221,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         bool MatchesCategory(RSBot.Core.Client.ReferenceObjects.RefObjItem item) =>
             category switch
             {
-                "all" => item.TypeID1 == 3,
+                "all" => true,
                 "equipment" => item.IsEquip,
                 "weapon" => item.IsEquip && item.TypeID3 == 6,
                 "armor" => item.IsEquip && item.TypeID3 is 9 or 10 or 11,
@@ -2254,7 +2254,6 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 && (degreeTo == 0 || item.Degree <= degreeTo)
                 && (gender == "any" || item.ReqGender == requiredGender)
                 && (!rareOnly || (byte)item.Rarity >= 2)
-                && !item.IsGold
             )
             .OrderBy(item => item.CodeName, StringComparer.Ordinal)
             .Take(51)
@@ -2320,6 +2319,51 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         };
     }
 
+    private static string ResolvePurchaseItemCodeName(string packageCodeName)
+    {
+        var referenceManager = Game.ReferenceManager;
+        var packageItem = referenceManager?.GetRefPackageItem(packageCodeName);
+        return packageItem != null && referenceManager.GetRefItem(packageItem.RefItemCodeName) != null
+            ? packageItem.RefItemCodeName
+            : null;
+    }
+
+    internal static object CapturePurchaseList(
+        IEnumerable<string> configuredRows,
+        Func<string, string> resolveItemCodeName
+    )
+    {
+        var entries = (configuredRows ?? Enumerable.Empty<string>()).Take(129).ToArray();
+        var rows = entries
+            .Take(128)
+            .Select(entry =>
+            {
+                var delimiter = entry?.IndexOf('|') ?? -1;
+                var packageCodeName = delimiter > 0 ? entry[..delimiter] : string.Empty;
+                var itemCodeName = delimiter > 0 ? resolveItemCodeName(packageCodeName) : null;
+                var amount = 0;
+                var valid =
+                    !string.IsNullOrWhiteSpace(itemCodeName)
+                    && int.TryParse(
+                        entry[(delimiter + 1)..],
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out amount
+                    )
+                    && amount > 0;
+                return new
+                {
+                    packageCodeName = valid ? packageCodeName : string.Empty,
+                    itemCodeName = valid ? itemCodeName : string.Empty,
+                    amount = valid ? amount : 0,
+                    valid,
+                };
+            })
+            .ToArray();
+
+        return new { rows, hasMore = entries.Length > 128 };
+    }
+
     public object CaptureShoppingSettings()
     {
         var player = Game.Player;
@@ -2348,6 +2392,14 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             sellFilters,
             storeFilters,
             configuredPurchaseRows = ShoppingManager.ShoppingList?.Count ?? 0,
+            purchaseLists = new
+            {
+                potion = CapturePurchaseList(shopping.PotionGroup, ResolvePurchaseItemCodeName),
+                stable = CapturePurchaseList(shopping.StableGroup, ResolvePurchaseItemCodeName),
+                protector = CapturePurchaseList(shopping.ProtectorGroup, ResolvePurchaseItemCodeName),
+                weapon = CapturePurchaseList(shopping.WeaponGroup, ResolvePurchaseItemCodeName),
+                accessory = CapturePurchaseList(shopping.AccessoryGroup, ResolvePurchaseItemCodeName),
+            },
             selectedShopGroups = new
             {
                 accessory = Math.Min(shopping.AccessoryGroup?.Count ?? 0, 128),
