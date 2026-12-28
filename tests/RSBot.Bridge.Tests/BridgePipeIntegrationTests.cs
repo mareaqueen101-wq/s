@@ -464,6 +464,49 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ShoppingListEntryMutation_UsesFixedCommandAndRequiresStoppedCharacter()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var add = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "add:potion", ["value"] = "PACKAGE_POTION_HP|10" }
+        );
+        using var set = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "set:weapon", ["value"] = "PACKAGE_SWORD|5" }
+        );
+        using var remove = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "remove:stable", ["value"] = "PACKAGE_PET" }
+        );
+        using var invalidOperation = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "execute:potion", ["value"] = "PACKAGE_POTION_HP|10" }
+        );
+        using var invalidCategory = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "add:filesystem", ["value"] = "PACKAGE_POTION_HP|10" }
+        );
+
+        Assert.True(IsSuccess(add.RootElement));
+        Assert.True(IsSuccess(set.RootElement));
+        Assert.True(IsSuccess(remove.RootElement));
+        Assert.False(IsSuccess(invalidOperation.RootElement));
+        Assert.False(IsSuccess(invalidCategory.RootElement));
+        Assert.Equal("remove:stable", harness.Runtime.LastShoppingListSetting);
+        Assert.Equal("PACKAGE_PET", harness.Runtime.LastShoppingListValue);
+
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync(
+            "setShoppingListEntry",
+            new() { ["setting"] = "add:potion", ["value"] = "PACKAGE_POTION_HP|10" }
+        );
+        Assert.False(IsSuccess(running.RootElement));
+    }
+
+    [Fact]
     public async Task ShoppingFilterMutation_IsAllowlistedAndRequiresStoppedCharacter()
     {
         await using var harness = new BridgeHarness();
@@ -1990,6 +2033,8 @@ public sealed class BridgePipeIntegrationTests
         public Exception ConfigurationFailure { get; set; }
         public Dictionary<string, string> GeneralSettings { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, string> PlayerSettings { get; } = new(StringComparer.Ordinal);
+        public string LastShoppingListSetting { get; private set; }
+        public string LastShoppingListValue { get; private set; }
         public int CharacterMovementCalls { get; private set; }
         public int DirectSkillCastCalls { get; private set; }
         public int ChatSendCalls { get; private set; }
@@ -2412,6 +2457,20 @@ public sealed class BridgePipeIntegrationTests
                     PlayerSettings[$"setQuestTracking.{trackedQuestId}"] = tracked.ToString().ToLowerInvariant();
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { questId = trackedQuestId, tracked })
+                    );
+                case "setShoppingListEntry":
+                    if (!CharacterLoaded || BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character and stopped bot are required.")
+                        );
+                    if (settingName is not "add:potion" and not "set:weapon" and not "remove:stable")
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Shopping-list operation is invalid.")
+                        );
+                    LastShoppingListSetting = settingName;
+                    LastShoppingListValue = settingValue;
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                     );
                 case "setShoppingFilter":
                     if (!CharacterLoaded)

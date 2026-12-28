@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RSBot.Chat;
 using RSBot.Core;
+using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Skill;
@@ -376,6 +377,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingFilter":
                     return await SetShoppingFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "setShoppingListEntry":
+                    return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -629,6 +633,267 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                     EventManager.FireEvent("OnBridgeShoppingSettingsChanged");
                     return new BridgeCommandResult(true, data: new { operation, codeName });
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static void SetShoppingCategoryRows(string category, List<string> rows)
+    {
+        var config = PlayerConfig.Profile.Shopping;
+        switch (category)
+        {
+            case "potion":
+                config.PotionGroup = rows;
+                break;
+            case "stable":
+                config.StableGroup = rows;
+                break;
+            case "protector":
+                config.ProtectorGroup = rows;
+                break;
+            case "weapon":
+                config.WeaponGroup = rows;
+                break;
+            case "accessory":
+                config.AccessoryGroup = rows;
+                break;
+        }
+    }
+
+    private static bool IsShopGoodInCategory(RefShopGood good, string category)
+    {
+        var referenceManager = Game.ReferenceManager;
+        if (good == null || string.IsNullOrEmpty(good.RefPackageItemCodeName) || referenceManager?.ShopGroups == null)
+            return false;
+
+        var marker = category switch
+        {
+            "potion" => "POTION",
+            "stable" => "STABLE",
+            "protector" => "ARMOR",
+            "weapon" => "SMITH",
+            "accessory" => "ACCESSORY",
+            _ => string.Empty,
+        };
+        return marker.Length > 0
+            && referenceManager.ShopGroups.Values.Any(group =>
+                group != null
+                && !string.IsNullOrEmpty(group.CodeName)
+                && group.CodeName.Contains(marker)
+                && !group.CodeName.Contains("MALL_")
+                && !good.RefPackageItemCodeName.Contains("_MALL_")
+                && referenceManager
+                    .GetRefShopGoods(group)
+                    .Any(candidate =>
+                        candidate != null
+                        && string.Equals(
+                            candidate.RefPackageItemCodeName,
+                            good.RefPackageItemCodeName,
+                            StringComparison.Ordinal
+                        )
+                    )
+            );
+    }
+
+    private static Dictionary<RefShopGood, int> BuildShoppingListFromSavedSettings()
+    {
+        var manager = Game.ReferenceManager;
+        var result = new Dictionary<RefShopGood, int>();
+        var groups = new[]
+        {
+            PlayerConfig.Profile.Shopping.PotionGroup,
+            PlayerConfig.Profile.Shopping.StableGroup,
+            PlayerConfig.Profile.Shopping.ProtectorGroup,
+            PlayerConfig.Profile.Shopping.WeaponGroup,
+            PlayerConfig.Profile.Shopping.AccessoryGroup,
+        };
+
+        foreach (var rows in groups)
+        {
+            foreach (var row in rows ?? new List<string>())
+            {
+                var delimiter = row?.IndexOf('|') ?? -1;
+                if (
+                    delimiter <= 0
+                    || !int.TryParse(
+                        row[(delimiter + 1)..],
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out var amount
+                    )
+                    || amount <= 0
+                )
+                    continue;
+
+                var packageCodeName = row[..delimiter];
+                var package = manager?.GetRefPackageItem(packageCodeName);
+                var good = manager?.GetRefShopGood(packageCodeName);
+                if (package == null || good == null || manager.GetRefItem(package.RefItemCodeName) == null)
+                    continue;
+
+                result.TryAdd(good, amount);
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<BridgeCommandResult> SetShoppingListEntryAsync(
+        string setting,
+        string value,
+        CancellationToken token
+    )
+    {
+        var separator = setting?.IndexOf(':') ?? -1;
+        var operation = separator > 0 ? setting[..separator] : string.Empty;
+        var category = separator > 0 ? setting[(separator + 1)..] : string.Empty;
+        if (
+            operation is not "add" and not "set" and not "remove"
+            || category is not "potion" and not "stable" and not "protector" and not "weapon" and not "accessory"
+        )
+            return new BridgeCommandResult(false, error: "Shopping-list operation or category is unsupported.");
+
+        var delimiter = value?.IndexOf('|') ?? -1;
+        var packageCodeName =
+            operation == "remove" ? value
+            : delimiter > 0 ? value[..delimiter]
+            : string.Empty;
+        var quantity = 0;
+        if (
+            string.IsNullOrWhiteSpace(packageCodeName)
+            || packageCodeName.Length > 64
+            || packageCodeName.Any(char.IsControl)
+            || (operation == "remove" && delimiter >= 0)
+            || ((operation is "add" or "set") && delimiter <= 0)
+            || (
+                delimiter > 0
+                && !int.TryParse(
+                    value[(delimiter + 1)..],
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out quantity
+                )
+            )
+            || ((operation is "add" or "set") && (quantity is < 1 or > 999999))
+        )
+            return new BridgeCommandResult(false, error: "Shopping-list item or quantity is invalid.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    var referenceManager = Game.ReferenceManager;
+                    var package = referenceManager?.GetRefPackageItem(packageCodeName);
+                    var good = referenceManager?.GetRefShopGood(packageCodeName);
+                    if (
+                        Game.Player == null
+                        || Kernel.Bot?.Running == true
+                        || ShoppingManager.Running
+                        || package == null
+                        || good == null
+                        || referenceManager.GetRefItem(package.RefItemCodeName) == null
+                        || !IsShopGoodInCategory(good, category)
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A loaded character, stopped shop, and current reference item are required."
+                        );
+
+                    var shopping = PlayerConfig.Profile.Shopping;
+                    var originalGroups = new Dictionary<string, List<string>>(StringComparer.Ordinal)
+                    {
+                        ["potion"] = shopping.PotionGroup,
+                        ["stable"] = shopping.StableGroup,
+                        ["protector"] = shopping.ProtectorGroup,
+                        ["weapon"] = shopping.WeaponGroup,
+                        ["accessory"] = shopping.AccessoryGroup,
+                    };
+                    var oldGroups = originalGroups.ToDictionary(
+                        group => group.Key,
+                        group => group.Value?.ToList() ?? new List<string>(),
+                        StringComparer.Ordinal
+                    );
+                    var existingRows = oldGroups
+                        .SelectMany(group => group.Value.Select(row => new { group.Key, Row = row }))
+                        .Where(entry =>
+                        {
+                            var rowDelimiter = entry.Row?.IndexOf('|') ?? -1;
+                            return rowDelimiter > 0
+                                && string.Equals(entry.Row[..rowDelimiter], packageCodeName, StringComparison.Ordinal);
+                        })
+                        .ToArray();
+
+                    if (operation == "set" && !existingRows.Any(entry => entry.Key == category))
+                        return new BridgeCommandResult(false, error: "The item is not in the selected shopping group.");
+                    if (operation == "remove" && !existingRows.Any(entry => entry.Key == category))
+                        return new BridgeCommandResult(false, error: "The item is not in the selected shopping group.");
+
+                    var destinationCategory =
+                        operation == "add" && existingRows.Length > 0 ? existingRows[0].Key : category;
+                    var destinationRows = oldGroups[destinationCategory];
+                    var oldAmount = 0;
+                    if (existingRows.Any(entry => entry.Key == destinationCategory))
+                    {
+                        var existingRow = existingRows.First(entry => entry.Key == destinationCategory).Row;
+                        var existingDelimiter = existingRow.IndexOf('|');
+                        if (
+                            !int.TryParse(
+                                existingRow[(existingDelimiter + 1)..],
+                                NumberStyles.None,
+                                CultureInfo.InvariantCulture,
+                                out oldAmount
+                            )
+                            || oldAmount <= 0
+                        )
+                            return new BridgeCommandResult(false, error: "The saved shopping quantity is invalid.");
+                    }
+
+                    var updatedAmount = operation == "add" ? oldAmount + quantity : quantity;
+                    if (updatedAmount > 999999)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Shopping quantity exceeds the maximum of 999999."
+                        );
+
+                    foreach (var group in oldGroups)
+                    {
+                        if (operation == "remove" && group.Key != category)
+                            continue;
+                        group.Value.RemoveAll(row =>
+                        {
+                            var rowDelimiter = row?.IndexOf('|') ?? -1;
+                            return rowDelimiter > 0
+                                && string.Equals(row[..rowDelimiter], packageCodeName, StringComparison.Ordinal);
+                        });
+                    }
+                    if (operation != "remove")
+                        destinationRows.Add(
+                            packageCodeName + "|" + updatedAmount.ToString(CultureInfo.InvariantCulture)
+                        );
+
+                    foreach (var group in oldGroups)
+                        SetShoppingCategoryRows(group.Key, group.Value);
+                    if (!PlayerConfig.TrySave())
+                    {
+                        foreach (var group in originalGroups)
+                            SetShoppingCategoryRows(group.Key, group.Value);
+                        return new BridgeCommandResult(false, error: "Shopping list could not be saved.");
+                    }
+
+                    ShoppingManager.ShoppingList = BuildShoppingListFromSavedSettings();
+                    EventManager.FireEvent("OnBridgeShoppingSettingsChanged");
+                    return new BridgeCommandResult(
+                        true,
+                        data: new
+                        {
+                            operation,
+                            category = destinationCategory,
+                            packageCodeName,
+                            itemCodeName = package.RefItemCodeName,
+                            amount = operation == "remove" ? 0 : updatedAmount,
+                        }
+                    );
                 },
                 token
             )
