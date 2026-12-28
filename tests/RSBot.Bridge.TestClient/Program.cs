@@ -172,7 +172,7 @@ internal static class Program
                             && eventName.GetString() == "chatReceived"
                         )
                         {
-                            Console.WriteLine(message.RootElement.GetRawText());
+                            Console.WriteLine("PASS: received chatReceived event; message content omitted.");
                             return 0;
                         }
                     }
@@ -301,10 +301,7 @@ internal static class Program
                 Console.Write("Recipient: ");
                 recipient = Console.ReadLine();
             }
-            Console.Write("Message: ");
-            var message = Console.ReadLine();
-            if (string.IsNullOrEmpty(message))
-                throw new ArgumentException("A chat message is required.");
+            var message = ReadHiddenChatMessage();
 
             using var response = await SendCommandWithFieldsAsync(
                     manifest,
@@ -367,6 +364,49 @@ internal static class Program
         finally
         {
             code = null;
+        }
+    }
+
+    private static string ReadHiddenChatMessage()
+    {
+        if (Console.IsInputRedirected)
+            throw new InvalidOperationException("Chat text must be entered interactively in a terminal.");
+
+        Console.Write("Chat message (input hidden): ");
+        var characters = new char[501];
+        var length = 0;
+        try
+        {
+            while (true)
+            {
+                var key = Console.ReadKey(intercept: true);
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    break;
+                }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (length > 0)
+                        characters[--length] = '\0';
+                    continue;
+                }
+                if (key.Key == ConsoleKey.Escape)
+                {
+                    Console.WriteLine();
+                    throw new OperationCanceledException("Chat entry cancelled.");
+                }
+                if (!char.IsControl(key.KeyChar) && length < characters.Length)
+                    characters[length++] = key.KeyChar;
+            }
+
+            if (length == 0)
+                throw new ArgumentException("A chat message is required.");
+            return new string(characters, 0, length);
+        }
+        finally
+        {
+            Array.Clear(characters, 0, characters.Length);
         }
     }
 
