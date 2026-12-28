@@ -10,7 +10,6 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Components;
-using RSBot.Core.Objects;
 
 namespace RSBot.Bridge;
 
@@ -42,7 +41,7 @@ internal sealed class BridgeServer : IDisposable
     private readonly Action<string[]> _charactersAvailableHandler;
     private readonly Action<InteractivePromptDescriptor> _promptCreatedHandler;
     private readonly Action<string> _promptClosedHandler;
-    private readonly Action<string, string, ChatType> _chatMessageReceivedHandler;
+    private readonly Action<string, string, RSBot.Core.Objects.ChatType> _chatMessageReceivedHandler;
 
     private BridgeConnection _activeConnection;
     private NamedPipeServerStream _activePipe;
@@ -236,7 +235,7 @@ internal sealed class BridgeServer : IDisposable
         Volatile.Read(ref _activeConnection)?.QueuePromptClosed(requestId);
     }
 
-    private void OnChatMessageReceived(string message, string sender, ChatType type)
+    private void OnChatMessageReceived(string message, string sender, RSBot.Core.Objects.ChatType type)
     {
         Volatile.Read(ref _activeConnection)?.QueueChatMessage(message, sender, type);
     }
@@ -1002,7 +1001,7 @@ internal sealed class BridgeServer : IDisposable
             TryQueueEvent("log", new { level = level.ToString(), message = boundedMessage });
         }
 
-        public void QueueChatMessage(string message, string sender, ChatType type)
+        public void QueueChatMessage(string message, string sender, RSBot.Core.Objects.ChatType type)
         {
             if (!Enum.IsDefined(type))
                 return;

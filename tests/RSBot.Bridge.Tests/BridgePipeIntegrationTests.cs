@@ -12,7 +12,6 @@ using RSBot.Bridge;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
-using RSBot.Core.Objects;
 using Xunit;
 
 namespace RSBot.Bridge.Tests;
@@ -52,7 +51,7 @@ public sealed class BridgePipeIntegrationTests
         using var client = await harness.ConnectAsync();
         const string chatBody = "private-chat-body-must-not-enter-logs";
 
-        EventManager.FireEvent("OnMessageReceived", chatBody, "TestSpeaker", ChatType.Party);
+        EventManager.FireEvent("OnMessageReceived", chatBody, "TestSpeaker", RSBot.Core.Objects.ChatType.Party);
 
         using (var chatEvent = await client.ReadUntilEventAsync("chatReceived"))
         {
@@ -62,7 +61,12 @@ public sealed class BridgePipeIntegrationTests
             Assert.Equal("Party", data.GetProperty("chatType").GetString());
         }
 
-        EventManager.FireEvent("OnMessageReceived", new string('c', 4097), new string('s', 65), ChatType.Guild);
+        EventManager.FireEvent(
+            "OnMessageReceived",
+            new string('c', 4097),
+            new string('s', 65),
+            RSBot.Core.Objects.ChatType.Guild
+        );
         using (var boundedEvent = await client.ReadUntilEventAsync("chatReceived"))
         {
             var data = boundedEvent.RootElement.GetProperty("data");

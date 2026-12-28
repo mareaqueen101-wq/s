@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
-using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 
 namespace RSBot.Bridge;
@@ -63,7 +62,7 @@ internal interface IBridgeEventSource
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
         Action<string> promptClosed,
-        Action<string, string, ChatType> chatMessageReceived
+        Action<string, string, RSBot.Core.Objects.ChatType> chatMessageReceived
     );
     void Unsubscribe(
         Action statusChanged,
@@ -74,7 +73,7 @@ internal interface IBridgeEventSource
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
         Action<string> promptClosed,
-        Action<string, string, ChatType> chatMessageReceived
+        Action<string, string, RSBot.Core.Objects.ChatType> chatMessageReceived
     );
 }
 
@@ -89,7 +88,7 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
         Action<string> promptClosed,
-        Action<string, string, ChatType> chatMessageReceived
+        Action<string, string, RSBot.Core.Objects.ChatType> chatMessageReceived
     )
     {
         EventManager.SubscribeEvent("OnStartBot", statusChanged);
@@ -119,7 +118,7 @@ internal sealed class EventManagerBridgeEventSource : IBridgeEventSource
         Action<string[]> charactersAvailable,
         Action<InteractivePromptDescriptor> promptCreated,
         Action<string> promptClosed,
-        Action<string, string, ChatType> chatMessageReceived
+        Action<string, string, RSBot.Core.Objects.ChatType> chatMessageReceived
     )
     {
         EventManager.UnsubscribeEvent("OnStartBot", statusChanged);
