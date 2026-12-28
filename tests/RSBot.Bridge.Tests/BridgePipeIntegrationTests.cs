@@ -1695,6 +1695,35 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task LeaveParty_RequiresLoadedCharacterStoppedBotAndCurrentParty()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var notInParty = await client.SendCommandAsync("leaveParty");
+        Assert.False(IsSuccess(notInParty.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyLeaveCalls);
+
+        harness.Runtime.PartyInParty = true;
+        harness.Runtime.BotRunning = true;
+        using var botRunning = await client.SendCommandAsync("leaveParty");
+        Assert.False(IsSuccess(botRunning.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyLeaveCalls);
+
+        harness.Runtime.BotRunning = false;
+        harness.Runtime.CharacterLoaded = false;
+        using var noCharacter = await client.SendCommandAsync("leaveParty");
+        Assert.False(IsSuccess(noCharacter.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyLeaveCalls);
+
+        harness.Runtime.CharacterLoaded = true;
+        using var leave = await client.SendCommandAsync("leaveParty");
+        Assert.True(IsSuccess(leave.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyLeaveCalls);
+        Assert.False(harness.Runtime.PartyInParty);
+    }
+
+    [Fact]
     public async Task SessionCommands_AreFixedValidatedAndIdempotent()
     {
         await using var harness = new BridgeHarness();
@@ -2360,6 +2389,8 @@ public sealed class BridgePipeIntegrationTests
         public bool AgentConnected { get; set; } = true;
         public bool BotInitialized { get; set; } = true;
         public bool CharacterLoaded { get; set; } = true;
+        public bool PartyInParty { get; set; }
+        public int PartyLeaveCalls { get; private set; }
         public bool BotRunning { get; set; }
         public bool BotPaused { get; set; }
         public List<string> Profiles { get; } = new() { "Default", "TestProfile" };
@@ -2611,6 +2642,14 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "leaveParty":
+                    if (!CharacterLoaded || BotRunning || !PartyInParty)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "A loaded character, stopped bot, and active party are required.")
+                        );
+                    PartyLeaveCalls++;
+                    PartyInParty = false;
+                    break;
                 case "showWindow":
                     if (!WindowVisible)
                     {

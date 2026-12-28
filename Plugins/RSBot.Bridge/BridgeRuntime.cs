@@ -194,6 +194,33 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             return new BridgeCommandResult(true, data: new { message = "Safe shutdown requested." });
         }
 
+        if (string.Equals(command, "leaveParty", StringComparison.Ordinal))
+        {
+            if (Game.Player == null)
+                return new BridgeCommandResult(false, error: "A loaded character is required to leave a party.");
+            if (Kernel.Bot?.Running == true)
+                return new BridgeCommandResult(false, error: "Stop the bot before leaving the party.");
+            if (Game.Party?.IsInParty != true)
+                return new BridgeCommandResult(false, error: "The loaded character is not currently in a party.");
+
+            var leaveRequested = false;
+            var leaveResult = await InvokeOnUiAsync(
+                    () =>
+                    {
+                        if (Game.Player == null || Kernel.Bot?.Running == true || Game.Party?.IsInParty != true)
+                            return new UiActionResult(translationFound: true);
+                        Game.Party.Leave();
+                        leaveRequested = true;
+                        return new UiActionResult(translationFound: true);
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return leaveResult.Succeeded && leaveRequested
+                ? new BridgeCommandResult(true, data: new { accepted = true, action = "leaveParty" })
+                : new BridgeCommandResult(false, error: "Party state changed or the leave request could not be dispatched.");
+        }
+
         var eventName = command switch
         {
             "showWindow" => "OnBridgeShowWindow",

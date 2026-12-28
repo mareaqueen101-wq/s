@@ -699,7 +699,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setShoppingFilter"
                             or "setShoppingListEntry"
                             or "setShoppingSetting";
-                    var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown";
+                    var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown" or "leaveParty";
                     var isChatCommand = command == "sendChat";
                     var isSessionCommand =
                         command
@@ -1030,7 +1030,7 @@ internal sealed class BridgeServer : IDisposable
                                 token
                             )
                             .ConfigureAwait(false);
-                    else if (command.Command is "showWindow" or "hideWindow" or "shutdown")
+                    else if (command.Command is "showWindow" or "hideWindow" or "shutdown" or "leaveParty")
                         response = await _runtime.ExecuteUiCommandAsync(command.Command, token).ConfigureAwait(false);
                     else if (command.Command == "submitPromptResponse")
                         response = _runtime.SubmitPromptResponse(command.PromptId, command.PromptResponse);
