@@ -166,13 +166,37 @@ public sealed class BridgePipeIntegrationTests
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
-        harness.Runtime.LureSnapshot = new { statusKnown = true, useScript = true, hasSelectedScript = true };
-        harness.Runtime.TradeSnapshot = new { statusKnown = true, buyGoods = false, routeCount = 2 };
-        harness.Runtime.StatisticsSnapshot = new { statusKnown = true, level = 42, skillPoints = 900U };
-        harness.Runtime.MultiCharacterSnapshot = new { statusKnown = true, totalCount = 1, runningCount = 0 };
+        harness.Runtime.LureSnapshot = new
+        {
+            statusKnown = true,
+            useScript = true,
+            hasSelectedScript = true,
+        };
+        harness.Runtime.TradeSnapshot = new
+        {
+            statusKnown = true,
+            buyGoods = false,
+            routeCount = 2,
+        };
+        harness.Runtime.StatisticsSnapshot = new
+        {
+            statusKnown = true,
+            level = 42,
+            skillPoints = 900U,
+        };
+        harness.Runtime.MultiCharacterSnapshot = new
+        {
+            statusKnown = true,
+            totalCount = 1,
+            runningCount = 0,
+        };
         harness.Runtime.ServerInformationSnapshot = new { statusKnown = true, joinedServer = "TestShard" };
         harness.Runtime.CommandCenterSnapshot = new { enabled = true };
-        harness.Runtime.PythonPluginSnapshot = new { statusKnown = true, configuredEnabledPluginNames = new[] { "SafeInfo" } };
+        harness.Runtime.PythonPluginSnapshot = new
+        {
+            statusKnown = true,
+            configuredEnabledPluginNames = new[] { "SafeInfo" },
+        };
         for (var index = 0; index < 105; index++)
             EventManager.FireEvent("OnAddLog", $"stage six log sample {index}", LogLevel.Notify);
 
