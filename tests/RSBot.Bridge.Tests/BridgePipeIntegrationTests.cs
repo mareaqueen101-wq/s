@@ -102,7 +102,13 @@ public sealed class BridgePipeIntegrationTests
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
-        harness.Runtime.MapSnapshot = new { characterLoaded = true, regionId = 123, x = 45.5f, y = 67.5f };
+        harness.Runtime.MapSnapshot = new
+        {
+            characterLoaded = true,
+            regionId = 123,
+            x = 45.5f,
+            y = 67.5f,
+        };
 
         using var map = await client.SendCommandAsync("getMapStatus");
         Assert.True(IsSuccess(map.RootElement));
