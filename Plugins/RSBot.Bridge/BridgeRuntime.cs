@@ -2220,7 +2220,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return new
         {
             statusKnown = true,
-            configuredEnabledPluginNames = GlobalConfig.Profile.PythonPlugins?.EnabledPlugins?.ToArray() ?? Array.Empty<string>(),
+            configuredEnabledPluginNames = GlobalConfig.Profile.PythonPlugins?.EnabledPlugins?.ToArray()
+                ?? Array.Empty<string>(),
             runtimeLoadedStateAvailable = false,
         };
     }

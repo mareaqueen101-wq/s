@@ -186,7 +186,14 @@ internal sealed class BridgeServer : IDisposable
         {
             if (_recentLogs.Count >= RecentLogCapacity)
                 _recentLogs.Dequeue();
-            _recentLogs.Enqueue(new { timestampUtc = DateTime.UtcNow, level = level.ToString(), message = boundedMessage });
+            _recentLogs.Enqueue(
+                new
+                {
+                    timestampUtc = DateTime.UtcNow,
+                    level = level.ToString(),
+                    message = boundedMessage,
+                }
+            );
         }
 
         Volatile.Read(ref _activeConnection)?.QueueLog(message, level);
@@ -195,7 +202,12 @@ internal sealed class BridgeServer : IDisposable
     private object CaptureRecentLogs()
     {
         lock (_logBufferLock)
-            return new { capacity = RecentLogCapacity, count = _recentLogs.Count, logs = _recentLogs.ToArray() };
+            return new
+            {
+                capacity = RecentLogCapacity,
+                count = _recentLogs.Count,
+                logs = _recentLogs.ToArray(),
+            };
     }
 
     private void OnSessionChanged(LocalSessionSnapshot status)
