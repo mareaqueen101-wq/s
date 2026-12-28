@@ -81,7 +81,7 @@ Expected: at most 128 instance/profile rows, `hasMore` for additional rows, and 
 
 ## Authoritative Stage 4 Training, Skills, Protection settings
 
-Run the reads first; they do not mutate configuration. With no loaded character, each reports `statusKnown: false` and omits character settings. Record the displayed values before testing and use a disposable character/profile. Ensure the bot is stopped before changing settings. Do not test automatic repair-hammer, stat-allocation, or item-consuming behaviors against a normal character.
+Run the reads first; they do not mutate configuration. With no loaded character, each reports `statusKnown: false` and omits character settings. The training snapshot caps saved areas and each monster-rarity list at 128, advertises truncation, bounds geometry and display strings, and excludes local script paths and arbitrary selected-buff names. Record the displayed values before testing and use a disposable character/profile. Ensure the bot is stopped before changing settings. Do not test automatic repair-hammer, stat-allocation, or item-consuming behaviors against a normal character.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getTrainingSettings

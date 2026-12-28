@@ -240,6 +240,44 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void TrainingSettingsSnapshot_IsWhitelistedSanitizedAndBounded()
+    {
+        var training = new RSBot.Core.PlayerConfigProfile.TrainingConfig();
+        training.Areas.Add(
+            new RSBot.Core.PlayerConfigProfile.TrainingAreaConfig
+            {
+                Name = "Secret\r\n" + new string('x', 140),
+                Radius = int.MaxValue,
+                X = float.NaN,
+            }
+        );
+        for (var index = 1; index < 129; index++)
+            training.Areas.Add(new RSBot.Core.PlayerConfigProfile.TrainingAreaConfig { Name = "Area" + index });
+
+        var avoidance = new RSBot.Core.PlayerConfigProfile.AvoidanceConfig();
+        for (var index = 0; index < 129; index++)
+            avoidance.AvoidMonsters.Add(RSBot.Core.Objects.MonsterRarity.General);
+
+        var snapshot = JsonSerializer.Serialize(
+            AppBridgeRuntime.CaptureSafeTrainingConfiguration(training, avoidance, true, "TestCharacter")
+        );
+        using var document = JsonDocument.Parse(snapshot);
+        var data = document.RootElement;
+        var safeTraining = data.GetProperty("training");
+        Assert.Equal(129, safeTraining.GetProperty("areaCount").GetInt32());
+        Assert.True(safeTraining.GetProperty("areasHasMore").GetBoolean());
+        Assert.Equal(128, safeTraining.GetProperty("areas").GetArrayLength());
+        var sanitizedName = safeTraining.GetProperty("areas")[0].GetProperty("name").GetString();
+        Assert.Equal(128, sanitizedName.Length);
+        Assert.DoesNotContain('\r', sanitizedName);
+        Assert.DoesNotContain('\n', sanitizedName);
+        Assert.Equal(10000, safeTraining.GetProperty("areas")[0].GetProperty("radius").GetInt32());
+        Assert.Equal(0, safeTraining.GetProperty("areas")[0].GetProperty("x").GetSingle());
+        Assert.True(data.GetProperty("avoidance").GetProperty("avoidMonstersHasMore").GetBoolean());
+        Assert.Equal(128, data.GetProperty("avoidance").GetProperty("avoidMonsters").GetArrayLength());
+    }
+
+    [Fact]
     public void StatisticsRateSnapshot_ReadsPublishedValuesWithoutChangingThem()
     {
         StatisticsRateSnapshot.Publish(

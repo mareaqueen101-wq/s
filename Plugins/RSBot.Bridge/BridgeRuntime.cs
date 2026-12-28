@@ -3222,6 +3222,79 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         };
     }
 
+    internal static object CaptureSafeTrainingConfiguration(
+        RSBot.Core.PlayerConfigProfile.TrainingConfig training,
+        RSBot.Core.PlayerConfigProfile.AvoidanceConfig avoidance,
+        bool statusKnown,
+        string characterName
+    )
+    {
+        var areas = training?.Areas ?? new List<RSBot.Core.PlayerConfigProfile.TrainingAreaConfig>();
+        var avoidMonsters = avoidance?.AvoidMonsters ?? new List<RSBot.Core.Objects.MonsterRarity>();
+        var preferMonsters = avoidance?.PreferMonsters ?? new List<RSBot.Core.Objects.MonsterRarity>();
+        var berserkMonsters = avoidance?.BerserkMonsters ?? new List<RSBot.Core.Objects.MonsterRarity>();
+        return new
+        {
+            statusKnown,
+            characterName = LimitMultiCharacterText(characterName),
+            training = training == null
+                ? null
+                : new
+                {
+                    areaCount = areas.Count,
+                    areasHasMore = areas.Count > 128,
+                    areas = areas
+                        .Take(128)
+                        .Where(area => area != null)
+                        .Select(area => new
+                        {
+                            name = LimitMultiCharacterText(area.Name),
+                            radius = Math.Clamp(area.Radius, 0, 10000),
+                            region = area.Region,
+                            x = LimitCoordinate(area.X),
+                            y = LimitCoordinate(area.Y),
+                            z = LimitCoordinate(area.Z),
+                            isActive = area.IsActive,
+                        })
+                        .ToArray(),
+                    index = Math.Clamp(training.Index, 0, Math.Max(areas.Count - 1, 0)),
+                    training.AttackWeakerFirst,
+                    training.DontFollowMobs,
+                    training.IgnoreDimensionPillar,
+                    training.WalkAround,
+                    training.ReturnToCenter,
+                    training.CastBuffs,
+                    training.UseMount,
+                    training.UseSpeedDrug,
+                    training.UseReverseScroll,
+                    walkbackScriptConfigured = !string.IsNullOrWhiteSpace(training.WalkbackFile),
+                    training.BerserkWhenFull,
+                    training.BerserkOnMonsterRarity,
+                    training.BerserkOnMonsterAmount,
+                    training.MinBerserkMonsterAmount,
+                    training.BerserkAvoidance,
+                    training.AssistantModeEnabled,
+                    training.AssistantCombatEnabled,
+                    training.FollowDistance,
+                    training.CombatRadius,
+                    selectedBuffCount = Math.Min(training.SelectedBuffs?.Count ?? 0, 128),
+                    selectedBuffsHasMore = (training.SelectedBuffs?.Count ?? 0) > 128,
+                },
+            avoidance = new
+            {
+                avoidMonsters = avoidMonsters.Take(128).Select(rarity => rarity.ToString()).ToArray(),
+                avoidMonstersHasMore = avoidMonsters.Count > 128,
+                preferMonsters = preferMonsters.Take(128).Select(rarity => rarity.ToString()).ToArray(),
+                preferMonstersHasMore = preferMonsters.Count > 128,
+                berserkMonsters = berserkMonsters.Take(128).Select(rarity => rarity.ToString()).ToArray(),
+                berserkMonstersHasMore = berserkMonsters.Count > 128,
+            },
+        };
+    }
+
+    private static float LimitCoordinate(float value) =>
+        float.IsFinite(value) ? Math.Clamp(value, -1000000f, 1000000f) : 0f;
+
     public object CaptureTrainingSettings()
     {
         if (Game.Player == null)
@@ -3234,37 +3307,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             };
 
         var profile = PlayerConfig.Profile;
-        var training = profile.Training;
-        return new
-        {
-            statusKnown = Game.Player != null,
-            characterName = Game.Player?.Name,
-            training = new
-            {
-                training.Areas,
-                training.Index,
-                training.AttackWeakerFirst,
-                training.DontFollowMobs,
-                training.IgnoreDimensionPillar,
-                training.WalkAround,
-                training.ReturnToCenter,
-                training.CastBuffs,
-                training.UseMount,
-                training.UseSpeedDrug,
-                training.UseReverseScroll,
-                walkbackScriptConfigured = !string.IsNullOrWhiteSpace(training.WalkbackFile),
-                training.BerserkWhenFull,
-                training.BerserkOnMonsterRarity,
-                training.BerserkOnMonsterAmount,
-                training.MinBerserkMonsterAmount,
-                training.BerserkAvoidance,
-                training.AssistantModeEnabled,
-                training.AssistantCombatEnabled,
-                training.FollowDistance,
-                training.CombatRadius,
-            },
-            avoidance = profile.Avoidance,
-        };
+        return CaptureSafeTrainingConfiguration(profile.Training, profile.Avoidance, true, Game.Player.Name);
     }
 
     public object CaptureSkillSettings()
