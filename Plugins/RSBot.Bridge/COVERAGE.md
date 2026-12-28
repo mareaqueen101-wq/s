@@ -4,40 +4,34 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 
 **Authoritative stage numbering:** follow `PLAN.md`. The previous labels for Stages 3–5 referred to different feature groups and are retained as prior work only; they do not satisfy or complete the authoritative Stages 3–6.
 
-| Whole-bot feature area | Status | Bridge surface / current scope |
+| Whole-bot feature area (24-area audit grouping) | Status at `5bff818` | Bridge surface / remaining gap |
 |---|---|---|
-| Start/stop active botbase | Implemented and CI-tested | `startBot`, `stopBot`; exercised through the real named pipe with fake game/UI runtime. `selectBotbase` provides guarded Main-window selection (authoritative Stage 3). |
-| Runtime status and bot state | Implemented and CI-tested | `getStatus` and `status` snapshots/events, including bot running/paused state and selected botbase name. |
-| Character identity and HP/MP | Implemented and CI-tested | `characterStats` snapshot/event with character name and health/mana values. |
-| Incremental log event stream | Partial | `log` event forwards new log entries; full logs/history/filtering remain unavailable. |
-| Application window show/hide | Partial | Fixed `showWindow` / `hideWindow` commands and fake-UI pipe tests are in place; real Main-form show/hide and tray behavior need a local Windows desktop check. |
-| Start hidden in tray | Partial | Graphical `--start-hidden` hides the initialized main window after first show; startup splash remains visible and full app startup is not driven by CI. |
-| Safe application shutdown | Partial | Fixed `shutdown` request acknowledges before dispatching to `Main.RequestIpcShutdown()`; fake-runtime pipe test verifies acknowledgement/idempotence, but CI does not run the exiting desktop app. |
-| Pipe disconnect/reconnect | Implemented and CI-tested | Integration test disconnects during updates, reconnects, and successfully calls `getStatus`. |
-| Full logs/history | Not implemented | No query/replay/filter command. |
-| Pause/resume control | Implemented and CI-tested | Fixed `pauseBot` / `resumeBot` commands use the running-bot guards, update state events, and are idempotent when already in the requested state. |
-| Client launch, client visibility, clientless mode, disconnect, login, character selection, prompts | Partial | Fixed commands cover client start/show/hide, clientless start/switch, disconnect, saved-account login, and allowlisted character selection. Credential-free session snapshots, character-list events, and one-shot email-code prompt metadata/responses are wired. The test client exposes each fixed session command, offers interactive character selection and hidden-input prompt responses, and has a redacted `pending-prompt` scenario to obtain an active prompt ID. CI covers routing and broker semantics with fake collaborators, not actual General/client/auth/UI behavior. CAPTCHA stays local because safe challenge-image extraction has not been established. See the Stage 2 acceptance gaps below for exact remaining verification and implementability. |
-| Profiles | Partial — authoritative Stage 3 complete; remaining UI-only flow is explained below | `getProfileStatus`, `createProfile`, `deleteProfile`, `selectProfile`, and `setProfileDialogPreference`. Selection applies General/Global/Player config and `OnLoadCharacter` as the window does; profiles with a different client path require the UI's restart confirmation and are rejected by the bridge. |
-| Botbase selection | Partial — authoritative Stage 3 complete; remaining UI-only flow is explained below | `getBotbaseStatus` and `selectBotbase`; selection is refused while bot ticks are running and dispatched through Main's existing `SelectBotbase` path. |
-| General settings | Partial — authoritative Stage 3 complete; remaining UI-only flows are explained below | `getGeneralSettings` redacts sensitive data. `setGeneralSetting` allowlists selected General-plugin and log toggles/delays, queue threshold, bind IP, client type, automated-login enable, language, theme mode, sidebar/Python/overlay visibility, AutoTheme, AutoUpdate, and exit-dialog preference; the old-window language/theme and General controls are refreshed through UI events. Other old-window features are listed with reasons below. |
-| Training botbase features/configuration | Partial — authoritative Stage 4 inventory complete | `getTrainingSettings` exposes a redacted training/avoidance snapshot; `setTrainingSetting` validates and persists fixed combat toggles and bounded assistant/Berserk values, fires the existing player-config save event, and refreshes the Training view. Active training-area coordinates/radius and safe in-folder walkback-script selection are available as save-only commands; movement/apply, multi-area CRUD, avoidance-group reassignment, party-master selection, and script recording are itemized below. |
-| Skills | Partial — authoritative Stage 4 inventory complete | `getSkillSettings` returns the current character's skill configuration; `setSkillSetting` validates/persists fixed behavior toggles and bounded resurrection/mastery values and refreshes the Skills view. Attack/buff list selection by validated current-character skill ID is implemented as save-only commands; imbue/teleport/resurrection/mastery selectors and direct skill casting remain itemized below. |
-| Protection | Partial — authoritative Stage 4 inventory complete | `getProtectionSettings` returns the current character's protection configuration; `setProtectionSetting` validates/persists fixed toggles and numeric thresholds, then refreshes the Protection view. Skill choices and automatic stat spending are itemized below. Some toggles may consume items or affect future character behavior; the final Windows checklist warns and defers all live setting changes. |
-| Inventory | Partial | `getInventory` returns a read-only snapshot of gold, slot counts, and item slot/ID/amount/plus/durability. Item use/move/sell/drop are not exposed. |
-| Items | Not implemented | No item search/query or actions. |
-| Party | Partial | `getPartyStatus` returns membership and member summaries. Invite/leave/kick/party settings controls are not exposed. |
-| Quests | Partial | `getQuestStatus` returns active/completed IDs and objective metadata. Accept/abandon/advance controls are not exposed. |
-| Chat | Not implemented | No chat send/receive surface. |
-| Map | Not implemented | No map/entity/navigation surface. |
-| Lure botbase | Not implemented | No Lure-specific controls or configuration. |
-| Trade botbase | Not implemented | No Trade-specific controls or configuration. |
-| Alchemy botbase | Not implemented | No Alchemy-specific controls or configuration. |
-| Multi-character management | Not implemented | No multi-character management or coordination surface. |
-| Statistics | Not implemented | No statistics/calculator query. |
-| Command Center | Not implemented | Its `help`, `area`, `here`, `buff`, and `show` commands are not exposed by the bridge. |
-| Server Information | Not implemented | No server-information query. |
-| Python plugins/automation | Not implemented | No Python plugin management or automation surface. |
+| Bot lifecycle controls | Implemented and CI-tested | `startBot`, `stopBot`, `pauseBot`, `resumeBot`; named-pipe tests cover guarded transitions and repeats. |
+| Runtime status and character stats | Implemented and CI-tested | `getStatus`, `status`, `characterStats`; status snapshots/events include bot state, character identity, and HP/MP. |
+| Pipe disconnect/reconnect | Implemented and CI-tested | Integration test disconnects during updates, reconnects, and calls `getStatus`. |
+| Desktop lifecycle | Partial | `showWindow`, `hideWindow`, `shutdown`, and graphical `--start-hidden` are wired; real tray/window/process lifecycle still needs final local Windows verification. |
+| Client/session controls | Partial | Fixed client launch/visibility, clientless, disconnect, saved-account login, character selection, and email-code prompt APIs exist. CI uses fakes; real session/UI/auth behavior is unverified. CAPTCHA remains local. |
+| Logs | Partial | `log` events and bounded `getRecentLogs` (last 100 bridge-observed entries) exist; full archived files, filtering, and clear/reset are not exposed. Chat message bodies must not be logged. |
+| Profiles | Partial | Status/create/delete/select/dialog-preference commands exist. Client-path changes still require the old UI's restart confirmation; broader old-window profile operations are itemized below. |
+| Botbase selection | Partial | `getBotbaseStatus`/`selectBotbase`; selection is guarded and uses Main's existing flow. Remaining UI-only paths are itemized below. |
+| General settings | Partial | Fixed redacted reads and allowlisted setters exist; remaining dialogs/coupled settings are itemized below. Passwords, proxy credentials, and CAPTCHA material are withheld. |
+| Training | Partial | Safe snapshots, validated settings, active area save-only, in-folder walkback selection, attack/buff selection exist. Movement/apply and remaining selectors/CRUD are not exposed. |
+| Skills | Partial | Snapshot, selected behavior settings, and attack/buff selection exist. Direct casting and remaining selectors are not exposed. |
+| Protection | Partial | Snapshot and validated settings exist. Skill selectors and automatic stat spending are not exposed. |
+| Inventory | Partial | `getInventory` returns gold, slot counts, and item slot/ID/amount/plus/durability. Use/move/drop/sell/buy/repair actions are not implemented yet. |
+| Items | Not implemented | No item query/actions or pickup/shop filter bridge surface yet. |
+| Party | Partial | `getPartyStatus` returns membership/member summaries. Party actions/settings are not implemented yet. |
+| Quests | Partial | `getQuestStatus` returns active/completed IDs and objective metadata; quest mutations (including abandon) are not implemented yet. |
+| Chat | Not implemented | No bridge send/receive API yet. This is a Stage 7 implementation gap, not an impossible feature. |
+| Map | Partial | `getMapStatus` exposes a safe current map snapshot; entity targeting, movement, and navigation actions are not implemented yet. |
+| Lure, Trade, Alchemy | Partial | Read-only Lure/Trade settings and status snapshots exist; setup/execution remain incomplete. Alchemy actions are not exposed. |
+| Multi-character | Partial | `getMultiCharacterStatus` exposes redacted manager status and aggregate counts. Profile management and start/stop orchestration are not implemented yet. |
+| Statistics | Partial | `getStatisticsStatus` returns current counters and persisted display filters; rates/session deltas and reset remain unavailable. |
+| Command Center | Partial | `getCommandCenterStatus` returns enabled state and fixed mappings. Typed safe command APIs are not implemented yet; arbitrary text execution remains prohibited. |
+| Server Information | Partial | `getServerInformation` returns a current joined-server summary; full login server list/refresh is not exposed. |
+| Python plugins | Partial | `getPythonPluginStatus` returns configured enabled names only. Runtime management and arbitrary Python/user scripts remain prohibited. |
 
+This is the corrected **pre-Stage 7 baseline** for the same 24 grouped areas: **3 Implemented, 19 Partial, 2 Not implemented**. “Implemented and CI-tested” means fixed bridge surface plus automated fake-collaborator named-pipe coverage, not live-game verification. Stage 7 is intended to close approved action gaps; it is not complete merely because this inventory records them. No live-session tests have been run.
 ## Authoritative Stage 3 old-window inventory (complete)
 
 Each row names an existing user-facing feature discovered in the old window. Stage 3's supported subset and all remaining omissions are accounted for with explicit safety or state reasons; none are silently pending. The bounded bridge surface was validated by the Stage 3 Windows Actions run. Settings passwords, saved account secrets, and CAPTCHA text are not returned by `getGeneralSettings`. The current UI remains responsible for flows that require its restart confirmation, file/color dialogs, transient pending-window ownership, or tightly coupled connection/security state.
