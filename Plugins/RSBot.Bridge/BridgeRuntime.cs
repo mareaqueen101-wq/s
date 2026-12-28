@@ -18,6 +18,7 @@ internal interface IBridgeRuntime
     object CaptureStatus();
     object CaptureCharacterStats();
     object CaptureInventory();
+    object CapturePickupSettings();
     object CapturePartyStatus();
     object CaptureQuestStatus();
     object CaptureMapStatus();
@@ -1990,6 +1991,39 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             capacity = inventory?.Capacity,
             freeSlots = inventory?.FreeSlots,
             items,
+        };
+    }
+
+    public object CapturePickupSettings()
+    {
+        var player = Game.Player;
+        var pickup = PlayerConfig.Profile.Pickup;
+        var filters = PickupManager
+            .PickupFilter.Where(filter => !string.IsNullOrWhiteSpace(filter.CodeName))
+            .OrderBy(filter => filter.CodeName, StringComparer.Ordinal)
+            .Select(filter => new { codeName = filter.CodeName, pickOnlyCharacter = filter.PickOnlyChar })
+            .Take(512)
+            .ToArray();
+
+        return new
+        {
+            statusKnown = player != null,
+            characterName = player?.Name ?? string.Empty,
+            pickup = new
+            {
+                pickup.PickupGold,
+                pickup.PickupRareItems,
+                pickup.PickupBlueItems,
+                pickup.PickupQuestItems,
+                pickup.PickupAnyEquips,
+                pickup.PickupEverything,
+                pickup.PickupWhileBotting,
+                pickup.PickupWhileAttacking,
+                pickup.PickupInBerzerk,
+                pickup.JustPickMyItems,
+                pickup.UseAbilityPet,
+            },
+            filters,
         };
     }
 

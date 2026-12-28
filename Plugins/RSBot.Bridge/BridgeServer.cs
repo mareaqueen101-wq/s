@@ -519,6 +519,7 @@ internal sealed class BridgeServer : IDisposable
                     if (
                         command
                         is "getInventory"
+                            or "getPickupSettings"
                             or "getPartyStatus"
                             or "getQuestStatus"
                             or "getMapStatus"
@@ -543,6 +544,7 @@ internal sealed class BridgeServer : IDisposable
                             var snapshot = command switch
                             {
                                 "getInventory" => _runtime.CaptureInventory(),
+                                "getPickupSettings" => _runtime.CapturePickupSettings(),
                                 "getPartyStatus" => _runtime.CapturePartyStatus(),
                                 "getQuestStatus" => _runtime.CaptureQuestStatus(),
                                 "getMapStatus" => _runtime.CaptureMapStatus(),
