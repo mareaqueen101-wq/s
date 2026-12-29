@@ -1035,19 +1035,14 @@ public sealed class BridgePipeIntegrationTests
         using var created = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
         using var duplicate = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
         using var profileAfterCreate = await client.SendCommandAsync("getProfileStatus");
-        using var defaultDelete = await client.SendCommandAsync("deleteProfile", new() { ["profileName"] = "Default" });
-        using var selected = await client.SendCommandAsync("selectProfile", new() { ["profileName"] = "TestProfile" });
-        using var activeDelete = await client.SendCommandAsync(
+        using var deleteDisabled = await client.SendCommandAsync(
             "deleteProfile",
-            new() { ["profileName"] = "TestProfile" }
+            new() { ["profileName"] = "BridgeTest" }
         );
+        using var selected = await client.SendCommandAsync("selectProfile", new() { ["profileName"] = "TestProfile" });
         using var selectedAgain = await client.SendCommandAsync(
             "selectProfile",
             new() { ["profileName"] = "TestProfile" }
-        );
-        using var deleteCreated = await client.SendCommandAsync(
-            "deleteProfile",
-            new() { ["profileName"] = "BridgeTest" }
         );
         using var badPreference = await client.SendCommandAsync(
             "setProfileDialogPreference",
@@ -1075,11 +1070,10 @@ public sealed class BridgePipeIntegrationTests
             "Default",
             profileAfterCreate.RootElement.GetProperty("data").GetProperty("selectedProfile").GetString()
         );
-        Assert.False(IsSuccess(defaultDelete.RootElement));
-        Assert.False(IsSuccess(activeDelete.RootElement));
+        Assert.False(IsSuccess(deleteDisabled.RootElement));
+        Assert.Contains("BridgeTest", harness.Runtime.Profiles);
         Assert.True(IsSuccess(selected.RootElement));
         Assert.True(IsSuccess(selectedAgain.RootElement));
-        Assert.True(IsSuccess(deleteCreated.RootElement));
         Assert.False(IsSuccess(badPreference.RootElement));
         Assert.True(IsSuccess(preference.RootElement));
         Assert.True(IsSuccess(preferenceAgain.RootElement));
@@ -3142,19 +3136,6 @@ public sealed class BridgePipeIntegrationTests
                         return Task.FromResult(new BridgeCommandResult(false, error: "Profile already exists."));
                     Profiles.Add(profileName);
                     return Task.FromResult(new BridgeCommandResult(true, data: new { profileName, created = true }));
-                case "deleteProfile":
-                    if (
-                        string.Equals(profileName, "Default", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(profileName, SelectedProfile, StringComparison.OrdinalIgnoreCase)
-                    )
-                        return Task.FromResult(
-                            new BridgeCommandResult(false, error: "Profile cannot be deleted in this state.")
-                        );
-                    if (!Profiles.Remove(profileName))
-                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile does not exist."));
-                    return Task.FromResult(
-                        new BridgeCommandResult(true, data: new { profileName, userDataDeleted = false })
-                    );
                 case "selectProfile":
                     if (!Profiles.Contains(profileName, StringComparer.OrdinalIgnoreCase))
                         return Task.FromResult(new BridgeCommandResult(false, error: "Profile does not exist."));

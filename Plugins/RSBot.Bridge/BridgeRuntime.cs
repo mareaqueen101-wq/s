@@ -326,50 +326,6 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         )
                         .ConfigureAwait(false);
 
-                case "deleteProfile":
-                    return await InvokeConfigurationOnUiAsync(
-                            () =>
-                            {
-                                if (InstanceRuntimeContext.IsIsolated)
-                                    return new BridgeCommandResult(
-                                        false,
-                                        error: "Profile changes are disabled in an isolated instance."
-                                    );
-                                if (string.Equals(profileName, "Default", StringComparison.OrdinalIgnoreCase))
-                                    return new BridgeCommandResult(
-                                        false,
-                                        error: "The Default profile cannot be deleted."
-                                    );
-                                if (
-                                    string.Equals(
-                                        profileName,
-                                        ProfileManager.SelectedProfile,
-                                        StringComparison.OrdinalIgnoreCase
-                                    )
-                                )
-                                    return new BridgeCommandResult(
-                                        false,
-                                        error: "The active profile cannot be deleted."
-                                    );
-                                if (!ProfileManager.TryRemoveUnselected(profileName))
-                                    return new BridgeCommandResult(
-                                        false,
-                                        error: "Profile does not exist or could not be removed from the persisted profile list."
-                                    );
-                                return new BridgeCommandResult(
-                                    true,
-                                    data: new
-                                    {
-                                        profileName,
-                                        removedFromList = true,
-                                        userDataDeleted = false,
-                                    }
-                                );
-                            },
-                            token
-                        )
-                        .ConfigureAwait(false);
-
                 case "selectProfile":
                     return await SelectProfileAsync(profileName, token).ConfigureAwait(false);
 

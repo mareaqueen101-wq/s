@@ -481,7 +481,7 @@ internal sealed class BridgeServer : IDisposable
                     {
                         "selectCharacter" => new[] { "characterName" },
                         "submitPromptResponse" => new[] { "promptId", "response" },
-                        "createProfile" or "deleteProfile" or "selectProfile" => new[] { "profileName" },
+                        "createProfile" or "selectProfile" => new[] { "profileName" },
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
@@ -687,7 +687,6 @@ internal sealed class BridgeServer : IDisposable
                     var isConfigurationCommand =
                         command
                         is "createProfile"
-                            or "deleteProfile"
                             or "selectProfile"
                             or "selectBotbase"
                             or "setProfileDialogPreference"
@@ -795,7 +794,7 @@ internal sealed class BridgeServer : IDisposable
                     }
 
                     if (
-                        command is "createProfile" or "deleteProfile" or "selectProfile"
+                        command is "createProfile" or "selectProfile"
                         && (
                             string.IsNullOrWhiteSpace(profileName)
                             || profileName.Length > 64
@@ -1249,7 +1248,6 @@ internal sealed class BridgeServer : IDisposable
                     else if (
                         command.Command
                         is "createProfile"
-                            or "deleteProfile"
                             or "selectProfile"
                             or "selectBotbase"
                             or "setProfileDialogPreference"

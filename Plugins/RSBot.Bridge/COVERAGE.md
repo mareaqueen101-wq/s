@@ -12,7 +12,7 @@ Status values describe bridge exposure and CI evidence. `Implemented and CI-test
 | Desktop lifecycle | Partial | `showWindow`, `hideWindow`, `shutdown`, and graphical `--start-hidden` are wired; real tray/window/process lifecycle still needs final local Windows verification. |
 | Client/session controls | Partial | Fixed client launch/visibility, clientless, disconnect, saved-account login, character selection, and email-code prompt APIs exist. CI uses fakes; real session/UI/auth behavior is unverified. CAPTCHA remains local. |
 | Logs | Partial | `log` events and bounded `getRecentLogs` (last 100 bridge-observed entries) exist; full archived files, filtering, and clear/reset are not exposed. Chat message bodies must not be logged. |
-| Profiles | Partial | Status/create/delete/select/dialog-preference commands exist. Client-path changes still require the old UI's restart confirmation; broader old-window profile operations are itemized below. |
+| Profiles | Partial | Status/create/select/dialog-preference commands exist. Profile deletion is currently disabled until the Stage 7 two-step confirmation protocol is complete; client-path changes still require the old UI's restart confirmation; broader old-window profile operations are itemized below. |
 | Botbase selection | Partial | `getBotbaseStatus`/`selectBotbase`; selection is guarded and uses Main's existing flow. Remaining UI-only paths are itemized below. |
 | General settings | Partial | Fixed redacted reads and allowlisted setters exist; remaining dialogs/coupled settings are itemized below. Passwords, proxy credentials, and CAPTCHA material are withheld. |
 | Training | Partial | Safe snapshots, validated settings, active area save-only, in-folder walkback selection, attack/buff selection exist. Movement/apply and remaining selectors/CRUD are not exposed. |
@@ -41,7 +41,7 @@ Stage 3 is implemented in commit `7223bc68ff43bc0db46280528c6cc3ceea7cfa2d` (`St
 | Old-window feature | Bridge command/event or reason |
 |---|---|
 | Profile dialog: list/current profile | `getProfileStatus` (implemented, CI tested). |
-| Profile dialog: create/delete profiles | `createProfile` creates an unselected profile with ProfileManager's name validation; `deleteProfile` refuses Default/active profiles and removes only the profile-list entry, retaining user data. |
+| Profile dialog: create/delete profiles | `createProfile` creates an unselected profile with ProfileManager's name validation. `deleteProfile` is intentionally not exposed until the two-step confirmation protocol is implemented and tested; profile-list deletion retains user data in the old UI. |
 | Startup profile dialog preference | `getProfileStatus` and `setProfileDialogPreference` use `ProfileManager.ShowProfileDialog`; the setter accepts only true/false. |
 | Main profile selection and reload of GeneralConfig/GlobalConfig/PlayerConfig | `selectProfile` uses ProfileManager selection, reloads configs, fires `OnProfileChanged` and reloads player config plus `OnLoadCharacter`. It refuses a different client path because that needs the existing UI's explicit restart confirmation. |
 | Botbase menu: list and currently selected botbase | `getBotbaseStatus` (CI-tested with the named-pipe fake runtime). |
