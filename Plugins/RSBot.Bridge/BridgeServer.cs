@@ -488,6 +488,7 @@ internal sealed class BridgeServer : IDisposable
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
+                        "selectTarget" => new[] { "setting" },
                         "moveCharacter" or "castSkill" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
@@ -694,6 +695,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setTradeSetting"
                             or "setPartySetting"
                             or "commandCenterAction"
+                            or "selectTarget"
                             or "moveCharacter"
                             or "castSkill"
                             or "getPartyMatchingPage"
@@ -880,6 +882,28 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        command == "selectTarget"
+                        && (
+                            string.IsNullOrWhiteSpace(settingName)
+                            || settingName.Length > 32
+                            || settingName != settingName.Trim()
+                            || settingName.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be an exact visible monster name."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "moveCharacter"
                         && (
                             !float.TryParse(
@@ -1025,6 +1049,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "setTradeSetting"
                                 or "setPartySetting"
                                 or "commandCenterAction"
+                                or "selectTarget"
                                 or "moveCharacter"
                                 or "castSkill"
                                 or "setQuestTracking"
@@ -1042,7 +1067,10 @@ internal sealed class BridgeServer : IDisposable
                             string.IsNullOrWhiteSpace(settingName)
                             || settingName.Length > 64
                             || settingName.Any(char.IsControl)
-                            || (settingValue == null && command is not "commandCenterAction" and not "castSkill")
+                            || (
+                                settingValue == null
+                                && command is not "commandCenterAction" and not "castSkill" and not "selectTarget"
+                            )
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
                         )
@@ -1173,6 +1201,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setTradeSetting"
                             or "setPartySetting"
                             or "commandCenterAction"
+                            or "selectTarget"
                             or "moveCharacter"
                             or "castSkill"
                             or "getPartyMatchingPage"

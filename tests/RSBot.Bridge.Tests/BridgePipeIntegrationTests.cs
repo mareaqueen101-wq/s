@@ -1812,6 +1812,24 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task TargetSelection_RequiresAnExactBoundedMonsterName()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var missing = await client.SendCommandAsync("selectTarget", new() { ["setting"] = "" });
+        using var padded = await client.SendCommandAsync("selectTarget", new() { ["setting"] = "VisibleMonster " });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.False(IsSuccess(padded.RootElement));
+        Assert.Equal(0, harness.Runtime.TargetSelectionCalls);
+
+        using var select = await client.SendCommandAsync("selectTarget", new() { ["setting"] = "VisibleMonster" });
+        Assert.True(IsSuccess(select.RootElement));
+        Assert.Equal(1, harness.Runtime.TargetSelectionCalls);
+        Assert.Equal("VisibleMonster", harness.Runtime.LastSelectedTargetName);
+    }
+
+    [Fact]
     public async Task MapMovement_RejectsUnboundedOffsetsAndRoutesOneTypedMove()
     {
         await using var harness = new BridgeHarness();
@@ -2737,6 +2755,8 @@ public sealed class BridgePipeIntegrationTests
         public int CommandCenterActionCalls { get; private set; }
         public string LastCommandCenterAction { get; private set; }
         public string LastCommandCenterActionValue { get; private set; }
+        public int TargetSelectionCalls { get; private set; }
+        public string LastSelectedTargetName { get; private set; }
         public int CharacterMoveCalls { get; private set; }
         public string LastMoveX { get; private set; }
         public string LastMoveY { get; private set; }
@@ -2990,6 +3010,10 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "selectTarget":
+                    TargetSelectionCalls++;
+                    LastSelectedTargetName = settingName;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { selected = true }));
                 case "moveCharacter":
                     CharacterMoveCalls++;
                     LastMoveX = settingName;

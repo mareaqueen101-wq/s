@@ -419,6 +419,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "selectTarget":
+                    return await SelectTargetAsync(settingName, token).ConfigureAwait(false);
+
                 case "moveCharacter":
                     return await MoveCharacterAsync(settingName, settingValue, token).ConfigureAwait(false);
 
@@ -479,6 +482,96 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         if (!dispatch.Succeeded)
             return new BridgeCommandResult(false, error: $"Configuration could not be applied: {dispatch.Error}");
         return result ?? new BridgeCommandResult(false, error: "Configuration action did not return a result.");
+    }
+
+    private async Task<BridgeCommandResult> SelectTargetAsync(string targetName, CancellationToken token)
+    {
+        if (
+            string.IsNullOrWhiteSpace(targetName)
+            || targetName.Length > 32
+            || targetName != targetName.Trim()
+            || targetName.Any(char.IsControl)
+        )
+            return new BridgeCommandResult(false, error: "setting must be an exact visible monster name.");
+
+        var player = Game.Player;
+        var proxy = Kernel.Proxy;
+        if (!CanSelectTargetNow(player, proxy))
+            return new BridgeCommandResult(false, error: "A connected character with a stopped bot is required.");
+        if (!TryGetCurrentTarget(targetName, player, out var entity))
+            return new BridgeCommandResult(false, error: "Target is not a current nearby live monster.");
+
+        try
+        {
+            var selected = await Task.Run(
+                    () =>
+                    {
+                        if (!CanSelectTargetNow(player, proxy) || !ReferenceEquals(player, Game.Player))
+                            return false;
+                        if (
+                            !TryGetCurrentTarget(targetName, player, out var freshEntity)
+                            || !ReferenceEquals(entity, freshEntity)
+                        )
+                            return false;
+                        return freshEntity.TrySelect();
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return selected
+                ? new BridgeCommandResult(true, data: new { selected = true, targetId = entity.UniqueId })
+                : new BridgeCommandResult(false, error: "Target changed or selection failed; no retry was attempted.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return new BridgeCommandResult(false, error: "Target selection failed; no retry was attempted.");
+        }
+    }
+
+    private static bool CanSelectTargetNow(RSBot.Core.Objects.Player player, object proxy)
+    {
+        return player != null
+            && Game.Ready
+            && ReferenceEquals(player, Game.Player)
+            && proxy != null
+            && ReferenceEquals(proxy, Kernel.Proxy)
+            && Kernel.Proxy.IsConnectedToAgentserver
+            && Kernel.Bot?.Running == false
+            && player.State?.LifeState == RSBot.Core.Objects.LifeState.Alive
+            && !player.Exchanging
+            && !player.Untouchable;
+    }
+
+    private static bool TryGetCurrentTarget(
+        string targetName,
+        RSBot.Core.Objects.Player player,
+        out SpawnedMonster entity
+    )
+    {
+        entity = null;
+        if (!SpawnManager.TryGetEntities<SpawnedMonster>(out var entities))
+            return false;
+
+        var matches = entities
+            .Where(candidate =>
+                candidate != null && string.Equals(candidate.Name, targetName, StringComparison.Ordinal)
+            )
+            .Take(2)
+            .ToArray();
+        if (matches.Length != 1 || matches[0].State?.LifeState != RSBot.Core.Objects.LifeState.Alive)
+            return false;
+        entity = matches[0];
+
+        var playerPosition = player.Movement.Source;
+        var entityPosition = entity.Movement.Source;
+        return playerPosition.Region.Id == entityPosition.Region.Id
+            && playerPosition.WorldId == entityPosition.WorldId
+            && playerPosition.LayerId == entityPosition.LayerId
+            && entity.DistanceToPlayer <= 150;
     }
 
     private async Task<BridgeCommandResult> MoveCharacterAsync(string xText, string yText, CancellationToken token)

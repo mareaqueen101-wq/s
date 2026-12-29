@@ -143,10 +143,12 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: success responses contain whitelisted bag identifiers/counts and slots, party membership/member summaries, active/completed quest metadata and tracked IDs, and the loaded character's map position/region/world/layer. If no character or game data is loaded, the snapshots say so; do not interpret missing data as an action success. There is no live inventory/party/map push subscription; query when a fresh snapshot is needed.
 
-Movement and skill casting are deferred to the single final local checklist, after Stage 7; **do not run these commands during Stage 7**. `moveCharacter` uses current-region local X/Y offsets and rejects positions beyond 150 units from the freshly read position. Calculate offsets from `getMapStatus`, choose a safe nearby point, and submit once. `castSkill` requires a learned skill from `getSkillSettings`; omit `value` for self or use a current party-member ID only for party-target buffs. The runtime rechecks state immediately before the one cast/move and never retries after timeout or uncertain response.
+Target selection, movement, and skill casting are deferred to the single final local checklist, after Stage 7; **do not run these commands during Stage 7**. `moveCharacter` uses current-region local X/Y offsets and rejects positions beyond 150 units from the freshly read position. Calculate offsets from `getMapStatus`, choose a safe nearby point, and submit once. `castSkill` requires a learned skill from `getSkillSettings`; omit `value` for self or use a current party-member ID only for party-target buffs. The runtime rechecks state immediately before the one cast/move and never retries after timeout or uncertain response.
 
 ```powershell
-# Final local checklist only; replace with calculated local offsets within 150 units.
+# Final local checklist only; use a unique exact monster name currently visible in the game UI.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command selectTarget --setting "ControlledVisibleMonster"
+# Replace with calculated local offsets within 150 units.
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command moveCharacter --setting "<xOffset>" --value "<yOffset>"
 # Final local checklist only; replace with an eligible, non-attack buff skill ID from getSkillSettings.
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command castSkill --setting "<learned-buff-skill-id>"
