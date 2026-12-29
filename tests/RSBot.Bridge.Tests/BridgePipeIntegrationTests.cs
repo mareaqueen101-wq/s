@@ -1877,6 +1877,20 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.SkillCastCalls);
         Assert.Equal("2001", harness.Runtime.LastCastSkillId);
         Assert.Null(harness.Runtime.LastCastTargetId);
+
+        using var badAttackTarget = await client.SendCommandAsync(
+            "castAttackSkill",
+            new() { ["setting"] = "2002", ["value"] = "" }
+        );
+        using var attack = await client.SendCommandAsync(
+            "castAttackSkill",
+            new() { ["setting"] = "2002", ["value"] = "VisibleMonster" }
+        );
+        Assert.False(IsSuccess(badAttackTarget.RootElement));
+        Assert.True(IsSuccess(attack.RootElement));
+        Assert.Equal(1, harness.Runtime.AttackSkillCastCalls);
+        Assert.Equal("2002", harness.Runtime.LastAttackSkillId);
+        Assert.Equal("VisibleMonster", harness.Runtime.LastAttackTargetName);
     }
 
     [Fact]
@@ -2763,6 +2777,9 @@ public sealed class BridgePipeIntegrationTests
         public int SkillCastCalls { get; private set; }
         public string LastCastSkillId { get; private set; }
         public string LastCastTargetId { get; private set; }
+        public int AttackSkillCastCalls { get; private set; }
+        public string LastAttackSkillId { get; private set; }
+        public string LastAttackTargetName { get; private set; }
         public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
@@ -3019,6 +3036,11 @@ public sealed class BridgePipeIntegrationTests
                     LastMoveX = settingName;
                     LastMoveY = settingValue;
                     return Task.FromResult(new BridgeCommandResult(true, data: new { moved = true }));
+                case "castAttackSkill":
+                    AttackSkillCastCalls++;
+                    LastAttackSkillId = settingName;
+                    LastAttackTargetName = settingValue;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { cast = true }));
                 case "castSkill":
                     SkillCastCalls++;
                     LastCastSkillId = settingName;

@@ -428,6 +428,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "castSkill":
                     return await CastSkillAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "castAttackSkill":
+                    return await CastAttackSkillAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "commandCenterAction":
                     return await ExecuteCommandCenterActionAsync(settingName, settingValue, token)
                         .ConfigureAwait(false);
@@ -761,6 +764,90 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             return new BridgeCommandResult(false, error: "Skill cast failed; no retry was attempted.");
         }
+    }
+
+    private async Task<BridgeCommandResult> CastAttackSkillAsync(
+        string skillIdText,
+        string targetName,
+        CancellationToken token
+    )
+    {
+        if (
+            !uint.TryParse(skillIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var skillId)
+            || skillId == 0
+        )
+            return new BridgeCommandResult(false, error: "setting must be a learned attack skill ID.");
+        if (
+            string.IsNullOrWhiteSpace(targetName)
+            || targetName.Length > 32
+            || targetName != targetName.Trim()
+            || targetName.Any(char.IsControl)
+        )
+            return new BridgeCommandResult(false, error: "value must be an exact visible monster name.");
+
+        var player = Game.Player;
+        var proxy = Kernel.Proxy;
+        if (!CanCastSkillNow(player, proxy) || Kernel.Bot?.Running != false)
+            return new BridgeCommandResult(false, error: "A connected live character with a stopped bot is required.");
+
+        var skill = player.Skills?.KnownSkills?.FirstOrDefault(candidate => candidate?.Id == skillId);
+        if (!IsSafeAttackSkill(skill) || !TryGetCurrentTarget(targetName, player, out var target))
+            return new BridgeCommandResult(
+                false,
+                error: "A ready non-imbue attack skill and unique nearby live monster are required."
+            );
+
+        try
+        {
+            var cast = await Task.Run(
+                    () =>
+                    {
+                        if (
+                            !CanCastSkillNow(player, proxy)
+                            || !ReferenceEquals(player, Game.Player)
+                            || Kernel.Bot?.Running != false
+                        )
+                            return false;
+
+                        var freshSkill = player.Skills?.KnownSkills?.FirstOrDefault(candidate =>
+                            candidate?.Id == skillId
+                        );
+                        if (
+                            !ReferenceEquals(skill, freshSkill)
+                            || !IsSafeAttackSkill(freshSkill)
+                            || !TryGetCurrentTarget(targetName, player, out var freshTarget)
+                            || !ReferenceEquals(target, freshTarget)
+                        )
+                            return false;
+
+                        return SkillManager.CastSkill(freshSkill, freshTarget.UniqueId);
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return cast
+                ? new BridgeCommandResult(true, data: new { skillId, targetId = target.UniqueId })
+                : new BridgeCommandResult(false, error: "Skill or target changed; no retry was attempted.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return new BridgeCommandResult(false, error: "Attack skill cast failed; no retry was attempted.");
+        }
+    }
+
+    private static bool IsSafeAttackSkill(SkillInfo skill)
+    {
+        return skill != null
+            && skill.Record != null
+            && skill.IsAttack
+            && !skill.IsImbue
+            && !skill.IsPassive
+            && skill.CanBeCasted
+            && skill.Record.ReqCommon_Mastery1 == 1;
     }
 
     private static bool CanCastSkillNow(RSBot.Core.Objects.Player player, object proxy)

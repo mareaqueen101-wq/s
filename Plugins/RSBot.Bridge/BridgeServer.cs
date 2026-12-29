@@ -489,7 +489,7 @@ internal sealed class BridgeServer : IDisposable
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
                         "selectTarget" => new[] { "setting" },
-                        "moveCharacter" or "castSkill" => new[] { "setting", "value" },
+                        "moveCharacter" or "castSkill" or "castAttackSkill" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -698,6 +698,7 @@ internal sealed class BridgeServer : IDisposable
                             or "selectTarget"
                             or "moveCharacter"
                             or "castSkill"
+                            or "castAttackSkill"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
@@ -967,6 +968,35 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        command == "castAttackSkill"
+                        && (
+                            !uint.TryParse(
+                                settingName,
+                                NumberStyles.None,
+                                CultureInfo.InvariantCulture,
+                                out var attackSkillId
+                            )
+                            || attackSkillId == 0
+                            || string.IsNullOrWhiteSpace(settingValue)
+                            || settingValue.Length > 32
+                            || settingValue != settingValue.Trim()
+                            || settingValue.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be a skill ID and value an exact visible monster name."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "invitePartyMember"
                         && (
                             string.IsNullOrWhiteSpace(settingName)
@@ -1052,6 +1082,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "selectTarget"
                                 or "moveCharacter"
                                 or "castSkill"
+                                or "castAttackSkill"
                                 or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
@@ -1204,6 +1235,7 @@ internal sealed class BridgeServer : IDisposable
                             or "selectTarget"
                             or "moveCharacter"
                             or "castSkill"
+                            or "castAttackSkill"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
