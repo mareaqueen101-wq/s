@@ -558,7 +558,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
         var matches = entities
             .Where(candidate =>
-                candidate != null && string.Equals(candidate.Name, targetName, StringComparison.Ordinal)
+                candidate != null
+                && string.Equals(candidate.Record?.GetRealName(), targetName, StringComparison.Ordinal)
             )
             .Take(2)
             .ToArray();
