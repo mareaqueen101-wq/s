@@ -1783,6 +1783,35 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task CommandCenterAction_UsesOnlyTypedAllowlistedActionsAndBoundedAreaRadius()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var arbitrary = await client.SendCommandAsync(
+            "commandCenterAction",
+            new() { ["setting"] = "start; delete" }
+        );
+        using var badRadius = await client.SendCommandAsync(
+            "commandCenterAction",
+            new() { ["setting"] = "area", ["value"] = "101" }
+        );
+        using var area = await client.SendCommandAsync(
+            "commandCenterAction",
+            new() { ["setting"] = "area", ["value"] = "25" }
+        );
+        using var buffs = await client.SendCommandAsync("commandCenterAction", new() { ["setting"] = "buff" });
+
+        Assert.False(IsSuccess(arbitrary.RootElement));
+        Assert.False(IsSuccess(badRadius.RootElement));
+        Assert.True(IsSuccess(area.RootElement));
+        Assert.True(IsSuccess(buffs.RootElement));
+        Assert.Equal(2, harness.Runtime.CommandCenterActionCalls);
+        Assert.Equal("buff", harness.Runtime.LastCommandCenterAction);
+        Assert.Null(harness.Runtime.LastCommandCenterActionValue);
+    }
+
+    [Fact]
     public async Task PartyInvite_RequiresLeaderAndOneExactVisibleTarget()
     {
         await using var harness = new BridgeHarness();
@@ -2655,6 +2684,9 @@ public sealed class BridgePipeIntegrationTests
         public object MultiCharacterSnapshot { get; set; } = new { statusKnown = false };
         public object ServerInformationSnapshot { get; set; } = new { statusKnown = false };
         public object CommandCenterSnapshot { get; set; } = new { enabled = false };
+        public int CommandCenterActionCalls { get; private set; }
+        public string LastCommandCenterAction { get; private set; }
+        public string LastCommandCenterActionValue { get; private set; }
         public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
@@ -2902,6 +2934,13 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "commandCenterAction":
+                    CommandCenterActionCalls++;
+                    LastCommandCenterAction = settingName;
+                    LastCommandCenterActionValue = settingValue;
+                    return Task.FromResult(
+                        new BridgeCommandResult(true, data: new { action = settingName, value = settingValue })
+                    );
                 case "getPartyMatchingPage":
                     if (!byte.TryParse(settingName, out var page))
                         return Task.FromResult(new BridgeCommandResult(false, error: "Party page is invalid."));

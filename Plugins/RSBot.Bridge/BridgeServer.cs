@@ -487,6 +487,7 @@ internal sealed class BridgeServer : IDisposable
                         "sendChat" => new[] { "chatType", "recipient", "message" },
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
+                        "commandCenterAction" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -691,6 +692,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "commandCenterAction"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
@@ -841,6 +843,40 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        command == "commandCenterAction"
+                        && (
+                            settingName is not "start" and not "stop" and not "show" and not "area" and not "buff"
+                            || (
+                                settingName == "area"
+                                && settingValue != null
+                                && (
+                                    !int.TryParse(
+                                        settingValue,
+                                        NumberStyles.None,
+                                        CultureInfo.InvariantCulture,
+                                        out var radius
+                                    )
+                                    || radius < 5
+                                    || radius > 100
+                                )
+                            )
+                            || (settingName != "area" && !string.IsNullOrEmpty(settingValue))
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "Command Center action or value is not on the typed allowlist."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "invitePartyMember"
                         && (
                             string.IsNullOrWhiteSpace(settingName)
@@ -922,6 +958,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "setLureSetting"
                                 or "setTradeSetting"
                                 or "setPartySetting"
+                                or "commandCenterAction"
                                 or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
@@ -937,9 +974,9 @@ internal sealed class BridgeServer : IDisposable
                             string.IsNullOrWhiteSpace(settingName)
                             || settingName.Length > 64
                             || settingName.Any(char.IsControl)
-                            || settingValue == null
-                            || settingValue.Length > maximumSettingValueLength
-                            || settingValue.Any(char.IsControl)
+                            || (settingValue == null && command != "commandCenterAction")
+                            || (settingValue?.Length ?? 0) > maximumSettingValueLength
+                            || (settingValue?.Any(char.IsControl) ?? false)
                         )
                     )
                     {
@@ -1067,6 +1104,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "commandCenterAction"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"

@@ -9,6 +9,7 @@ using RSBot.Chat;
 using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
+using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.Objects.Spawn;
@@ -418,6 +419,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "commandCenterAction":
+                    return await ExecuteCommandCenterActionAsync(settingName, settingValue, token)
+                        .ConfigureAwait(false);
+
                 case "getPartyMatchingPage":
                     return await GetPartyMatchingPageAsync(settingName, token).ConfigureAwait(false);
 
@@ -468,6 +473,106 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         if (!dispatch.Succeeded)
             return new BridgeCommandResult(false, error: $"Configuration could not be applied: {dispatch.Error}");
         return result ?? new BridgeCommandResult(false, error: "Configuration action did not return a result.");
+    }
+
+    private async Task<BridgeCommandResult> ExecuteCommandCenterActionAsync(
+        string action,
+        string value,
+        CancellationToken token
+    )
+    {
+        if (PlayerConfig.Profile?.EnableCommandCenter != true)
+            return new BridgeCommandResult(false, error: "Command Center is not enabled for the loaded profile.");
+
+        if (action is "start" or "stop")
+        {
+            if (!string.IsNullOrEmpty(value))
+                return new BridgeCommandResult(false, error: "This Command Center action does not accept a value.");
+            return await ExecuteLifecycleCommandAsync(action == "start" ? "startBot" : "stopBot", token)
+                .ConfigureAwait(false);
+        }
+
+        if (action == "show")
+        {
+            if (!string.IsNullOrEmpty(value))
+                return new BridgeCommandResult(false, error: "This Command Center action does not accept a value.");
+            return await ExecuteUiCommandAsync("showWindow", token).ConfigureAwait(false);
+        }
+
+        string commandText;
+        if (action == "area")
+        {
+            if (
+                value != null
+                && (
+                    !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var radius)
+                    || radius is < 5 or > 100
+                )
+            )
+                return new BridgeCommandResult(
+                    false,
+                    error: "area value must be an optional integer radius from 5 through 100."
+                );
+            commandText = string.IsNullOrEmpty(value) ? "area" : $"area {value}";
+        }
+        else if (action == "buff")
+        {
+            if (!string.IsNullOrEmpty(value))
+                return new BridgeCommandResult(false, error: "buff does not accept a value.");
+            commandText = "buff";
+        }
+        else
+        {
+            return new BridgeCommandResult(false, error: "Command Center action is not on the typed allowlist.");
+        }
+
+        var player = Game.Player;
+        var proxy = Kernel.Proxy;
+        if (
+            !Game.Ready
+            || player == null
+            || proxy == null
+            || !proxy.IsConnectedToAgentserver
+            || Kernel.Bot?.Running != false
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "A loaded character, connected agent, and stopped bot are required."
+            );
+
+        try
+        {
+            var result = await Task.Run(
+                    () =>
+                    {
+                        if (
+                            !Game.Ready
+                            || !ReferenceEquals(player, Game.Player)
+                            || !ReferenceEquals(proxy, Kernel.Proxy)
+                            || !proxy.IsConnectedToAgentserver
+                            || Kernel.Bot?.Running != false
+                        )
+                            return null;
+                        return CommandManager.ExecuteCommand(commandText, silent: true);
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return result?.Succeeded == true
+                ? new BridgeCommandResult(true, data: new { action, message = result.Message })
+                : new BridgeCommandResult(
+                    false,
+                    error: result?.Message ?? "Character or bot state changed before action."
+                );
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return new BridgeCommandResult(false, error: "Command Center action failed.");
+        }
     }
 
     private async Task<BridgeCommandResult> SelectProfileAsync(string profileName, CancellationToken token)
