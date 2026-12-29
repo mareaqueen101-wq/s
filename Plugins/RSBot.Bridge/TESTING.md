@@ -101,7 +101,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getProtectionSettings
 ```
 
-The following safe setup commands require a loaded character and a stopped bot. `getSkillSettings` lists the eligible IDs and names under `availableAttackSkills` and `availableBuffSkills`; replace the example IDs with IDs from those arrays. `setTrainingArea current` records the current position and given radius; `coordinates` uses local X,Y and radius in the loaded character's current region. Neither command applies movement. A walkback selection accepts only a relative `.rbs` file under `Data\Scripts`; the example passes a name, never an absolute path. Attack rarity indexes are 0–9; skill IDs must belong to this character. The bridge applies the saved skill lists for future bot operation but never casts a skill.
+The following safe setup commands require a loaded character and a stopped bot. `getSkillSettings` lists the eligible IDs and names under `availableAttackSkills` and `availableBuffSkills`; replace the example IDs with IDs from those arrays. `setTrainingArea current` records the current position and given radius; `coordinates` uses local X,Y and radius in the loaded character's current region. Neither command applies movement. A walkback selection accepts only a relative `.rbs` file under `Data\Scripts`; the example passes a name, never an absolute path. Attack rarity indexes are 0–9; skill IDs must belong to this character. The bridge applies saved skill lists for future bot operation; `castSkill` is a separate immediate action restricted to ready non-attack buffs and is never automatically retried.
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTrainingArea --setting current --value 50
@@ -143,6 +143,15 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: success responses contain whitelisted bag identifiers/counts and slots, party membership/member summaries, active/completed quest metadata and tracked IDs, and the loaded character's map position/region/world/layer. If no character or game data is loaded, the snapshots say so; do not interpret missing data as an action success. There is no live inventory/party/map push subscription; query when a fresh snapshot is needed.
 
+Movement and skill casting are deferred to the single final local checklist, after Stage 7; **do not run these commands during Stage 7**. `moveCharacter` uses current-region local X/Y offsets and rejects positions beyond 150 units from the freshly read position. Calculate offsets from `getMapStatus`, choose a safe nearby point, and submit once. `castSkill` requires a learned skill from `getSkillSettings`; omit `value` for self or use a current party-member ID only for party-target buffs. The runtime rechecks state immediately before the one cast/move and never retries after timeout or uncertain response.
+
+```powershell
+# Final local checklist only; replace with calculated local offsets within 150 units.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command moveCharacter --setting "<xOffset>" --value "<yOffset>"
+# Final local checklist only; replace with an eligible, non-attack buff skill ID from getSkillSettings.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command castSkill --setting "<learned-buff-skill-id>"
+```
+
 To track or untrack a quest in the final local pass, first read `getQuestStatus` and use an ID listed under `activeQuests`. The command accepts only an active quest and explicit `true` or `false`; at most four may be tracked. Record tracked IDs before changing them and restore the prior selection. This only saves the UI tracking preference and refreshes the quest sidebar; it does not abandon, complete, or otherwise change the game quest.
 
 ```powershell
@@ -155,7 +164,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: valid active-quest IDs save and appear/disappear in `trackedQuestIds`; repeating the current value is idempotent. Unknown/inactive IDs, malformed IDs, missing settings, non-boolean values, and attempts to exceed four tracked quests fail without a game action. The test suite checks fixed routing, invalid boolean, unknown-field rejection, and fake map/quest responses; only actual persistence/sidebar refresh and real game data require local verification.
 
-No Stage 5 bridge command performs item use/equip/drop/sell/buy, party invitations/membership changes, skill buffing, chat transmission/history export, quest abandonment, character movement, unique targeting, or collision behavior changes. These remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
+No Stage 5 bridge command performs item use/equip/drop/sell/buy, quest abandonment, unique targeting, or collision behavior changes. `castSkill` is limited to the validated non-attack buff subset and `moveCharacter` to bounded current-region movement; both are deferred to the final local checklist and must not run during Stage 7. Party actions and bounded non-global chat have their own fixed APIs. Broader actions remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
 
 ### Reversible Party settings and leave action
 

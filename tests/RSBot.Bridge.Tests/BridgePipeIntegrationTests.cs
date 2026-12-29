@@ -1812,6 +1812,56 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task MapMovement_RejectsUnboundedOffsetsAndRoutesOneTypedMove()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var outOfBounds = await client.SendCommandAsync(
+            "moveCharacter",
+            new() { ["setting"] = "1921", ["value"] = "400" }
+        );
+        using var malformed = await client.SendCommandAsync(
+            "moveCharacter",
+            new() { ["setting"] = "NaN", ["value"] = "400" }
+        );
+        Assert.False(IsSuccess(outOfBounds.RootElement));
+        Assert.False(IsSuccess(malformed.RootElement));
+        Assert.Equal(0, harness.Runtime.CharacterMoveCalls);
+
+        using var move = await client.SendCommandAsync(
+            "moveCharacter",
+            new() { ["setting"] = "1200.5", ["value"] = "950" }
+        );
+        Assert.True(IsSuccess(move.RootElement));
+        Assert.Equal(1, harness.Runtime.CharacterMoveCalls);
+        Assert.Equal("1200.5", harness.Runtime.LastMoveX);
+        Assert.Equal("950", harness.Runtime.LastMoveY);
+    }
+
+    [Fact]
+    public async Task SkillCasting_RequiresTypedSkillAndOptionalCurrentTargetIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var badSkill = await client.SendCommandAsync("castSkill", new() { ["setting"] = "0" });
+        using var badTarget = await client.SendCommandAsync(
+            "castSkill",
+            new() { ["setting"] = "2001", ["value"] = "self" }
+        );
+        Assert.False(IsSuccess(badSkill.RootElement));
+        Assert.False(IsSuccess(badTarget.RootElement));
+        Assert.Equal(0, harness.Runtime.SkillCastCalls);
+
+        using var selfBuff = await client.SendCommandAsync("castSkill", new() { ["setting"] = "2001" });
+        Assert.True(IsSuccess(selfBuff.RootElement));
+        Assert.Equal(1, harness.Runtime.SkillCastCalls);
+        Assert.Equal("2001", harness.Runtime.LastCastSkillId);
+        Assert.Null(harness.Runtime.LastCastTargetId);
+    }
+
+    [Fact]
     public async Task PartyInvite_RequiresLeaderAndOneExactVisibleTarget()
     {
         await using var harness = new BridgeHarness();
@@ -2687,6 +2737,12 @@ public sealed class BridgePipeIntegrationTests
         public int CommandCenterActionCalls { get; private set; }
         public string LastCommandCenterAction { get; private set; }
         public string LastCommandCenterActionValue { get; private set; }
+        public int CharacterMoveCalls { get; private set; }
+        public string LastMoveX { get; private set; }
+        public string LastMoveY { get; private set; }
+        public int SkillCastCalls { get; private set; }
+        public string LastCastSkillId { get; private set; }
+        public string LastCastTargetId { get; private set; }
         public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
@@ -2934,6 +2990,16 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "moveCharacter":
+                    CharacterMoveCalls++;
+                    LastMoveX = settingName;
+                    LastMoveY = settingValue;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { moved = true }));
+                case "castSkill":
+                    SkillCastCalls++;
+                    LastCastSkillId = settingName;
+                    LastCastTargetId = settingValue;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { cast = true }));
                 case "commandCenterAction":
                     CommandCenterActionCalls++;
                     LastCommandCenterAction = settingName;

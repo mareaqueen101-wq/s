@@ -419,6 +419,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "moveCharacter":
+                    return await MoveCharacterAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "castSkill":
+                    return await CastSkillAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "commandCenterAction":
                     return await ExecuteCommandCenterActionAsync(settingName, settingValue, token)
                         .ConfigureAwait(false);
@@ -473,6 +479,224 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         if (!dispatch.Succeeded)
             return new BridgeCommandResult(false, error: $"Configuration could not be applied: {dispatch.Error}");
         return result ?? new BridgeCommandResult(false, error: "Configuration action did not return a result.");
+    }
+
+    private async Task<BridgeCommandResult> MoveCharacterAsync(string xText, string yText, CancellationToken token)
+    {
+        if (
+            !float.TryParse(xText, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+            || !float.TryParse(yText, NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+            || !float.IsFinite(x)
+            || !float.IsFinite(y)
+            || x is < 0 or > 1920
+            || y is < 0 or > 1920
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting/value must be finite current-region offsets from 0 through 1920."
+            );
+
+        var player = Game.Player;
+        var proxy = Kernel.Proxy;
+        if (
+            !Game.Ready
+            || player == null
+            || proxy == null
+            || !proxy.IsConnectedToAgentserver
+            || player.Movement.Source.Region.Id == 0
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "A connected character with an initialized position is required."
+            );
+
+        var origin = player.Movement.Source;
+        var destination = origin;
+        destination.XOffset = x;
+        destination.YOffset = y;
+        if (origin.DistanceTo(destination) > 150)
+            return new BridgeCommandResult(false, error: "Destination is outside the map's 150-unit movement limit.");
+
+        try
+        {
+            var moved = await Task.Run(
+                    () =>
+                    {
+                        if (
+                            !Game.Ready
+                            || !ReferenceEquals(player, Game.Player)
+                            || !ReferenceEquals(proxy, Kernel.Proxy)
+                            || !proxy.IsConnectedToAgentserver
+                        )
+                            return false;
+
+                        var current = player.Movement.Source;
+                        if (
+                            current.Region.Id != origin.Region.Id
+                            || current.WorldId != origin.WorldId
+                            || current.LayerId != origin.LayerId
+                        )
+                            return false;
+
+                        var freshDestination = current;
+                        freshDestination.XOffset = x;
+                        freshDestination.YOffset = y;
+                        if (current.DistanceTo(freshDestination) > 150)
+                            return false;
+
+                        return player.MoveTo(freshDestination, sleep: false);
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return moved
+                ? new BridgeCommandResult(
+                    true,
+                    data: new
+                    {
+                        moved = true,
+                        xOffset = x,
+                        yOffset = y,
+                    }
+                )
+                : new BridgeCommandResult(false, error: "Movement was rejected; no retry was attempted.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return new BridgeCommandResult(false, error: "Movement failed; no retry was attempted.");
+        }
+    }
+
+    private async Task<BridgeCommandResult> CastSkillAsync(
+        string skillIdText,
+        string targetIdText,
+        CancellationToken token
+    )
+    {
+        if (
+            !uint.TryParse(skillIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var skillId)
+            || skillId == 0
+        )
+            return new BridgeCommandResult(false, error: "setting must be a learned skill ID.");
+        if (
+            targetIdText != null
+            && !uint.TryParse(targetIdText, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "value must be omitted for self or a current party member ID."
+            );
+        var targetId =
+            targetIdText != null
+            && uint.TryParse(targetIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedTarget)
+                ? parsedTarget
+                : 0;
+
+        var player = Game.Player;
+        var proxy = Kernel.Proxy;
+        if (!CanCastSkillNow(player, proxy))
+            return new BridgeCommandResult(
+                false,
+                error: "Character, connection, life, or action state does not allow casting."
+            );
+
+        var skill = player.Skills?.KnownSkills?.FirstOrDefault(candidate => candidate?.Id == skillId);
+        if (!IsSafeDirectBuff(skill, targetId, player))
+            return new BridgeCommandResult(
+                false,
+                error: "Only a learned, ready non-attack buff with safe current equipment/target is allowed."
+            );
+
+        try
+        {
+            var cast = await Task.Run(
+                    () =>
+                    {
+                        if (!CanCastSkillNow(player, proxy) || !ReferenceEquals(player, Game.Player))
+                            return false;
+
+                        var freshSkill = player.Skills?.KnownSkills?.FirstOrDefault(candidate =>
+                            candidate?.Id == skillId
+                        );
+                        if (!ReferenceEquals(skill, freshSkill) || !IsSafeDirectBuff(freshSkill, targetId, player))
+                            return false;
+
+                        uint target = player.UniqueId;
+                        if (targetId != 0)
+                        {
+                            var member = Game.Party?.Members?.FirstOrDefault(candidate =>
+                                candidate != null && candidate.MemberId == targetId
+                            );
+                            var spawnedMember = member?.Player;
+                            if (
+                                member == null
+                                || spawnedMember == null
+                                || spawnedMember.UniqueId != targetId
+                                || !freshSkill.Record.TargetGroup_Party
+                            )
+                                return false;
+                            target = spawnedMember.UniqueId;
+                        }
+                        else if (!freshSkill.Record.TargetGroup_Self && freshSkill.Record.Target_Required)
+                        {
+                            return false;
+                        }
+
+                        freshSkill.Cast(target, buff: true);
+                        return true;
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            return cast
+                ? new BridgeCommandResult(
+                    true,
+                    data: new { skillId, targetId = targetId == 0 ? player.UniqueId : targetId }
+                )
+                : new BridgeCommandResult(false, error: "Skill or target state changed; no retry was attempted.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return new BridgeCommandResult(false, error: "Skill cast failed; no retry was attempted.");
+        }
+    }
+
+    private static bool CanCastSkillNow(RSBot.Core.Objects.Player player, object proxy)
+    {
+        return player != null
+            && Game.Ready
+            && ReferenceEquals(player, Game.Player)
+            && proxy != null
+            && ReferenceEquals(proxy, Kernel.Proxy)
+            && Kernel.Proxy.IsConnectedToAgentserver
+            && player.State?.LifeState == RSBot.Core.Objects.LifeState.Alive
+            && !player.HasActiveVehicle
+            && !player.Exchanging
+            && !player.Untouchable
+            && player.State.ScrollState == RSBot.Core.Objects.ScrollState.Cancel;
+    }
+
+    private static bool IsSafeDirectBuff(SkillInfo skill, uint targetId, RSBot.Core.Objects.Player player)
+    {
+        return skill != null
+            && skill.Record != null
+            && !skill.IsAttack
+            && !skill.IsPassive
+            && skill.CanBeCasted
+            && skill.Record.ReqCommon_Mastery1 == 1
+            && (targetId == 0 || skill.Record.TargetGroup_Party)
+            && (
+                targetId == 0
+                || Game.Party?.Members?.Any(member => member?.MemberId == targetId && member.Player != null) == true
+            );
     }
 
     private async Task<BridgeCommandResult> ExecuteCommandCenterActionAsync(

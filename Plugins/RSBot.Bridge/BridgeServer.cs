@@ -488,6 +488,7 @@ internal sealed class BridgeServer : IDisposable
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
+                        "moveCharacter" or "castSkill" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -693,6 +694,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setTradeSetting"
                             or "setPartySetting"
                             or "commandCenterAction"
+                            or "moveCharacter"
+                            or "castSkill"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
@@ -877,6 +880,69 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        command == "moveCharacter"
+                        && (
+                            !float.TryParse(
+                                settingName,
+                                NumberStyles.Float,
+                                CultureInfo.InvariantCulture,
+                                out var moveX
+                            )
+                            || !float.TryParse(
+                                settingValue,
+                                NumberStyles.Float,
+                                CultureInfo.InvariantCulture,
+                                out var moveY
+                            )
+                            || !float.IsFinite(moveX)
+                            || !float.IsFinite(moveY)
+                            || moveX is < 0 or > 1920
+                            || moveY is < 0 or > 1920
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "Move offsets must be finite values from 0 through 1920."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "castSkill"
+                        && (
+                            !uint.TryParse(
+                                settingName,
+                                NumberStyles.None,
+                                CultureInfo.InvariantCulture,
+                                out var skillId
+                            )
+                            || skillId == 0
+                            || (
+                                settingValue != null
+                                && !uint.TryParse(settingValue, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                            )
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "Skill and optional target IDs must be unsigned integers."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "invitePartyMember"
                         && (
                             string.IsNullOrWhiteSpace(settingName)
@@ -959,6 +1025,8 @@ internal sealed class BridgeServer : IDisposable
                                 or "setTradeSetting"
                                 or "setPartySetting"
                                 or "commandCenterAction"
+                                or "moveCharacter"
+                                or "castSkill"
                                 or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
@@ -974,7 +1042,7 @@ internal sealed class BridgeServer : IDisposable
                             string.IsNullOrWhiteSpace(settingName)
                             || settingName.Length > 64
                             || settingName.Any(char.IsControl)
-                            || (settingValue == null && command != "commandCenterAction")
+                            || (settingValue == null && command is not "commandCenterAction" and not "castSkill")
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
                         )
@@ -1105,6 +1173,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setTradeSetting"
                             or "setPartySetting"
                             or "commandCenterAction"
+                            or "moveCharacter"
+                            or "castSkill"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
