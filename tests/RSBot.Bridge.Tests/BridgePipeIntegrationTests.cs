@@ -26,6 +26,53 @@ public sealed class BridgePipeCollection { }
 public sealed class BridgePipeIntegrationTests
 {
     [Fact]
+    public void ConfirmationStore_BindsExactOperationAndBurnsOnMismatchOrReplay()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var store = new BridgeConfirmationStore(() => now);
+        Assert.True(store.TryPrepare("drop", "item:42", 3, "state-a", out var id));
+
+        Assert.False(store.TryConsume(id, "drop", "item:42", 2, "state-a"));
+        Assert.False(store.TryConsume(id, "drop", "item:42", 3, "state-a"));
+
+        Assert.True(store.TryPrepare("sell", "item:42", 3, "state-a", out var freshId));
+        Assert.False(store.TryConsume(freshId, "drop", "item:42", 3, "state-a"));
+        Assert.False(store.TryConsume(freshId, "sell", "item:42", 3, "state-a"));
+
+        Assert.True(store.TryPrepare("sell", "item:42", 3, "state-a", out var targetId));
+        Assert.False(store.TryConsume(targetId, "sell", "item:43", 3, "state-a"));
+
+        Assert.True(store.TryPrepare("sell", "item:42", 3, "state-a", out var staleId));
+        Assert.False(store.TryConsume(staleId, "sell", "item:42", 3, "state-b"));
+    }
+
+    [Fact]
+    public void ConfirmationStore_ExpiresAndOnlyOneConcurrentConsumerWins()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var store = new BridgeConfirmationStore(() => now);
+        Assert.True(store.TryPrepare("abandon", "quest:17", 1, "quest-state", out var expiredId));
+        now += BridgeConfirmationStore.Lifetime;
+        Assert.False(store.TryConsume(expiredId, "abandon", "quest:17", 1, "quest-state"));
+
+        Assert.True(store.TryPrepare("kick", "party-member:3", 1, "party-state", out var concurrentId));
+        var attempts = Enumerable
+            .Range(0, 16)
+            .Select(_ => Task.Run(() => store.TryConsume(concurrentId, "kick", "party-member:3", 1, "party-state")))
+            .ToArray();
+        var results = Task.WhenAll(attempts).GetAwaiter().GetResult();
+        Assert.Equal(1, results.Count(success => success));
+
+        Assert.True(store.TryPrepare("fusion", "equipment:9", 1, "inventory-state", out var uncertainId));
+        Assert.Throws<TimeoutException>(() =>
+        {
+            if (store.TryConsume(uncertainId, "fusion", "equipment:9", 1, "inventory-state"))
+                throw new TimeoutException("Fake dispatch outcome is uncertain.");
+        });
+        Assert.False(store.TryConsume(uncertainId, "fusion", "equipment:9", 1, "inventory-state"));
+    }
+
+    [Fact]
     public async Task AuthenticatedGetStatus_ReturnsFakeRuntimeSnapshot_AndInitialEvents()
     {
         await using var harness = new BridgeHarness();
