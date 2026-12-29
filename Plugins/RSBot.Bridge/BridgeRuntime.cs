@@ -12,6 +12,7 @@ using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.Objects.Spawn;
+using RSBot.Core.Plugins;
 using RSBot.Statistics.Stats;
 
 namespace RSBot.Bridge;
@@ -174,6 +175,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 {
     private static readonly TimeSpan UiCallbackTimeout = TimeSpan.FromSeconds(2);
     private readonly SynchronizationContext _uiContext;
+    private readonly PartyJoinSelectionStore _partyJoinSelections = new();
     private object _sessionStatus = new { generalAvailable = false, statusKnown = false };
     private int _shutdownRequested;
 
@@ -416,6 +418,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setShoppingListEntry":
                     return await SetShoppingListEntryAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "getPartyMatchingPage":
+                    return await GetPartyMatchingPageAsync(settingName, token).ConfigureAwait(false);
+
+                case "joinMatchingParty":
+                    return await JoinMatchingPartyAsync(settingName, token).ConfigureAwait(false);
+
                 case "invitePartyMember":
                     return await InvitePartyMemberAsync(settingName, token).ConfigureAwait(false);
 
@@ -550,6 +558,88 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             return new BridgeCommandResult(false, error: "The main window did not apply botbase selection.");
         }
     }
+
+    private async Task<BridgeCommandResult> GetPartyMatchingPageAsync(string pageText, CancellationToken token)
+    {
+        if (!byte.TryParse(pageText, NumberStyles.None, CultureInfo.InvariantCulture, out var page))
+            return new BridgeCommandResult(false, error: "setting must be a party-list page from 0 through 255.");
+
+        var provider = GetPartyMatchingProvider();
+        if (provider == null)
+            return new BridgeCommandResult(false, error: "Party matching is not available.");
+
+        var snapshot = await provider.GetFreshPageAsync(page, token).ConfigureAwait(false);
+        if (snapshot?.Available != true || snapshot.Page != page)
+            return new BridgeCommandResult(false, error: snapshot?.Error ?? "Fresh party listing is unavailable.");
+
+        var parties = (snapshot.Parties ?? Array.Empty<BridgePartyMatch>()).Take(128).ToArray();
+        var listedParties = parties
+            .Select(party =>
+            {
+                var hasSelection = _partyJoinSelections.TryRegister(page, party, out var selectionId);
+                return new
+                {
+                    partyId = party.Id,
+                    leader = party.Leader,
+                    title = party.Title,
+                    purpose = party.Purpose,
+                    memberCount = party.MemberCount,
+                    minLevel = party.MinLevel,
+                    maxLevel = party.MaxLevel,
+                    joinable = hasSelection,
+                    selectionId,
+                };
+            })
+            .ToArray();
+
+        return new BridgeCommandResult(
+            true,
+            data: new
+            {
+                page = snapshot.Page,
+                pageCount = snapshot.PageCount,
+                hasMore = snapshot.HasMore,
+                selectionLifetimeSeconds = (int)PartyJoinSelectionStore.SelectionLifetime.TotalSeconds,
+                parties = listedParties,
+            }
+        );
+    }
+
+    private async Task<BridgeCommandResult> JoinMatchingPartyAsync(string selectionId, CancellationToken token)
+    {
+        if (!_partyJoinSelections.TryConsume(selectionId, out var selection, out var error))
+            return new BridgeCommandResult(false, error: error);
+
+        var provider = GetPartyMatchingProvider();
+        if (provider == null)
+            return new BridgeCommandResult(false, error: "Party matching is not available.");
+
+        var result = await provider
+            .JoinFreshPartyAsync(
+                selection.Page,
+                selection.PartyId,
+                selection.Leader,
+                selection.Title,
+                selection.ExpiresAt,
+                token
+            )
+            .ConfigureAwait(false);
+        return result?.Success == true
+            ? new BridgeCommandResult(
+                true,
+                data: new
+                {
+                    joined = true,
+                    partyId = selection.PartyId,
+                    leader = selection.Leader,
+                    title = selection.Title,
+                }
+            )
+            : new BridgeCommandResult(false, error: result?.Error ?? "The selected party could not be joined.");
+    }
+
+    private static IBridgePartyMatchingProvider GetPartyMatchingProvider() =>
+        Kernel.PluginManager?.Extensions?.Values.OfType<IBridgePartyMatchingProvider>().FirstOrDefault();
 
     private async Task<BridgeCommandResult> InvitePartyMemberAsync(string targetName, CancellationToken token)
     {

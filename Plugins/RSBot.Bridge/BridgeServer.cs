@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -485,7 +486,7 @@ internal sealed class BridgeServer : IDisposable
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
-                        "invitePartyMember" => new[] { "setting" },
+                        "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -690,6 +691,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "getPartyMatchingPage"
+                            or "joinMatchingParty"
                             or "invitePartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"
@@ -803,6 +806,37 @@ internal sealed class BridgeServer : IDisposable
                     {
                         await connection
                             .TryWriteAsync(MakeResponse(requestId, command, false, error: "botbaseName is required."))
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "getPartyMatchingPage"
+                        && !byte.TryParse(settingName, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be a page from 0 through 255."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (command == "joinMatchingParty" && !PartyJoinSelectionStore.IsSelectionId(settingName))
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be a valid unexpired party selection ID."
+                                )
+                            )
                             .ConfigureAwait(false);
                         continue;
                     }
@@ -1033,6 +1067,8 @@ internal sealed class BridgeServer : IDisposable
                             or "setLureSetting"
                             or "setTradeSetting"
                             or "setPartySetting"
+                            or "getPartyMatchingPage"
+                            or "joinMatchingParty"
                             or "invitePartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"

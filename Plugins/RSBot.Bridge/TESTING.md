@@ -171,6 +171,9 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command invitePartyMember --setting "ControlledTestPlayer"
 # Then verify current-party leave once.
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command leaveParty
+# For an approved disposable party test only, fetch a fresh page and use the returned selection ID within 30 seconds:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyMatchingPage --setting 0
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command joinMatchingParty --setting "<selection-id-from-page>"
 ```
 
 ## Authoritative Stage 6: Lure, Trade, Alchemy, multi-character, Statistics, Command Center, Server Information, logs, Python

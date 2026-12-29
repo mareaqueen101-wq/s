@@ -13,6 +13,7 @@ using RSBot.Core;
 using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.MultiChar;
+using RSBot.Core.Plugins;
 using RSBot.Statistics.Stats;
 using Xunit;
 
@@ -1709,6 +1710,79 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void PartyJoinSelectionStore_ExpiresAfterThirtySecondsAndConsumesAtomically()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var store = new PartyJoinSelectionStore(clock);
+        var party = new BridgePartyMatch
+        {
+            Id = 21,
+            Leader = "Leader",
+            Title = "Test party",
+            Joinable = true,
+        };
+
+        Assert.True(store.TryRegister(2, party, out var validSelection));
+        clock.Advance(TimeSpan.FromSeconds(29));
+        Assert.True(store.TryConsume(validSelection, out var selection, out var error));
+        Assert.Equal(string.Empty, error);
+        Assert.Equal((byte)2, selection.Page);
+        Assert.Equal(21U, selection.PartyId);
+        Assert.Equal(clock.GetUtcNow() + TimeSpan.FromSeconds(1), selection.ExpiresAt);
+        Assert.False(store.TryConsume(validSelection, out _, out _));
+
+        Assert.True(store.TryRegister(2, party, out var concurrentSelection));
+        var consumedCount = 0;
+        Parallel.Invoke(
+            () =>
+            {
+                if (store.TryConsume(concurrentSelection, out _, out _))
+                    Interlocked.Increment(ref consumedCount);
+            },
+            () =>
+            {
+                if (store.TryConsume(concurrentSelection, out _, out _))
+                    Interlocked.Increment(ref consumedCount);
+            }
+        );
+        Assert.Equal(1, consumedCount);
+
+        Assert.True(store.TryRegister(2, party, out var expiredSelection));
+        clock.Advance(PartyJoinSelectionStore.SelectionLifetime);
+        Assert.False(store.TryConsume(expiredSelection, out _, out _));
+    }
+
+    [Fact]
+    public async Task PartyMatchingCommands_UseBoundedPagesAndOneUseSelectionTokens()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var badPage = await client.SendCommandAsync("getPartyMatchingPage", new() { ["setting"] = "256" });
+        using var badSelection = await client.SendCommandAsync(
+            "joinMatchingParty",
+            new() { ["setting"] = "not-a-selection" }
+        );
+        Assert.False(IsSuccess(badPage.RootElement));
+        Assert.False(IsSuccess(badSelection.RootElement));
+        Assert.Empty(harness.Runtime.RequestedPartyPages);
+
+        using var page = await client.SendCommandAsync("getPartyMatchingPage", new() { ["setting"] = "2" });
+        Assert.True(IsSuccess(page.RootElement));
+        Assert.Equal((byte)2, harness.Runtime.RequestedPartyPages[0]);
+        var parties = page.RootElement.GetProperty("data").GetProperty("parties");
+        Assert.Equal(30, page.RootElement.GetProperty("data").GetProperty("selectionLifetimeSeconds").GetInt32());
+        var selectionId = parties[0].GetProperty("selectionId").GetString();
+        Assert.Equal("Leader", parties[0].GetProperty("leader").GetString());
+
+        using var join = await client.SendCommandAsync("joinMatchingParty", new() { ["setting"] = selectionId });
+        using var replay = await client.SendCommandAsync("joinMatchingParty", new() { ["setting"] = selectionId });
+        Assert.True(IsSuccess(join.RootElement));
+        Assert.False(IsSuccess(replay.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyJoinCalls);
+    }
+
+    [Fact]
     public async Task PartyInvite_RequiresLeaderAndOneExactVisibleTarget()
     {
         await using var harness = new BridgeHarness();
@@ -2173,6 +2247,20 @@ public sealed class BridgePipeIntegrationTests
     private static string EventName(JsonDocument document) =>
         document.RootElement.TryGetProperty("event", out var name) ? name.GetString() : null;
 
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _utcNow;
+
+        public ManualTimeProvider(DateTimeOffset utcNow)
+        {
+            _utcNow = utcNow;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan elapsed) => _utcNow += elapsed;
+    }
+
     private sealed class BridgeHarness : IAsyncDisposable
     {
         private readonly string _directory = Path.Combine(
@@ -2472,6 +2560,9 @@ public sealed class BridgePipeIntegrationTests
         public List<string> PartyMemberNames { get; } = new();
         public List<string> InvitedPlayers { get; } = new();
         public int PartyInviteCalls { get; private set; }
+        public int PartyJoinCalls { get; private set; }
+        public List<byte> RequestedPartyPages { get; } = new();
+        private readonly HashSet<string> _partySelections = new(StringComparer.Ordinal);
         public int PartyLeaveCalls { get; private set; }
         public bool BotRunning { get; set; }
         public bool BotPaused { get; set; }
@@ -2811,6 +2902,38 @@ public sealed class BridgePipeIntegrationTests
 
             switch (command)
             {
+                case "getPartyMatchingPage":
+                    if (!byte.TryParse(settingName, out var page))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Party page is invalid."));
+                    RequestedPartyPages.Add(page);
+                    const string selectionId = "0123456789ABCDEF0123456789ABCDEF";
+                    _partySelections.Add(selectionId);
+                    return Task.FromResult(
+                        new BridgeCommandResult(
+                            true,
+                            data: new
+                            {
+                                page,
+                                pageCount = 1,
+                                selectionLifetimeSeconds = 30,
+                                parties = new[]
+                                {
+                                    new
+                                    {
+                                        partyId = 21U,
+                                        leader = "Leader",
+                                        title = "Test party",
+                                        selectionId,
+                                    },
+                                },
+                            }
+                        )
+                    );
+                case "joinMatchingParty":
+                    if (!_partySelections.Remove(settingName))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Selection is invalid or used."));
+                    PartyJoinCalls++;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { joined = true }));
                 case "invitePartyMember":
                     if (!CharacterLoaded || BotRunning || !PartyInParty || !PartyIsLeader || !PartyCanInvite)
                         return Task.FromResult(
