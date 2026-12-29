@@ -489,7 +489,11 @@ internal sealed class BridgeServer : IDisposable
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
                         "selectTarget" => new[] { "setting" },
-                        "moveCharacter" or "castSkill" or "castAttackSkill" => new[] { "setting", "value" },
+                        "moveCharacter" or "castSkill" or "castAttackSkill" or "multiCharacterAction" => new[]
+                        {
+                            "setting",
+                            "value",
+                        },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -699,6 +703,7 @@ internal sealed class BridgeServer : IDisposable
                             or "moveCharacter"
                             or "castSkill"
                             or "castAttackSkill"
+                            or "multiCharacterAction"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
@@ -968,6 +973,29 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        command == "multiCharacterAction"
+                        && (
+                            settingName is not "start" and not "stop"
+                            || string.IsNullOrWhiteSpace(settingValue)
+                            || settingValue.Length > 32
+                            || settingValue != settingValue.Trim()
+                            || settingValue.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be start or stop and value an exact managed character name."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "castAttackSkill"
                         && (
                             !uint.TryParse(
@@ -1083,6 +1111,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "moveCharacter"
                                 or "castSkill"
                                 or "castAttackSkill"
+                                or "multiCharacterAction"
                                 or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
@@ -1236,6 +1265,7 @@ internal sealed class BridgeServer : IDisposable
                             or "moveCharacter"
                             or "castSkill"
                             or "castAttackSkill"
+                            or "multiCharacterAction"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"

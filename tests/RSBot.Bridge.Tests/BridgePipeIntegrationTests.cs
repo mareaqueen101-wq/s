@@ -1891,6 +1891,20 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.AttackSkillCastCalls);
         Assert.Equal("2002", harness.Runtime.LastAttackSkillId);
         Assert.Equal("VisibleMonster", harness.Runtime.LastAttackTargetName);
+
+        using var invalidManagedAction = await client.SendCommandAsync(
+            "multiCharacterAction",
+            new() { ["setting"] = "delete", ["value"] = "ManagedOne" }
+        );
+        using var managedAction = await client.SendCommandAsync(
+            "multiCharacterAction",
+            new() { ["setting"] = "stop", ["value"] = "ManagedOne" }
+        );
+        Assert.False(IsSuccess(invalidManagedAction.RootElement));
+        Assert.True(IsSuccess(managedAction.RootElement));
+        Assert.Equal(1, harness.Runtime.MultiCharacterActionCalls);
+        Assert.Equal("stop", harness.Runtime.LastMultiCharacterAction);
+        Assert.Equal("ManagedOne", harness.Runtime.LastManagedCharacter);
     }
 
     [Fact]
@@ -2780,6 +2794,9 @@ public sealed class BridgePipeIntegrationTests
         public int AttackSkillCastCalls { get; private set; }
         public string LastAttackSkillId { get; private set; }
         public string LastAttackTargetName { get; private set; }
+        public int MultiCharacterActionCalls { get; private set; }
+        public string LastMultiCharacterAction { get; private set; }
+        public string LastManagedCharacter { get; private set; }
         public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
@@ -3036,6 +3053,11 @@ public sealed class BridgePipeIntegrationTests
                     LastMoveX = settingName;
                     LastMoveY = settingValue;
                     return Task.FromResult(new BridgeCommandResult(true, data: new { moved = true }));
+                case "multiCharacterAction":
+                    MultiCharacterActionCalls++;
+                    LastMultiCharacterAction = settingName;
+                    LastManagedCharacter = settingValue;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { action = settingName }));
                 case "castAttackSkill":
                     AttackSkillCastCalls++;
                     LastAttackSkillId = settingName;

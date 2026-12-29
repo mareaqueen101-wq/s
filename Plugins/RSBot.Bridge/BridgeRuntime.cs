@@ -431,6 +431,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "castAttackSkill":
                     return await CastAttackSkillAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "multiCharacterAction":
+                    return await ExecuteMultiCharacterActionAsync(settingName, settingValue, token)
+                        .ConfigureAwait(false);
+
                 case "commandCenterAction":
                     return await ExecuteCommandCenterActionAsync(settingName, settingValue, token)
                         .ConfigureAwait(false);
@@ -837,6 +841,76 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             return new BridgeCommandResult(false, error: "Attack skill cast failed; no retry was attempted.");
         }
+    }
+
+    private async Task<BridgeCommandResult> ExecuteMultiCharacterActionAsync(
+        string action,
+        string characterName,
+        CancellationToken token
+    )
+    {
+        if (action is not "start" and not "stop")
+            return new BridgeCommandResult(false, error: "setting must be start or stop.");
+        if (
+            string.IsNullOrWhiteSpace(characterName)
+            || characterName.Length > 32
+            || characterName != characterName.Trim()
+            || characterName.Any(char.IsControl)
+        )
+            return new BridgeCommandResult(false, error: "value must be an exact managed character name.");
+
+        var manager = Kernel.BotManager;
+        if (manager == null)
+            return new BridgeCommandResult(false, error: "Multi-character management is unavailable.");
+
+        var matches = manager
+            .GetSnapshots()
+            .Where(snapshot => string.Equals(snapshot.CharacterName, characterName, StringComparison.Ordinal))
+            .ToArray();
+        if (matches.Length != 1)
+            return new BridgeCommandResult(false, error: "Managed character is missing or ambiguous.");
+
+        var selected = matches[0];
+        var profile = manager.GetProfile(selected.InstanceId);
+        if (
+            profile == null
+            || !string.Equals(profile.CharacterName, characterName, StringComparison.Ordinal)
+            || (action == "start" && selected.Status != RSBot.Core.MultiChar.BotInstanceStatus.Stopped)
+            || (
+                action == "stop"
+                && selected.Status
+                    is not RSBot.Core.MultiChar.BotInstanceStatus.Running
+                        and not RSBot.Core.MultiChar.BotInstanceStatus.Paused
+            )
+        )
+            return new BridgeCommandResult(false, error: "Managed character state does not allow this action.");
+
+        token.ThrowIfCancellationRequested();
+        var current = manager.GetSnapshot(selected.InstanceId);
+        if (
+            !ReferenceEquals(manager, Kernel.BotManager)
+            || current == null
+            || current.Status != selected.Status
+            || !string.Equals(current.CharacterName, characterName, StringComparison.Ordinal)
+            || !string.Equals(current.InstanceId, selected.InstanceId, StringComparison.Ordinal)
+        )
+            return new BridgeCommandResult(false, error: "Managed character changed; no action was dispatched.");
+
+        var result =
+            action == "start"
+                ? await manager.StartInstanceAsync(selected.InstanceId, token).ConfigureAwait(false)
+                : await manager.StopInstanceAsync(selected.InstanceId, token).ConfigureAwait(false);
+        return result.Success
+            ? new BridgeCommandResult(
+                true,
+                data: new
+                {
+                    action,
+                    characterName,
+                    status = result.Status.ToString(),
+                }
+            )
+            : new BridgeCommandResult(false, error: "Managed character action failed; no retry was attempted.");
     }
 
     private static bool IsSafeAttackSkill(SkillInfo skill)

@@ -154,6 +154,8 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command castSkill --setting "<learned-buff-skill-id>"
 # Only with a disposable session, a stopped bot, and one unique live nearby monster:
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command castAttackSkill --setting "<learned-attack-skill-id>" --value "ControlledVisibleMonster"
+# One explicitly named managed character; `value` must match exactly and the current state must allow the action.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command multiCharacterAction --setting stop --value "ControlledManagedCharacter"
 ```
 
 To track or untrack a quest in the final local pass, first read `getQuestStatus` and use an ID listed under `activeQuests`. The command accepts only an active quest and explicit `true` or `false`; at most four may be tracked. Record tracked IDs before changing them and restore the prior selection. This only saves the UI tracking preference and refreshes the quest sidebar; it does not abandon, complete, or otherwise change the game quest.
