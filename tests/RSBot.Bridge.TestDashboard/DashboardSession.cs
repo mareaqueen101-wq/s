@@ -147,18 +147,18 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             catch (Exception ex)
                 when (ex is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
             {
-                var failure = DashboardFailureClassifier.ResponseUncertain;
-                RememberErrorCode(test.Id, failure.Code);
+                var transportFailure = DashboardFailureClassifier.ResponseUncertain;
+                RememberErrorCode(test.Id, transportFailure.Code);
                 Enqueue(
                     new
                     {
                         kind = "command-failure",
                         testId = test.Id,
                         title = test.Title,
-                        failure,
+                        failure = transportFailure,
                     }
                 );
-                throw new DashboardRequestException(failure.Reason, 502, failure.Code);
+                throw new DashboardRequestException(transportFailure.Reason, 502, transportFailure.Code);
             }
 
             var success = IsSuccess(reply);
@@ -249,12 +249,12 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             catch (Exception ex)
                 when (ex is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
             {
-                var failure = DashboardFailureClassifier.ResponseUncertain;
-                RememberErrorCode(testId, failure.Code);
+                var transportFailure = DashboardFailureClassifier.ResponseUncertain;
+                RememberErrorCode(testId, transportFailure.Code);
                 throw new DashboardRequestException(
-                    $"{failure.Reason} The one-use confirmation was consumed; do not retry.",
+                    $"{transportFailure.Reason} The one-use confirmation was consumed; do not retry.",
                     502,
-                    failure.Code
+                    transportFailure.Code
                 );
             }
             var success = IsSuccess(reply);
