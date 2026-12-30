@@ -1096,6 +1096,94 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task ItemUseConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.DropItems[13] = new FakeBridgeRuntime.FakeDropItem
+        {
+            ItemId = 1234,
+            CodeName = "ITEM_TEST_POTION",
+            Tid = 4567,
+            Amount = 5,
+            CanDrop = true,
+            CanUse = true,
+        };
+
+        using var missing = await client.SendCommandAsync("useItem", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+
+        using var unknown = await client.SendCommandAsync(
+            "useItem",
+            new() { ["setting"] = "13", ["value"] = new string('0', 32) }
+        );
+        Assert.False(IsSuccess(unknown.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+
+        var mismatchedId = await PrepareItemUseId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "useItem",
+            new() { ["setting"] = "14", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+
+        var changedId = await PrepareItemUseId(client);
+        harness.Runtime.DropItems[13].Amount--;
+        using var changed = await client.SendCommandAsync(
+            "useItem",
+            new() { ["setting"] = "13", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changed.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+        harness.Runtime.DropItems[13].Amount++;
+
+        var finalCheckId = await PrepareItemUseId(client);
+        harness.Runtime.ChangeUseStateAfterNextFingerprintRead = true;
+        using var changedImmediatelyBeforeDispatch = await client.SendCommandAsync(
+            "useItem",
+            new() { ["setting"] = "13", ["value"] = finalCheckId }
+        );
+        Assert.False(IsSuccess(changedImmediatelyBeforeDispatch.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+        harness.Runtime.DropItems[13].OptLevel--;
+
+        var expiredId = await PrepareItemUseId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "useItem",
+            new() { ["setting"] = "13", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemUseCalls);
+
+        harness.Runtime.BotRunning = true;
+        using var runningPrepare = await client.SendCommandAsync("prepareItemUse", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(runningPrepare.RootElement));
+        harness.Runtime.BotRunning = false;
+
+        var validId = await PrepareItemUseId(client);
+        using var duplicatePrepare = await client.SendCommandAsync("prepareItemUse", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(duplicatePrepare.RootElement));
+        using var used = await client.SendCommandAsync("useItem", new() { ["setting"] = "13", ["value"] = validId });
+        Assert.True(IsSuccess(used.RootElement));
+        Assert.Equal(1, harness.Runtime.ItemUseCalls);
+        Assert.Equal((ushort)4, harness.Runtime.DropItems[13].Amount);
+
+        using var reused = await client.SendCommandAsync("useItem", new() { ["setting"] = "13", ["value"] = validId });
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.ItemUseCalls);
+    }
+
+    private static async Task<string> PrepareItemUseId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync("prepareItemUse", new() { ["setting"] = "13" });
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
+    [Fact]
     public async Task ItemDropConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
     {
         await using var harness = new BridgeHarness();
@@ -3185,12 +3273,16 @@ public sealed class BridgePipeIntegrationTests
         public int ItemDropCalls { get; private set; }
         public Dictionary<byte, FakeDropItem> DropItems { get; } = new();
         public bool ChangeDropStateAfterNextFingerprintRead { get; set; }
+        public int ItemUseCalls { get; private set; }
+        public bool ChangeUseStateAfterNextFingerprintRead { get; set; }
 
         public sealed class FakeDropItem
         {
             public uint ItemId { get; set; }
             public string CodeName { get; set; }
+            public int Tid { get; set; }
             public ushort Amount { get; set; }
+            public bool CanUse { get; set; }
             public byte OptLevel { get; set; }
             public bool CanDrop { get; set; }
         }
@@ -3213,6 +3305,26 @@ public sealed class BridgePipeIntegrationTests
             {
                 ChangeQuestStateAfterNextFingerprintRead = false;
                 QuestStateFingerprint += "-changed";
+            }
+            return current;
+        }
+
+        private string ReadItemUseFingerprint(byte slot)
+        {
+            if (
+                !CharacterLoaded
+                || BotRunning
+                || !AgentConnected
+                || !DropItems.TryGetValue(slot, out var item)
+                || !item.CanUse
+                || item.Amount == 0
+            )
+                return null;
+            var current = $"Self|{slot}|{item.ItemId}|{item.CodeName}|{item.Tid}|{item.Amount}|{item.OptLevel}";
+            if (ChangeUseStateAfterNextFingerprintRead)
+            {
+                ChangeUseStateAfterNextFingerprintRead = false;
+                item.OptLevel++;
             }
             return current;
         }
@@ -3736,6 +3848,47 @@ public sealed class BridgePipeIntegrationTests
                     InvitedPlayers.Add(settingName);
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { accepted = true, targetName = settingName })
+                    );
+                case "prepareItemUse":
+                    if (
+                        !byte.TryParse(settingName, out var useSlot)
+                        || !DropItems.TryGetValue(useSlot, out var useItem)
+                        || !useItem.CanUse
+                    )
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Item cannot be used."));
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare(
+                            "itemUse",
+                            useSlot.ToString(CultureInfo.InvariantCulture),
+                            1,
+                            () => ReadItemUseFingerprint(useSlot)
+                        )
+                    );
+                case "useItem":
+                    if (!byte.TryParse(settingName, out var executeUseSlot))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Inventory slot is invalid."));
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Execute(
+                            settingValue,
+                            "itemUse",
+                            executeUseSlot.ToString(CultureInfo.InvariantCulture),
+                            1,
+                            () => ReadItemUseFingerprint(executeUseSlot),
+                            () =>
+                            {
+                                if (
+                                    !DropItems.TryGetValue(executeUseSlot, out var item)
+                                    || !item.CanUse
+                                    || item.Amount == 0
+                                )
+                                    throw new InvalidOperationException("Inventory item is no longer usable.");
+                                if (item.Amount == 1)
+                                    DropItems.Remove(executeUseSlot);
+                                else
+                                    item.Amount--;
+                                ItemUseCalls++;
+                            }
+                        )
                     );
                 case "prepareItemDrop":
                     if (

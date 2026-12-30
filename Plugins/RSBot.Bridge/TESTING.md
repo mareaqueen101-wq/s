@@ -72,7 +72,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: create and valid mutations return success; the repeated queue setting stays at 30; the profile preference and botbase are reflected by the next snapshots. Selection applies General/Global/Player configuration and fires the same profile/character reload events as the old window. Botbase selection fails while the bot is running or when no matching loaded botbase view exists. Invalid profile names, duplicate creation, and `deleteProfile` requests without a valid fresh `prepareProfileDelete` confirmation must fail without changing the profile list. A valid confirmation removes only the exact unselected non-Default profile-list entry and retains its user data. Unknown botbase names, non-boolean profile-dialog values, unsupported settings, out-of-range numbers, and invalid bind IPs must return failure without changing persisted values. Do not pass saved-account credentials or CAPTCHA values in arguments; those settings are not allowlisted.
 
-The Stage 7 internal confirmation-store regression tests run only in Windows Actions with deterministic fake time; they verify the exact action/target/quantity/fingerprint binding, 30-second expiry, replay and mismatch rejection, and one-winner concurrent consumption. The quest-abandon, profile-delete, party-kick, stat-point, and item-drop fake-pipe tests use the real BridgeServer named-pipe validation/routing and production confirmation flow with fake state. Missing/unknown, expired, reused, mismatched target, changed state, and state changed during the final recheck must leave each fake action-call count unchanged. Duplicate preparation for the same exact operation is also rejected. CI never abandons a real quest, removes a real profile, kicks a real party member, spends a real stat point, or drops a real item.
+The Stage 7 internal confirmation-store regression tests run only in Windows Actions with deterministic fake time; they verify the exact action/target/quantity/fingerprint binding, 30-second expiry, replay and mismatch rejection, and one-winner concurrent consumption. The quest-abandon, profile-delete, party-kick, stat-point, item-drop, and item-use fake-pipe tests use the real BridgeServer named-pipe validation/routing and production confirmation flow with fake state. Missing/unknown, expired, reused, mismatched target, changed state, and state changed during the final recheck must leave each fake action-call count unchanged. Duplicate preparation for the same exact operation is also rejected. CI never abandons a real quest, removes a real profile, kicks a real party member, spends a real stat point, drops a real item, or consumes a real item.
 
 For the final disposable-character checklist only, first inspect `getQuestStatus` and select a quest that is safe to abandon. The destructive pair must be last, require a stopped bot, and be run once with the same quest ID:
 
@@ -355,6 +355,18 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 ```
 
 Expected: only that exact full stack disappears if the slot/item/quantity/current properties are unchanged and the old item record allows dropping. Never retry after an uncertain response.
+
+For plain item use, choose only a disposable, safe-to-consume item on a disposable character and inspect the exact slot/amount before and after. Run this after all other actions:
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getInventory
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command prepareItemUse --setting "<slot>"
+# Copy confirmationId from the prepare response; execute exactly once.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command useItem --setting "<same-slot>" --value "<confirmation-id>"
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getInventory
+```
+
+Expected: one plain use request is sent only while the exact item/stack/client state remains unchanged; do not retry when the response is uncertain. Target-item and pet-item use remain UI-only.
 
 Any future bridge operation that sells, drops, trades, or performs alchemy on items or spends gold must appear **after all other checks** in a separate, explicit disposable-inventory test section with a warning and observable pre/post inventory and gold checks. No such destructive command should be run against valuable items or a normal account. Later stages must document exact commands and expected state before live validation.
 

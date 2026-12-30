@@ -375,6 +375,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
 
+                case "prepareItemUse":
+                    return await PrepareItemUseAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "useItem":
+                    return await UseItemAsync(settingName, settingValue, token).ConfigureAwait(false);
+
                 case "prepareItemDrop":
                     return await PrepareItemDropAsync(settingName, settingValue, token).ConfigureAwait(false);
 
@@ -1354,6 +1360,133 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         AppendFingerprintPart(data, matching);
         foreach (var profile in profiles.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             AppendFingerprintPart(data, profile);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
+    private async Task<BridgeCommandResult> PrepareItemUseAsync(
+        string slotText,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (
+            !byte.TryParse(slotText, NumberStyles.None, CultureInfo.InvariantCulture, out var slot)
+            || unexpectedValue != null
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be a current inventory slot; omit value when preparing."
+            );
+
+        var target = slot.ToString(CultureInfo.InvariantCulture);
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (GetUsableInventoryItem(slot) == null)
+                        return new BridgeCommandResult(
+                            false,
+                            error: "The exact current inventory item cannot be used through this action."
+                        );
+                    return _destructiveConfirmations.Prepare("itemUse", target, 1, () => GetItemUseFingerprint(slot));
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> UseItemAsync(
+        string slotText,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            !byte.TryParse(slotText, NumberStyles.None, CultureInfo.InvariantCulture, out var slot)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be a current inventory slot with a confirmation ID."
+            );
+
+        var target = slot.ToString(CultureInfo.InvariantCulture);
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    string latestFingerprint = null;
+                    string ReadCurrentFingerprint() => latestFingerprint = GetItemUseFingerprint(slot);
+                    return _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "itemUse",
+                        target,
+                        1,
+                        ReadCurrentFingerprint,
+                        () =>
+                        {
+                            var immediateFingerprint = GetItemUseFingerprint(slot);
+                            if (!string.Equals(latestFingerprint, immediateFingerprint, StringComparison.Ordinal))
+                                throw new InvalidOperationException("Inventory item changed before use dispatch.");
+                            var item = GetUsableInventoryItem(slot);
+                            if (item == null)
+                                throw new InvalidOperationException("Inventory item is no longer usable.");
+                            var packet = new Packet(0x704C);
+                            packet.WriteByte(item.Slot);
+                            if (Game.ClientType > GameClientType.Vietnam)
+                                packet.WriteInt(item.Record.Tid);
+                            else
+                                packet.WriteUShort((ushort)item.Record.Tid);
+                            PacketManager.SendPacket(packet, PacketDestination.Server);
+                        }
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static RSBot.Core.Objects.InventoryItem GetUsableInventoryItem(byte slot)
+    {
+        var player = Game.Player;
+        if (
+            !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+        )
+            return null;
+
+        var item = player.Inventory?.GetItemAt(slot);
+        return
+            item?.Record != null
+            && item.Amount > 0
+            && item.Slot == slot
+            && item.Record.Tid > 0
+            && (Game.ClientType > GameClientType.Vietnam || item.Record.Tid <= ushort.MaxValue)
+            ? item
+            : null;
+    }
+
+    private static string GetItemUseFingerprint(byte slot)
+    {
+        var player = Game.Player;
+        var item = GetUsableInventoryItem(slot);
+        if (player == null || item == null)
+            return null;
+
+        var data = new StringBuilder(192);
+        AppendFingerprintPart(data, player.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Name ?? string.Empty);
+        AppendFingerprintPart(data, slot.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.ItemId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.Record.CodeName ?? string.Empty);
+        AppendFingerprintPart(data, item.Record.Tid.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.Amount.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.OptLevel.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.Durability.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.State.ToString());
+        AppendFingerprintPart(data, Game.ClientType.ToString());
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
     }
 
