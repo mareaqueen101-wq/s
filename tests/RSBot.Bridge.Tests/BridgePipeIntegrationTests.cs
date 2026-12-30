@@ -1975,7 +1975,7 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
-    public async Task LureAndTradeSettings_OnlyAcceptFixedStoppedBotBooleanToggles()
+    public async Task LureAndTradeSettings_OnlyAcceptFixedStoppedBotTogglesAndBoundedNumbers()
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
@@ -1996,14 +1996,30 @@ public sealed class BridgePipeIntegrationTests
             new() { ["setting"] = "useNormalAttack", ["value"] = "yes" }
         );
         using var lureCenter = await client.SendCommandAsync("setLureCenter");
+        using var numericLure = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "stayAtCenterForSeconds", ["value"] = "45" }
+        );
+        using var outOfRangeLure = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "numPartyMember", ["value"] = "9" }
+        );
+        using var fractionalLure = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "numMonsterType", ["value"] = "4.5" }
+        );
 
         Assert.True(IsSuccess(lure.RootElement));
         Assert.True(IsSuccess(trade.RootElement));
         Assert.False(IsSuccess(hidden.RootElement));
         Assert.False(IsSuccess(invalidBoolean.RootElement));
         Assert.True(IsSuccess(lureCenter.RootElement));
+        Assert.True(IsSuccess(numericLure.RootElement));
+        Assert.False(IsSuccess(outOfRangeLure.RootElement));
+        Assert.False(IsSuccess(fractionalLure.RootElement));
         Assert.Equal(1, harness.Runtime.LureCenterSetCalls);
         Assert.Equal("true", harness.Runtime.PlayerSettings["setLureSetting.useSpeedDrug"]);
+        Assert.Equal("45", harness.Runtime.PlayerSettings["setLureSetting.stayAtCenterForSeconds"]);
         Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
 
         harness.Runtime.BotRunning = true;
@@ -4465,14 +4481,57 @@ public sealed class BridgePipeIntegrationTests
                         );
                     var allowedSettings = command switch
                     {
-                        "setLureSetting" => new[] { "useSpeedDrug", "useNormalAttack" },
+                        "setLureSetting" => new[]
+                        {
+                            "useSpeedDrug",
+                            "useNormalAttack",
+                            "stayAtCenterForSeconds",
+                            "numPartyMemberDead",
+                            "numPartyMember",
+                            "numMonsterType",
+                            "numPartyMembersOnSpot",
+                        },
                         "setTradeSetting" => new[] { "buyGoods", "sellGoods" },
                         _ => new[] { "expAutoShare", "itemAutoShare", "allowInvitations" },
                     };
+                    if (!allowedSettings.Contains(settingName, StringComparer.Ordinal))
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Setting is not allowlisted or value is invalid.")
+                        );
                     if (
-                        !allowedSettings.Contains(settingName, StringComparer.Ordinal)
-                        || !bool.TryParse(settingValue, out var fixedBoolean)
+                        command == "setLureSetting"
+                        && settingName
+                            is "stayAtCenterForSeconds"
+                                or "numPartyMemberDead"
+                                or "numPartyMember"
+                                or "numMonsterType"
+                                or "numPartyMembersOnSpot"
                     )
+                    {
+                        if (
+                            !int.TryParse(settingValue, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                        )
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Numeric setting is invalid.")
+                            );
+                        var (minimum, maximum) = settingName switch
+                        {
+                            "stayAtCenterForSeconds" => (1, 100),
+                            "numPartyMemberDead" => (1, 8),
+                            "numPartyMember" => (1, 8),
+                            "numMonsterType" => (0, 100),
+                            _ => (1, 8),
+                        };
+                        if (number < minimum || number > maximum)
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Numeric setting is outside range.")
+                            );
+                        PlayerSettings[$"{command}.{settingName}"] = number.ToString(CultureInfo.InvariantCulture);
+                        return Task.FromResult(
+                            new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                        );
+                    }
+                    if (!bool.TryParse(settingValue, out var fixedBoolean))
                         return Task.FromResult(
                             new BridgeCommandResult(false, error: "Setting is not allowlisted or value is invalid.")
                         );

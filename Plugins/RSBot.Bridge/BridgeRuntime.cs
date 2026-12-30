@@ -2871,6 +2871,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         var error = string.Empty;
         var previousBooleanSetting = false;
         var hasPreviousBooleanSetting = false;
+        var previousLureNumericSetting = 0;
+        var hasPreviousLureNumericSetting = false;
         var dispatch = await InvokeOnUiAsync(
                 () =>
                 {
@@ -2886,11 +2888,17 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     }
 
                     if (command is "setLureSetting" or "setTradeSetting" or "setPartySetting")
+                    {
                         hasPreviousBooleanSetting = TryGetSavedBooleanSetting(
                             command,
                             settingName,
                             out previousBooleanSetting
                         );
+                        hasPreviousLureNumericSetting =
+                            !hasPreviousBooleanSetting
+                            && command == "setLureSetting"
+                            && TryGetSavedLureNumericSetting(settingName, out previousLureNumericSetting);
+                    }
 
                     var applied = command switch
                     {
@@ -2921,6 +2929,13 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                                 command,
                                 settingName,
                                 previousBooleanSetting ? "true" : "false",
+                                out _
+                            );
+                        else if (hasPreviousLureNumericSetting)
+                            TryApplyPlayerSetting(
+                                command,
+                                settingName,
+                                previousLureNumericSetting.ToString(CultureInfo.InvariantCulture),
                                 out _
                             );
                         error = "Player settings could not be saved; the change was not confirmed as persisted.";
@@ -3246,6 +3261,26 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         return true;
     }
 
+    private static bool TryGetSavedLureNumericSetting(string settingName, out int value)
+    {
+        var lure = PlayerConfig.Profile.Lure;
+        value = settingName switch
+        {
+            "stayAtCenterForSeconds" => lure.StayAtCenterForSeconds,
+            "numPartyMemberDead" => lure.NumPartyMemberDead,
+            "numPartyMember" => lure.NumPartyMember,
+            "numMonsterType" => lure.NumMonsterType,
+            "numPartyMembersOnSpot" => lure.NumPartyMembersOnSpot,
+            _ => 0,
+        };
+        return settingName
+            is "stayAtCenterForSeconds"
+                or "numPartyMemberDead"
+                or "numPartyMember"
+                or "numMonsterType"
+                or "numPartyMembersOnSpot";
+    }
+
     private static bool TryGetSavedBooleanSetting(string command, string settingName, out bool value)
     {
         value = false;
@@ -3352,7 +3387,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
     private static bool TryApplyPlayerSetting(string command, string settingName, string value, out string error)
     {
         error = string.Empty;
-        bool boolValue;
+        var boolValue = false;
         decimal number;
         var profile = PlayerConfig.Profile;
 
@@ -3373,15 +3408,75 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     and not "stopIfNumPartyMember"
                     and not "stopIfNumMonsterType"
                     and not "stopIfNumPartyMembersOnSpot"
+                    and not "stayAtCenterForSeconds"
+                    and not "numPartyMemberDead"
+                    and not "numPartyMember"
+                    and not "numMonsterType"
+                    and not "numPartyMembersOnSpot"
             )
             {
                 error = "Lure setting is not allowlisted.";
                 return false;
             }
-            if (!bool.TryParse(value, out boolValue))
+            var booleanSetting =
+                settingName
+                is "walkRandomly"
+                    or "stayAtCenter"
+                    or "stayAtCenterForN"
+                    or "useSpeedDrug"
+                    or "useHowlingShout"
+                    or "useNormalAttack"
+                    or "noHowlingAtCenter"
+                    or "useAttackingSkills"
+                    or "stopIfNumPartyMemberDead"
+                    or "stopIfNumPartyMember"
+                    or "stopIfNumMonsterType"
+                    or "stopIfNumPartyMembersOnSpot";
+            if (booleanSetting && !bool.TryParse(value, out boolValue))
             {
                 error = "value must be true or false.";
                 return false;
+            }
+            if (!booleanSetting)
+            {
+                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var numericValue))
+                {
+                    error = "Lure numeric setting must be an integer.";
+                    return false;
+                }
+                var (minimum, maximum) = settingName switch
+                {
+                    "stayAtCenterForSeconds" => (1, 100),
+                    "numPartyMemberDead" => (1, 8),
+                    "numPartyMember" => (1, 8),
+                    "numMonsterType" => (0, 100),
+                    "numPartyMembersOnSpot" => (1, 8),
+                    _ => (1, 0),
+                };
+                if (numericValue < minimum || numericValue > maximum)
+                {
+                    error = "Lure numeric setting is outside the old-window control range.";
+                    return false;
+                }
+                switch (settingName)
+                {
+                    case "stayAtCenterForSeconds":
+                        lure.StayAtCenterForSeconds = numericValue;
+                        break;
+                    case "numPartyMemberDead":
+                        lure.NumPartyMemberDead = numericValue;
+                        break;
+                    case "numPartyMember":
+                        lure.NumPartyMember = numericValue;
+                        break;
+                    case "numMonsterType":
+                        lure.NumMonsterType = numericValue;
+                        break;
+                    case "numPartyMembersOnSpot":
+                        lure.NumPartyMembersOnSpot = numericValue;
+                        break;
+                }
+                return true;
             }
             switch (settingName)
             {
