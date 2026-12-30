@@ -100,6 +100,7 @@ public partial class Main : DoubleBufferedControl
             return;
 
         _loadingConfig = true;
+        PopulateRouteListComboBox();
         checkAttackThiefNpc.Checked = TradeConfig.AttackThiefNpcs;
         checkAttackThiefPlayers.Checked = TradeConfig.AttackThiefPlayers;
         checkCastBuffs.Checked = TradeConfig.CastBuffs;

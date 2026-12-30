@@ -250,6 +250,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTradeSetting --setting buyGoods --value false
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTradeSetting --setting buyGoodsQuantity --value 24
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTradeSetting --setting maxTransportDistance --value 50
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTradeSetting --setting selectedRouteListIndex --value 0
 # On a disposable profile only, after recording the original trace mode/name in the old UI.
 # The client prompts for one exact visible non-self player's name and does not print it afterward.
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command setTradeSetting --setting tracePlayerName

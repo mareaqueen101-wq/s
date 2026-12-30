@@ -2968,12 +2968,21 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         else if (hasPreviousLureRarity)
                             TryApplyPlayerSetting(command, settingName, previousLureRarity, out _);
                         else if (hasPreviousTradeNumericSetting)
-                            TryApplyPlayerSetting(
-                                command,
-                                settingName,
-                                previousTradeNumericSetting.ToString(CultureInfo.InvariantCulture),
-                                out _
-                            );
+                        {
+                            var trade = PlayerConfig.Profile.Trade;
+                            switch (settingName)
+                            {
+                                case "buyGoodsQuantity":
+                                    trade.BuyGoodsQuantity = previousTradeNumericSetting;
+                                    break;
+                                case "maxTransportDistance":
+                                    trade.MaxTransportDistance = previousTradeNumericSetting;
+                                    break;
+                                case "selectedRouteListIndex":
+                                    trade.SelectedRouteListIndex = previousTradeNumericSetting;
+                                    break;
+                            }
+                        }
                         else if (hasPreviousTradeTraceSettings)
                         {
                             PlayerConfig.Profile.Trade.TracePlayerName = previousTradeTracePlayerName;
@@ -3332,9 +3341,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             "buyGoodsQuantity" => trade.BuyGoodsQuantity,
             "maxTransportDistance" => trade.MaxTransportDistance,
+            "selectedRouteListIndex" => trade.SelectedRouteListIndex,
             _ => 0,
         };
-        return settingName is "buyGoodsQuantity" or "maxTransportDistance";
+        return settingName is "buyGoodsQuantity" or "maxTransportDistance" or "selectedRouteListIndex";
     }
 
     private static bool TryGetSavedLureRaritySetting(string settingName, out string value)
@@ -3618,6 +3628,33 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     lure.StopIfNumPartyMembersOnSpot = boolValue;
                     break;
             }
+            return true;
+        }
+
+        if (command == "setTradeSetting" && settingName == "selectedRouteListIndex")
+        {
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var routeIndex))
+            {
+                error = "Trade route selection must be an integer index.";
+                return false;
+            }
+            var routeList = profile.Trade.RouteScriptList;
+            var routeScripts = profile.Trade.RouteScripts;
+            var routeNames = routeScripts?.Keys.ToArray();
+            if (
+                routeList == null
+                || routeNames == null
+                || routeIndex < 0
+                || routeIndex >= routeList.Count
+                || routeIndex >= routeNames.Length
+                || !string.Equals(routeList[routeIndex], routeNames[routeIndex], StringComparison.Ordinal)
+                || !routeScripts.ContainsKey(routeList[routeIndex])
+            )
+            {
+                error = "Trade route selection is not a current, consistent old-window list.";
+                return false;
+            }
+            profile.Trade.SelectedRouteListIndex = routeIndex;
             return true;
         }
 

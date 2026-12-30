@@ -2105,6 +2105,14 @@ public sealed class BridgePipeIntegrationTests
             "setTradeSetting",
             new() { ["setting"] = "maxTransportDistance", ["value"] = "50" }
         );
+        using var tradeRouteList = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "selectedRouteListIndex", ["value"] = "1" }
+        );
+        using var invalidTradeRouteList = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "selectedRouteListIndex", ["value"] = "3" }
+        );
         using var invalidTradeQuantity = await client.SendCommandAsync(
             "setTradeSetting",
             new() { ["setting"] = "buyGoodsQuantity", ["value"] = "1000000" }
@@ -2156,6 +2164,8 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(IsSuccess(traceTarget.RootElement));
         Assert.True(IsSuccess(tradeQuantity.RootElement));
         Assert.True(IsSuccess(tradeDistance.RootElement));
+        Assert.True(IsSuccess(tradeRouteList.RootElement));
+        Assert.False(IsSuccess(invalidTradeRouteList.RootElement));
         Assert.False(IsSuccess(invalidTradeQuantity.RootElement));
         Assert.DoesNotContain("TradeTarget", traceTarget.RootElement.GetRawText(), StringComparison.Ordinal);
         Assert.Equal("TradeTarget", harness.Runtime.LastTradeTraceTarget);
@@ -2177,6 +2187,15 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
         Assert.Equal("24", harness.Runtime.PlayerSettings["setTradeSetting.buyGoodsQuantity"]);
         Assert.Equal("50", harness.Runtime.PlayerSettings["setTradeSetting.maxTransportDistance"]);
+        Assert.Equal("1", harness.Runtime.PlayerSettings["setTradeSetting.selectedRouteListIndex"]);
+        harness.Runtime.ConfigurationFailure = new IOException("fake player config save failure");
+        using var routeSaveFailure = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "selectedRouteListIndex", ["value"] = "2" }
+        );
+        Assert.False(IsSuccess(routeSaveFailure.RootElement));
+        Assert.Equal("1", harness.Runtime.PlayerSettings["setTradeSetting.selectedRouteListIndex"]);
+        harness.Runtime.ConfigurationFailure = null;
 
         harness.Runtime.BotRunning = true;
         using var wrongState = await client.SendCommandAsync(
@@ -4690,6 +4709,7 @@ public sealed class BridgePipeIntegrationTests
                             "sellGoods",
                             "buyGoodsQuantity",
                             "maxTransportDistance",
+                            "selectedRouteListIndex",
                         },
                         _ => new[] { "expAutoShare", "itemAutoShare", "allowInvitations" },
                     };
@@ -4730,7 +4750,8 @@ public sealed class BridgePipeIntegrationTests
                                 or "numPartyMembersOnSpot"
                                 or "radius";
                     var isTradeNumericSetting =
-                        command == "setTradeSetting" && settingName is "buyGoodsQuantity" or "maxTransportDistance";
+                        command == "setTradeSetting"
+                        && settingName is "buyGoodsQuantity" or "maxTransportDistance" or "selectedRouteListIndex";
                     if (isLureNumericSetting || isTradeNumericSetting)
                     {
                         if (
@@ -4748,6 +4769,7 @@ public sealed class BridgePipeIntegrationTests
                             "radius" => (0, 100),
                             "buyGoodsQuantity" => (0, 999999),
                             "maxTransportDistance" => (1, 100),
+                            "selectedRouteListIndex" => (0, 2),
                             _ => (1, 8),
                         };
                         if (number < minimum || number > maximum)
