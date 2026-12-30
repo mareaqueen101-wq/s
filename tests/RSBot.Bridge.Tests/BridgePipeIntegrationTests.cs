@@ -2066,6 +2066,29 @@ public sealed class BridgePipeIntegrationTests
             "setLureSetting",
             new() { ["setting"] = "useSpeedDrug", ["value"] = "true" }
         );
+        foreach (
+            var setting in new[]
+            {
+                "walkRandomly",
+                "stayAtCenter",
+                "stayAtCenterForN",
+                "useHowlingShout",
+                "noHowlingAtCenter",
+                "useAttackingSkills",
+                "stopIfNumPartyMemberDead",
+                "stopIfNumPartyMember",
+                "stopIfNumMonsterType",
+                "stopIfNumPartyMembersOnSpot",
+            }
+        )
+        {
+            using var toggle = await client.SendCommandAsync(
+                "setLureSetting",
+                new() { ["setting"] = setting, ["value"] = "true" }
+            );
+            Assert.True(IsSuccess(toggle.RootElement), setting);
+            Assert.Equal("true", harness.Runtime.PlayerSettings[$"setLureSetting.{setting}"]);
+        }
         using var trade = await client.SendCommandAsync(
             "setTradeSetting",
             new() { ["setting"] = "buyGoods", ["value"] = "false" }
@@ -4641,8 +4664,18 @@ public sealed class BridgePipeIntegrationTests
                     {
                         "setLureSetting" => new[]
                         {
+                            "walkRandomly",
+                            "stayAtCenter",
+                            "stayAtCenterForN",
                             "useSpeedDrug",
+                            "useHowlingShout",
                             "useNormalAttack",
+                            "noHowlingAtCenter",
+                            "useAttackingSkills",
+                            "stopIfNumPartyMemberDead",
+                            "stopIfNumPartyMember",
+                            "stopIfNumMonsterType",
+                            "stopIfNumPartyMembersOnSpot",
                             "stayAtCenterForSeconds",
                             "numPartyMemberDead",
                             "numPartyMember",
