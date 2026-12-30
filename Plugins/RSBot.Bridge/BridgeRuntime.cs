@@ -457,6 +457,9 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 case "invitePartyMember":
                     return await InvitePartyMemberAsync(settingName, token).ConfigureAwait(false);
 
+                case "setLureCenter":
+                    return await SetLureCenterAsync(token).ConfigureAwait(false);
+
                 case "setTrainingSetting":
                 case "setSkillSetting":
                 case "setProtectionSetting":
@@ -2757,6 +2760,79 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             operation,
                             codeName,
                             pickOnlyCharacter = operation == "addCharacter",
+                        }
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SetLureCenterAsync(CancellationToken token)
+    {
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    var player = Game.Player;
+                    if (
+                        !Game.Ready
+                        || player == null
+                        || Kernel.Proxy?.IsConnectedToAgentserver != true
+                        || Kernel.Bot?.Running != false
+                        || player.State?.LifeState != RSBot.Core.Objects.LifeState.Alive
+                        || player.Exchanging
+                        || player.Untouchable
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A connected living character with the bot stopped is required to set the Lure center."
+                        );
+
+                    var currentPosition = player.Position;
+                    var currentArea = PlayerConfig.Profile.Lure.Area;
+                    if (
+                        currentArea == null
+                        || currentArea.Radius is < 0 or > 100
+                        || currentPosition.Region.Id == 0
+                        || !float.IsFinite(currentPosition.XOffset)
+                        || !float.IsFinite(currentPosition.YOffset)
+                        || !float.IsFinite(currentPosition.ZOffset)
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Current Lure area or character position is invalid."
+                        );
+
+                    var previousArea = currentArea;
+                    PlayerConfig.Profile.Lure.Area = new RSBot.Core.PlayerConfigProfile.TrainingAreaConfig
+                    {
+                        Name = "Lure",
+                        Region = currentPosition.Region.Id,
+                        X = currentPosition.XOffset,
+                        Y = currentPosition.YOffset,
+                        Z = currentPosition.ZOffset,
+                        Radius = currentArea.Radius,
+                        IsActive = currentArea.IsActive,
+                    };
+                    if (!PlayerConfig.TrySave())
+                    {
+                        PlayerConfig.Profile.Lure.Area = previousArea;
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Lure center could not be saved; prior settings were restored."
+                        );
+                    }
+
+                    EventManager.FireEvent("OnBridgeLureSettingsChanged");
+                    return new BridgeCommandResult(
+                        true,
+                        data: new
+                        {
+                            set = true,
+                            region = currentPosition.Region.Id,
+                            x = currentPosition.XOffset,
+                            y = currentPosition.YOffset,
+                            radius = currentArea.Radius,
                         }
                     );
                 },

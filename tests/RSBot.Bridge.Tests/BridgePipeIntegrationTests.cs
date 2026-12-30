@@ -1995,11 +1995,14 @@ public sealed class BridgePipeIntegrationTests
             "setLureSetting",
             new() { ["setting"] = "useNormalAttack", ["value"] = "yes" }
         );
+        using var lureCenter = await client.SendCommandAsync("setLureCenter");
 
         Assert.True(IsSuccess(lure.RootElement));
         Assert.True(IsSuccess(trade.RootElement));
         Assert.False(IsSuccess(hidden.RootElement));
         Assert.False(IsSuccess(invalidBoolean.RootElement));
+        Assert.True(IsSuccess(lureCenter.RootElement));
+        Assert.Equal(1, harness.Runtime.LureCenterSetCalls);
         Assert.Equal("true", harness.Runtime.PlayerSettings["setLureSetting.useSpeedDrug"]);
         Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
 
@@ -2009,6 +2012,9 @@ public sealed class BridgePipeIntegrationTests
             new() { ["setting"] = "sellGoods", ["value"] = "false" }
         );
         Assert.False(IsSuccess(wrongState.RootElement));
+        using var wrongLureCenterState = await client.SendCommandAsync("setLureCenter");
+        Assert.False(IsSuccess(wrongLureCenterState.RootElement));
+        Assert.Equal(1, harness.Runtime.LureCenterSetCalls);
     }
 
     [Fact]
@@ -3669,6 +3675,7 @@ public sealed class BridgePipeIntegrationTests
         public string LastManagedCharacter { get; private set; }
         public int ManagedProfileSelectionCalls { get; private set; }
         public bool ManagedCharacterActive { get; set; }
+        public int LureCenterSetCalls { get; private set; }
         public Dictionary<string, string> ManagedCharacterProfiles { get; } =
             new(StringComparer.Ordinal) { ["ManagedOne"] = "Default" };
         public HashSet<string> ManagedProfileNames { get; } = new(StringComparer.Ordinal) { "Default", "Alternate" };
@@ -4441,6 +4448,13 @@ public sealed class BridgePipeIntegrationTests
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                     );
+                case "setLureCenter":
+                    if (!CharacterLoaded || BotRunning)
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Character or bot state is invalid.")
+                        );
+                    LureCenterSetCalls++;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { set = true }));
                 case "setLureSetting":
                 case "setTradeSetting":
                 case "setPartySetting":
