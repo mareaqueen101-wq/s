@@ -310,6 +310,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         {
             switch (command)
             {
+                case "prepareProfileDelete":
+                    return await PrepareProfileDeleteAsync(profileName, settingValue, token).ConfigureAwait(false);
+
+                case "deleteProfile":
+                    return await DeleteProfileAsync(profileName, settingValue, token).ConfigureAwait(false);
+
                 case "createProfile":
                     return await InvokeConfigurationOnUiAsync(
                             () =>
@@ -1237,6 +1243,98 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 token
             )
             .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> PrepareProfileDeleteAsync(
+        string profileName,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (
+            !ProfileManager.IsValidProfileName(profileName)
+            || unexpectedValue != null
+            || InstanceRuntimeContext.IsIsolated
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "An exact unselected profile is required; profile deletion is unavailable in an isolated instance."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Prepare(
+                        "profileDelete",
+                        profileName,
+                        1,
+                        () => GetProfileDeleteFingerprint(profileName)
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> DeleteProfileAsync(
+        string profileName,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            !ProfileManager.IsValidProfileName(profileName)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+            || InstanceRuntimeContext.IsIsolated
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "An exact unselected profile and confirmation ID are required."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "profileDelete",
+                        profileName,
+                        1,
+                        () => GetProfileDeleteFingerprint(profileName),
+                        () =>
+                        {
+                            if (!ProfileManager.TryRemoveUnselected(profileName))
+                                throw new InvalidOperationException("Profile removal was rejected.");
+                        }
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static string GetProfileDeleteFingerprint(string profileName)
+    {
+        if (InstanceRuntimeContext.IsIsolated || !ProfileManager.IsValidProfileName(profileName))
+            return null;
+
+        var selectedProfile = ProfileManager.SelectedProfile;
+        var profiles = ProfileManager.Profiles;
+        var matching = profiles.FirstOrDefault(profile =>
+            string.Equals(profile, profileName, StringComparison.OrdinalIgnoreCase)
+        );
+        if (
+            matching == null
+            || !string.Equals(matching, profileName, StringComparison.Ordinal)
+            || string.Equals(matching, "Default", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(matching, selectedProfile, StringComparison.OrdinalIgnoreCase)
+        )
+            return null;
+
+        var data = new StringBuilder(256);
+        AppendFingerprintPart(data, selectedProfile ?? string.Empty);
+        AppendFingerprintPart(data, matching);
+        foreach (var profile in profiles.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+            AppendFingerprintPart(data, profile);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
     }
 
     private async Task<BridgeCommandResult> PrepareQuestAbandonAsync(

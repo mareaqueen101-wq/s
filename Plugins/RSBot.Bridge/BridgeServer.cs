@@ -481,7 +481,8 @@ internal sealed class BridgeServer : IDisposable
                     {
                         "selectCharacter" => new[] { "characterName" },
                         "submitPromptResponse" => new[] { "promptId", "response" },
-                        "createProfile" or "selectProfile" => new[] { "profileName" },
+                        "createProfile" or "selectProfile" or "prepareProfileDelete" => new[] { "profileName" },
+                        "deleteProfile" => new[] { "profileName", "value" },
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
@@ -689,6 +690,8 @@ internal sealed class BridgeServer : IDisposable
                         command
                         is "createProfile"
                             or "selectProfile"
+                            or "prepareProfileDelete"
+                            or "deleteProfile"
                             or "selectBotbase"
                             or "setProfileDialogPreference"
                             or "setGeneralSetting"
@@ -797,7 +800,7 @@ internal sealed class BridgeServer : IDisposable
                     }
 
                     if (
-                        command is "createProfile" or "selectProfile"
+                        (command is "createProfile" or "selectProfile" or "prepareProfileDelete" or "deleteProfile")
                         && (
                             string.IsNullOrWhiteSpace(profileName)
                             || profileName.Length > 64
@@ -992,6 +995,27 @@ internal sealed class BridgeServer : IDisposable
                                     command,
                                     false,
                                     error: "setting must be start or stop and value an exact managed character name."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "deleteProfile"
+                        && (
+                            settingValue == null
+                            || settingValue.Length != 32
+                            || settingValue.Any(character => !Uri.IsHexDigit(character))
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "value must be the prepareProfileDelete confirmation ID."
                                 )
                             )
                             .ConfigureAwait(false);
@@ -1292,6 +1316,8 @@ internal sealed class BridgeServer : IDisposable
                         command.Command
                         is "createProfile"
                             or "selectProfile"
+                            or "prepareProfileDelete"
+                            or "deleteProfile"
                             or "selectBotbase"
                             or "setProfileDialogPreference"
                             or "setGeneralSetting"

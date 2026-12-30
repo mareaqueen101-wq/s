@@ -1023,6 +1023,87 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.QuestAbandonCalls);
     }
 
+    [Fact]
+    public async Task ProfileDeleteConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var missing = await client.SendCommandAsync("deleteProfile", new() { ["profileName"] = "TestProfile" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.ProfileDeleteCalls);
+
+        using var unknown = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = new string('0', 32) }
+        );
+        Assert.False(IsSuccess(unknown.RootElement));
+        Assert.Equal(0, harness.Runtime.ProfileDeleteCalls);
+
+        var mismatchedId = await PrepareProfileDeleteId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "Default", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        using var mismatchedReplay = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatchedReplay.RootElement));
+        Assert.Equal(0, harness.Runtime.ProfileDeleteCalls);
+
+        var changedId = await PrepareProfileDeleteId(client);
+        harness.Runtime.SelectedProfile = "TestProfile";
+        using var changedState = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changedState.RootElement));
+        Assert.Equal(0, harness.Runtime.ProfileDeleteCalls);
+        harness.Runtime.SelectedProfile = "Default";
+
+        var expiredId = await PrepareProfileDeleteId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.ProfileDeleteCalls);
+
+        var validId = await PrepareProfileDeleteId(client);
+        using var duplicatePrepare = await client.SendCommandAsync(
+            "prepareProfileDelete",
+            new() { ["profileName"] = "TestProfile" }
+        );
+        Assert.False(IsSuccess(duplicatePrepare.RootElement));
+        using var deleted = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = validId }
+        );
+        Assert.True(IsSuccess(deleted.RootElement));
+        Assert.Equal(1, harness.Runtime.ProfileDeleteCalls);
+        Assert.DoesNotContain("TestProfile", harness.Runtime.Profiles);
+
+        using var reused = await client.SendCommandAsync(
+            "deleteProfile",
+            new() { ["profileName"] = "TestProfile", ["value"] = validId }
+        );
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.ProfileDeleteCalls);
+    }
+
+    private static async Task<string> PrepareProfileDeleteId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync(
+            "prepareProfileDelete",
+            new() { ["profileName"] = "TestProfile" }
+        );
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
     private static async Task<string> PrepareQuestAbandonId(PipeTestClient client)
     {
         using var prepared = await client.SendCommandAsync("prepareQuestAbandon", new() { ["setting"] = "9001" });
@@ -1179,7 +1260,7 @@ public sealed class BridgePipeIntegrationTests
         using var created = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
         using var duplicate = await client.SendCommandAsync("createProfile", new() { ["profileName"] = "BridgeTest" });
         using var profileAfterCreate = await client.SendCommandAsync("getProfileStatus");
-        using var deleteDisabled = await client.SendCommandAsync(
+        using var missingDeleteConfirmation = await client.SendCommandAsync(
             "deleteProfile",
             new() { ["profileName"] = "BridgeTest" }
         );
@@ -1214,7 +1295,7 @@ public sealed class BridgePipeIntegrationTests
             "Default",
             profileAfterCreate.RootElement.GetProperty("data").GetProperty("selectedProfile").GetString()
         );
-        Assert.False(IsSuccess(deleteDisabled.RootElement));
+        Assert.False(IsSuccess(missingDeleteConfirmation.RootElement));
         Assert.Contains("BridgeTest", harness.Runtime.Profiles);
         Assert.True(IsSuccess(selected.RootElement));
         Assert.True(IsSuccess(selectedAgain.RootElement));
@@ -2814,15 +2895,16 @@ public sealed class BridgePipeIntegrationTests
     private sealed class FakeBridgeRuntime : IBridgeRuntime
     {
         private DateTimeOffset _confirmationNow = DateTimeOffset.UtcNow;
-        private readonly BridgeDestructiveConfirmationFlow _questAbandonFlow;
+        private readonly BridgeDestructiveConfirmationFlow _destructiveConfirmationFlow;
         private bool _questActive = true;
         public string QuestStateFingerprint { get; set; } = "quest-state-initial";
         public bool ChangeQuestStateAfterNextFingerprintRead { get; set; }
         public int QuestAbandonCalls { get; private set; }
+        public int ProfileDeleteCalls { get; private set; }
 
         public FakeBridgeRuntime()
         {
-            _questAbandonFlow = new BridgeDestructiveConfirmationFlow(
+            _destructiveConfirmationFlow = new BridgeDestructiveConfirmationFlow(
                 new BridgeConfirmationStore(() => _confirmationNow)
             );
         }
@@ -2840,6 +2922,20 @@ public sealed class BridgePipeIntegrationTests
                 QuestStateFingerprint += "-changed";
             }
             return current;
+        }
+
+        private string ReadProfileDeleteFingerprint(string profileName)
+        {
+            var target = Profiles.FirstOrDefault(profile =>
+                string.Equals(profile, profileName, StringComparison.OrdinalIgnoreCase)
+            );
+            if (
+                target == null
+                || string.Equals(target, "Default", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(target, SelectedProfile, StringComparison.OrdinalIgnoreCase)
+            )
+                return null;
+            return $"{SelectedProfile}|{string.Join("|", Profiles.OrderBy(profile => profile, StringComparer.OrdinalIgnoreCase))}";
         }
 
         public bool AgentConnected { get; set; } = true;
@@ -3296,6 +3392,31 @@ public sealed class BridgePipeIntegrationTests
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { accepted = true, targetName = settingName })
                     );
+                case "prepareProfileDelete":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare(
+                            "profileDelete",
+                            profileName,
+                            1,
+                            () => ReadProfileDeleteFingerprint(profileName)
+                        )
+                    );
+                case "deleteProfile":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Execute(
+                            settingValue,
+                            "profileDelete",
+                            profileName,
+                            1,
+                            () => ReadProfileDeleteFingerprint(profileName),
+                            () =>
+                            {
+                                if (!Profiles.Remove(profileName))
+                                    throw new InvalidOperationException("Profile removal rejected.");
+                                ProfileDeleteCalls++;
+                            }
+                        )
+                    );
                 case "createProfile":
                     if (
                         !ProfileManager.IsValidProfileName(profileName)
@@ -3390,7 +3511,7 @@ public sealed class BridgePipeIntegrationTests
                     )
                         return Task.FromResult(new BridgeCommandResult(false, error: "Quest is not active."));
                     return Task.FromResult(
-                        _questAbandonFlow.Prepare(
+                        _destructiveConfirmationFlow.Prepare(
                             "questAbandon",
                             prepareQuestId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                             1,
@@ -3401,7 +3522,7 @@ public sealed class BridgePipeIntegrationTests
                     if (!uint.TryParse(settingName, out var abandonQuestId))
                         return Task.FromResult(new BridgeCommandResult(false, error: "Quest ID is invalid."));
                     return Task.FromResult(
-                        _questAbandonFlow.Execute(
+                        _destructiveConfirmationFlow.Execute(
                             settingValue,
                             "questAbandon",
                             abandonQuestId.ToString(System.Globalization.CultureInfo.InvariantCulture),
