@@ -2090,6 +2090,22 @@ public sealed class BridgePipeIntegrationTests
             "setLureSetting",
             new() { ["setting"] = "numMonsterType", ["value"] = "4.5" }
         );
+        using var lureRadius = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "radius", ["value"] = "35" }
+        );
+        using var monsterRarity = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "selectedMonsterType", ["value"] = "Champion" }
+        );
+        using var invalidMonsterRarity = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "selectedMonsterType", ["value"] = "champion" }
+        );
+        using var invalidLureRadius = await client.SendCommandAsync(
+            "setLureSetting",
+            new() { ["setting"] = "radius", ["value"] = "101" }
+        );
 
         Assert.True(IsSuccess(lure.RootElement));
         Assert.True(IsSuccess(trade.RootElement));
@@ -2099,9 +2115,14 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(IsSuccess(numericLure.RootElement));
         Assert.False(IsSuccess(outOfRangeLure.RootElement));
         Assert.False(IsSuccess(fractionalLure.RootElement));
+        Assert.True(IsSuccess(lureRadius.RootElement));
+        Assert.True(IsSuccess(monsterRarity.RootElement));
+        Assert.False(IsSuccess(invalidMonsterRarity.RootElement));
+        Assert.False(IsSuccess(invalidLureRadius.RootElement));
         Assert.Equal(1, harness.Runtime.LureCenterSetCalls);
         Assert.Equal("true", harness.Runtime.PlayerSettings["setLureSetting.useSpeedDrug"]);
         Assert.Equal("45", harness.Runtime.PlayerSettings["setLureSetting.stayAtCenterForSeconds"]);
+        Assert.Equal("35", harness.Runtime.PlayerSettings["setLureSetting.radius"]);
         Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
 
         harness.Runtime.BotRunning = true;
@@ -4576,6 +4597,8 @@ public sealed class BridgePipeIntegrationTests
                             "numPartyMember",
                             "numMonsterType",
                             "numPartyMembersOnSpot",
+                            "radius",
+                            "selectedMonsterType",
                         },
                         "setTradeSetting" => new[] { "buyGoods", "sellGoods" },
                         _ => new[] { "expAutoShare", "itemAutoShare", "allowInvitations" },
@@ -4584,6 +4607,29 @@ public sealed class BridgePipeIntegrationTests
                         return Task.FromResult(
                             new BridgeCommandResult(false, error: "Setting is not allowlisted or value is invalid.")
                         );
+                    if (command == "setLureSetting" && settingName == "selectedMonsterType")
+                    {
+                        if (
+                            settingValue
+                            is not (
+                                "General"
+                                or "Champion"
+                                or "Giant"
+                                or "GeneralParty"
+                                or "ChampionParty"
+                                or "GiantParty"
+                                or "Elite"
+                                or "EliteStrong"
+                                or "Unique"
+                                or "Event"
+                            )
+                        )
+                            return Task.FromResult(new BridgeCommandResult(false, error: "Monster rarity is invalid."));
+                        PlayerSettings[$"{command}.{settingName}"] = settingValue;
+                        return Task.FromResult(
+                            new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                        );
+                    }
                     if (
                         command == "setLureSetting"
                         && settingName
@@ -4592,6 +4638,7 @@ public sealed class BridgePipeIntegrationTests
                                 or "numPartyMember"
                                 or "numMonsterType"
                                 or "numPartyMembersOnSpot"
+                                or "radius"
                     )
                     {
                         if (
@@ -4606,6 +4653,7 @@ public sealed class BridgePipeIntegrationTests
                             "numPartyMemberDead" => (1, 8),
                             "numPartyMember" => (1, 8),
                             "numMonsterType" => (0, 100),
+                            "radius" => (0, 100),
                             _ => (1, 8),
                         };
                         if (number < minimum || number > maximum)

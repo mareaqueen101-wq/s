@@ -2876,6 +2876,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         var hasPreviousBooleanSetting = false;
         var previousLureNumericSetting = 0;
         var hasPreviousLureNumericSetting = false;
+        var previousLureRarity = string.Empty;
+        var hasPreviousLureRarity = false;
         var dispatch = await InvokeOnUiAsync(
                 () =>
                 {
@@ -2901,6 +2903,11 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             !hasPreviousBooleanSetting
                             && command == "setLureSetting"
                             && TryGetSavedLureNumericSetting(settingName, out previousLureNumericSetting);
+                        hasPreviousLureRarity =
+                            !hasPreviousBooleanSetting
+                            && !hasPreviousLureNumericSetting
+                            && command == "setLureSetting"
+                            && TryGetSavedLureRaritySetting(settingName, out previousLureRarity);
                     }
 
                     var applied = command switch
@@ -2941,6 +2948,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                                 previousLureNumericSetting.ToString(CultureInfo.InvariantCulture),
                                 out _
                             );
+                        else if (hasPreviousLureRarity)
+                            TryApplyPlayerSetting(command, settingName, previousLureRarity, out _);
                         error = "Player settings could not be saved; the change was not confirmed as persisted.";
                         return new UiActionResult(translationFound: true);
                     }
@@ -3274,14 +3283,26 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             "numPartyMember" => lure.NumPartyMember,
             "numMonsterType" => lure.NumMonsterType,
             "numPartyMembersOnSpot" => lure.NumPartyMembersOnSpot,
+            "radius" when lure.Area != null => lure.Area.Radius,
             _ => 0,
         };
         return settingName
-            is "stayAtCenterForSeconds"
-                or "numPartyMemberDead"
-                or "numPartyMember"
-                or "numMonsterType"
-                or "numPartyMembersOnSpot";
+                is "stayAtCenterForSeconds"
+                    or "numPartyMemberDead"
+                    or "numPartyMember"
+                    or "numMonsterType"
+                    or "numPartyMembersOnSpot"
+            || settingName == "radius" && lure.Area != null;
+    }
+
+    private static bool TryGetSavedLureRaritySetting(string settingName, out string value)
+    {
+        value = string.Empty;
+        if (settingName != "selectedMonsterType")
+            return false;
+
+        value = PlayerConfig.Profile.Lure.SelectedMonsterType.ToString();
+        return true;
     }
 
     private static bool TryGetSavedBooleanSetting(string command, string settingName, out bool value)
@@ -3416,6 +3437,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     and not "numPartyMember"
                     and not "numMonsterType"
                     and not "numPartyMembersOnSpot"
+                    and not "radius"
+                    and not "selectedMonsterType"
             )
             {
                 error = "Lure setting is not allowlisted.";
@@ -3440,6 +3463,30 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 error = "value must be true or false.";
                 return false;
             }
+            if (settingName == "selectedMonsterType")
+            {
+                var selectedRarity = value switch
+                {
+                    "General" => RSBot.Core.Objects.MonsterRarity.General,
+                    "Champion" => RSBot.Core.Objects.MonsterRarity.Champion,
+                    "Giant" => RSBot.Core.Objects.MonsterRarity.Giant,
+                    "GeneralParty" => RSBot.Core.Objects.MonsterRarity.GeneralParty,
+                    "ChampionParty" => RSBot.Core.Objects.MonsterRarity.ChampionParty,
+                    "GiantParty" => RSBot.Core.Objects.MonsterRarity.GiantParty,
+                    "Elite" => RSBot.Core.Objects.MonsterRarity.Elite,
+                    "EliteStrong" => RSBot.Core.Objects.MonsterRarity.EliteStrong,
+                    "Unique" => RSBot.Core.Objects.MonsterRarity.Unique,
+                    "Event" => RSBot.Core.Objects.MonsterRarity.Event,
+                    _ => (RSBot.Core.Objects.MonsterRarity?)null,
+                };
+                if (!selectedRarity.HasValue)
+                {
+                    error = "Lure monster rarity is not on the old-window allowlist.";
+                    return false;
+                }
+                lure.SelectedMonsterType = selectedRarity.Value;
+                return true;
+            }
             if (!booleanSetting)
             {
                 if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var numericValue))
@@ -3454,6 +3501,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     "numPartyMember" => (1, 8),
                     "numMonsterType" => (0, 100),
                     "numPartyMembersOnSpot" => (1, 8),
+                    "radius" => (0, 100),
                     _ => (1, 0),
                 };
                 if (numericValue < minimum || numericValue > maximum)
@@ -3477,6 +3525,14 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                         break;
                     case "numPartyMembersOnSpot":
                         lure.NumPartyMembersOnSpot = numericValue;
+                        break;
+                    case "radius":
+                        if (lure.Area == null)
+                        {
+                            error = "A configured Lure area is required to set its radius.";
+                            return false;
+                        }
+                        lure.Area.Radius = numericValue;
                         break;
                 }
                 return true;
