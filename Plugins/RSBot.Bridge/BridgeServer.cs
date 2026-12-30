@@ -489,11 +489,12 @@ internal sealed class BridgeServer : IDisposable
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
                         "selectTarget" => new[] { "setting" },
-                        "moveCharacter" or "castSkill" or "castAttackSkill" or "multiCharacterAction" => new[]
-                        {
-                            "setting",
-                            "value",
-                        },
+                        "moveCharacter"
+                        or "castSkill"
+                        or "castAttackSkill"
+                        or "multiCharacterAction"
+                        or "prepareQuestAbandon"
+                        or "abandonQuest" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -703,6 +704,8 @@ internal sealed class BridgeServer : IDisposable
                             or "castSkill"
                             or "castAttackSkill"
                             or "multiCharacterAction"
+                            or "prepareQuestAbandon"
+                            or "abandonQuest"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
@@ -995,6 +998,40 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        (command is "prepareQuestAbandon" or "abandonQuest")
+                        && (
+                            !uint.TryParse(
+                                settingName,
+                                NumberStyles.None,
+                                CultureInfo.InvariantCulture,
+                                out var questId
+                            )
+                            || questId == 0
+                            || (command == "prepareQuestAbandon" && settingValue != null)
+                            || (
+                                command == "abandonQuest"
+                                && (
+                                    settingValue == null
+                                    || settingValue.Length != 32
+                                    || settingValue.Any(character => !Uri.IsHexDigit(character))
+                                )
+                            )
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be a positive quest ID; execute also requires the prepare confirmation ID."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         command == "castAttackSkill"
                         && (
                             !uint.TryParse(
@@ -1111,6 +1148,8 @@ internal sealed class BridgeServer : IDisposable
                                 or "castSkill"
                                 or "castAttackSkill"
                                 or "multiCharacterAction"
+                                or "prepareQuestAbandon"
+                                or "abandonQuest"
                                 or "setQuestTracking"
                                 or "setTrainingArea"
                                 or "setWalkbackScript"
@@ -1128,7 +1167,11 @@ internal sealed class BridgeServer : IDisposable
                             || settingName.Any(char.IsControl)
                             || (
                                 settingValue == null
-                                && command is not "commandCenterAction" and not "castSkill" and not "selectTarget"
+                                && command
+                                    is not "commandCenterAction"
+                                        and not "castSkill"
+                                        and not "selectTarget"
+                                        and not "prepareQuestAbandon"
                             )
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
@@ -1264,6 +1307,8 @@ internal sealed class BridgeServer : IDisposable
                             or "castSkill"
                             or "castAttackSkill"
                             or "multiCharacterAction"
+                            or "prepareQuestAbandon"
+                            or "abandonQuest"
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"

@@ -934,6 +934,86 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task QuestAbandonConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var missing = await client.SendCommandAsync("abandonQuest", new() { ["setting"] = "9001" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        using var unknownId = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = new string('0', 32) }
+        );
+        Assert.False(IsSuccess(unknownId.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        var expiredId = await PrepareQuestAbandonId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        var mismatchedId = await PrepareQuestAbandonId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9002", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        using var mismatchedReplay = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatchedReplay.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        var changedId = await PrepareQuestAbandonId(client);
+        harness.Runtime.QuestStateFingerprint = "changed-before-execute";
+        using var changed = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changed.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        harness.Runtime.QuestStateFingerprint = "fresh-state";
+        var recheckId = await PrepareQuestAbandonId(client);
+        harness.Runtime.ChangeQuestStateAfterNextFingerprintRead = true;
+        using var changedImmediatelyBeforeDispatch = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = recheckId }
+        );
+        Assert.False(IsSuccess(changedImmediatelyBeforeDispatch.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
+
+        var validId = await PrepareQuestAbandonId(client);
+        using var executed = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = validId }
+        );
+        Assert.True(IsSuccess(executed.RootElement));
+        Assert.Equal(1, harness.Runtime.QuestAbandonCalls);
+        using var reused = await client.SendCommandAsync(
+            "abandonQuest",
+            new() { ["setting"] = "9001", ["value"] = validId }
+        );
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.QuestAbandonCalls);
+    }
+
+    private static async Task<string> PrepareQuestAbandonId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync("prepareQuestAbandon", new() { ["setting"] = "9001" });
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
+    [Fact]
     public async Task Stage6SafeReadCommands_ReturnFixedSnapshotsAndBoundedRecentLogs()
     {
         await using var harness = new BridgeHarness();
@@ -2716,6 +2796,35 @@ public sealed class BridgePipeIntegrationTests
 
     private sealed class FakeBridgeRuntime : IBridgeRuntime
     {
+        private DateTimeOffset _confirmationNow = DateTimeOffset.UtcNow;
+        private readonly BridgeDestructiveConfirmationFlow _questAbandonFlow;
+        private bool _questActive = true;
+        public string QuestStateFingerprint { get; set; } = "quest-state-initial";
+        public bool ChangeQuestStateAfterNextFingerprintRead { get; set; }
+        public int QuestAbandonCalls { get; private set; }
+
+        public FakeBridgeRuntime()
+        {
+            _questAbandonFlow = new BridgeDestructiveConfirmationFlow(
+                new BridgeConfirmationStore(() => _confirmationNow)
+            );
+        }
+
+        public void AdvanceConfirmationClock(TimeSpan amount) => _confirmationNow += amount;
+
+        private string ReadQuestFingerprint()
+        {
+            if (!_questActive)
+                return null;
+            var current = QuestStateFingerprint;
+            if (ChangeQuestStateAfterNextFingerprintRead)
+            {
+                ChangeQuestStateAfterNextFingerprintRead = false;
+                QuestStateFingerprint += "-changed";
+            }
+            return current;
+        }
+
         public bool AgentConnected { get; set; } = true;
         public bool BotInitialized { get; set; } = true;
         public bool CharacterLoaded { get; set; } = true;
@@ -3255,6 +3364,38 @@ public sealed class BridgePipeIntegrationTests
                         );
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
+                    );
+                case "prepareQuestAbandon":
+                    if (
+                        !uint.TryParse(settingName, out var prepareQuestId)
+                        || prepareQuestId != 9001
+                        || settingValue != null
+                    )
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Quest is not active."));
+                    return Task.FromResult(
+                        _questAbandonFlow.Prepare(
+                            "questAbandon",
+                            prepareQuestId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            1,
+                            ReadQuestFingerprint
+                        )
+                    );
+                case "abandonQuest":
+                    if (!uint.TryParse(settingName, out var abandonQuestId))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Quest ID is invalid."));
+                    return Task.FromResult(
+                        _questAbandonFlow.Execute(
+                            settingValue,
+                            "questAbandon",
+                            abandonQuestId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            1,
+                            ReadQuestFingerprint,
+                            () =>
+                            {
+                                QuestAbandonCalls++;
+                                _questActive = false;
+                            }
+                        )
                     );
                 case "setQuestTracking":
                     if (!CharacterLoaded)

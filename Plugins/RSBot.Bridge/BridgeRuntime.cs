@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using RSBot.Chat;
@@ -11,6 +13,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
+using RSBot.Core.Objects.Quests;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.Objects.Spawn;
 using RSBot.Core.Plugins;
@@ -177,6 +180,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
     private static readonly TimeSpan UiCallbackTimeout = TimeSpan.FromSeconds(2);
     private readonly SynchronizationContext _uiContext;
     private readonly PartyJoinSelectionStore _partyJoinSelections = new();
+    private readonly BridgeDestructiveConfirmationFlow _destructiveConfirmations = new();
     private object _sessionStatus = new { generalAvailable = false, statusKnown = false };
     private int _shutdownRequested;
 
@@ -362,6 +366,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "prepareQuestAbandon":
+                    return await PrepareQuestAbandonAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "abandonQuest":
+                    return await AbandonQuestAsync(settingName, settingValue, token).ConfigureAwait(false);
 
                 case "setPickupFilter":
                     return await SetPickupFilterAsync(settingName, settingValue, token).ConfigureAwait(false);
@@ -1227,6 +1237,118 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 token
             )
             .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> PrepareQuestAbandonAsync(
+        string questIdText,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (
+            !uint.TryParse(questIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var questId)
+            || questId == 0
+            || unexpectedValue != null
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be a positive active quest ID; value is omitted when preparing."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Prepare(
+                        "questAbandon",
+                        questId.ToString(CultureInfo.InvariantCulture),
+                        1,
+                        () => GetQuestAbandonFingerprint(questId)
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> AbandonQuestAsync(
+        string questIdText,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            !uint.TryParse(questIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var questId)
+            || questId == 0
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be a positive quest ID and value a confirmation ID."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "questAbandon",
+                        questId.ToString(CultureInfo.InvariantCulture),
+                        1,
+                        () => GetQuestAbandonFingerprint(questId),
+                        () => Game.Player?.QuestLog?.AbandonQuest(questId)
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static string GetQuestAbandonFingerprint(uint questId)
+    {
+        var player = Game.Player;
+        var questLog = player?.QuestLog;
+        if (
+            !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+            || questLog?.ActiveQuests == null
+            || !questLog.ActiveQuests.TryGetValue(questId, out var quest)
+        )
+            return null;
+
+        var data = new StringBuilder(256);
+        AppendFingerprintPart(data, player.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Name ?? string.Empty);
+        AppendFingerprintPart(data, questId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, ((int)quest.Type).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, ((int)quest.Status).ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, quest.AchievementAmount.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, quest.RequiredShareParty.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, quest.RemainingTime.ToString(CultureInfo.InvariantCulture));
+
+        var objectives = quest.Objectives ?? Array.Empty<QuestObjective>();
+        AppendFingerprintPart(data, objectives.Length.ToString(CultureInfo.InvariantCulture));
+        foreach (var objective in objectives)
+        {
+            AppendFingerprintPart(data, objective.Id.ToString(CultureInfo.InvariantCulture));
+            AppendFingerprintPart(data, objective.InProgress ? "1" : "0");
+            AppendFingerprintPart(data, objective.NameStrId ?? string.Empty);
+            var tasks = objective.Tasks ?? Array.Empty<uint>();
+            AppendFingerprintPart(data, tasks.Length.ToString(CultureInfo.InvariantCulture));
+            foreach (var taskId in tasks)
+                AppendFingerprintPart(data, taskId.ToString(CultureInfo.InvariantCulture));
+        }
+
+        var npcs = quest.Npcs ?? Array.Empty<uint>();
+        AppendFingerprintPart(data, npcs.Length.ToString(CultureInfo.InvariantCulture));
+        foreach (var npcId in npcs)
+            AppendFingerprintPart(data, npcId.ToString(CultureInfo.InvariantCulture));
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
+    private static void AppendFingerprintPart(StringBuilder builder, string value)
+    {
+        builder.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value).Append(';');
     }
 
     private async Task<BridgeCommandResult> SetQuestTrackingAsync(
