@@ -32,6 +32,9 @@ internal static class Program
                 return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
 
             var command = options.Command ?? "getStatus";
+            if (command == "setTradeSetting" && options.Setting == "tracePlayerName")
+                return await RunInteractiveTradeTraceTargetAsync(manifest).ConfigureAwait(false);
+
             if (
                 command
                 is "selectCharacter"
@@ -306,6 +309,25 @@ internal static class Program
                     "Unknown scenario. Use wrong-token, unknown-command, oversized, status-events, session-status, pending-prompt, window-controls, disconnect-during-updates, or watch-chat."
                 );
         }
+    }
+
+    private static async Task<int> RunInteractiveTradeTraceTargetAsync(BridgeManifest manifest)
+    {
+        Console.Write("Exact currently visible non-self Trade trace target: ");
+        var targetName = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(targetName))
+            throw new ArgumentException("A visible Trade trace target is required.");
+
+        using var response = await SendCommandWithFieldsAsync(
+                manifest,
+                "setTradeSetting",
+                new Dictionary<string, object> { ["setting"] = "tracePlayerName", ["value"] = targetName }
+            )
+            .ConfigureAwait(false);
+        Console.WriteLine(
+            IsSuccess(response.RootElement) ? "Trade trace target saved." : "Trade trace target rejected."
+        );
+        return IsSuccess(response.RootElement) ? 0 : 1;
     }
 
     private static async Task<int> RunInteractiveCommandAsync(

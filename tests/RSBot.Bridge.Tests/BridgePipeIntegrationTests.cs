@@ -2061,6 +2061,7 @@ public sealed class BridgePipeIntegrationTests
     {
         await using var harness = new BridgeHarness();
         using var client = await harness.ConnectAsync();
+        harness.Runtime.VisiblePlayers.Add("TradeTarget");
         using var lure = await client.SendCommandAsync(
             "setLureSetting",
             new() { ["setting"] = "useSpeedDrug", ["value"] = "true" }
@@ -2069,9 +2070,17 @@ public sealed class BridgePipeIntegrationTests
             "setTradeSetting",
             new() { ["setting"] = "buyGoods", ["value"] = "false" }
         );
+        using var traceTarget = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "tracePlayerName", ["value"] = "TradeTarget" }
+        );
         using var hidden = await client.SendCommandAsync(
             "setTradeSetting",
             new() { ["setting"] = "tracePlayerName", ["value"] = "other-character" }
+        );
+        using var unavailableTraceTarget = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "tracePlayerName", ["value"] = "NotVisible" }
         );
         using var invalidBoolean = await client.SendCommandAsync(
             "setLureSetting",
@@ -2109,7 +2118,11 @@ public sealed class BridgePipeIntegrationTests
 
         Assert.True(IsSuccess(lure.RootElement));
         Assert.True(IsSuccess(trade.RootElement));
+        Assert.True(IsSuccess(traceTarget.RootElement));
+        Assert.DoesNotContain("TradeTarget", traceTarget.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal("TradeTarget", harness.Runtime.LastTradeTraceTarget);
         Assert.False(IsSuccess(hidden.RootElement));
+        Assert.False(IsSuccess(unavailableTraceTarget.RootElement));
         Assert.False(IsSuccess(invalidBoolean.RootElement));
         Assert.True(IsSuccess(lureCenter.RootElement));
         Assert.True(IsSuccess(numericLure.RootElement));
@@ -3703,6 +3716,7 @@ public sealed class BridgePipeIntegrationTests
         public string LastChatType { get; private set; }
         public string LastChatRecipient { get; private set; }
         public string LastChatMessage { get; private set; }
+        public string LastTradeTraceTarget { get; private set; }
         public int GlobalChatCalls { get; private set; }
         public bool GlobalChatItemAvailable { get; set; } = true;
         public string GlobalChatItemFingerprint { get; set; } = "global-chat-item:slot-5";
@@ -4582,6 +4596,26 @@ public sealed class BridgePipeIntegrationTests
                 case "setTradeSetting":
                 case "setPartySetting":
                 {
+                    if (command == "setTradeSetting" && settingName == "tracePlayerName")
+                    {
+                        var matches = VisiblePlayers
+                            .Where(player => string.Equals(player, settingValue, StringComparison.Ordinal))
+                            .Take(2)
+                            .ToArray();
+                        if (
+                            !AgentConnected
+                            || !CharacterLoaded
+                            || BotRunning
+                            || matches.Length != 1
+                            || settingValue == "TestCharacter"
+                        )
+                            return Task.FromResult(
+                                new BridgeCommandResult(false, error: "Trace target is unavailable.")
+                            );
+                        LastTradeTraceTarget = settingValue;
+                        PlayerSettings[$"{command}.{settingName}"] = settingValue;
+                        return Task.FromResult(new BridgeCommandResult(true, data: new { saved = true, command }));
+                    }
                     if (!CharacterLoaded || BotRunning)
                         return Task.FromResult(
                             new BridgeCommandResult(false, error: "A loaded character and stopped bot are required.")

@@ -2878,6 +2878,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         var hasPreviousLureNumericSetting = false;
         var previousLureRarity = string.Empty;
         var hasPreviousLureRarity = false;
+        var previousTradeTracePlayerName = string.Empty;
+        var previousTradeTracePlayer = false;
+        var previousTradeUseRouteScripts = false;
+        var hasPreviousTradeTraceSettings = false;
         var dispatch = await InvokeOnUiAsync(
                 () =>
                 {
@@ -2908,6 +2912,13 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             && !hasPreviousLureNumericSetting
                             && command == "setLureSetting"
                             && TryGetSavedLureRaritySetting(settingName, out previousLureRarity);
+                        if (command == "setTradeSetting" && settingName == "tracePlayerName")
+                        {
+                            previousTradeTracePlayerName = PlayerConfig.Profile.Trade.TracePlayerName;
+                            previousTradeTracePlayer = PlayerConfig.Profile.Trade.TracePlayer;
+                            previousTradeUseRouteScripts = PlayerConfig.Profile.Trade.UseRouteScripts;
+                            hasPreviousTradeTraceSettings = true;
+                        }
                     }
 
                     var applied = command switch
@@ -2950,6 +2961,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             );
                         else if (hasPreviousLureRarity)
                             TryApplyPlayerSetting(command, settingName, previousLureRarity, out _);
+                        else if (hasPreviousTradeTraceSettings)
+                        {
+                            PlayerConfig.Profile.Trade.TracePlayerName = previousTradeTracePlayerName;
+                            PlayerConfig.Profile.Trade.TracePlayer = previousTradeTracePlayer;
+                            PlayerConfig.Profile.Trade.UseRouteScripts = previousTradeUseRouteScripts;
+                        }
                         error = "Player settings could not be saved; the change was not confirmed as persisted.";
                         return new UiActionResult(translationFound: true);
                     }
@@ -3576,6 +3593,50 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     lure.StopIfNumPartyMembersOnSpot = boolValue;
                     break;
             }
+            return true;
+        }
+
+        if (command == "setTradeSetting" && settingName == "tracePlayerName")
+        {
+            if (
+                string.IsNullOrWhiteSpace(value)
+                || value.Length > 64
+                || value != value.Trim()
+                || value.Any(char.IsControl)
+            )
+            {
+                error = "Trace target must be an exact visible player name.";
+                return false;
+            }
+            if (
+                !Game.Ready
+                || Game.Player == null
+                || Kernel.Proxy?.IsConnectedToAgentserver != true
+                || Kernel.Bot?.Running != false
+            )
+            {
+                error = "A connected character and stopped bot are required to select a Trade trace target.";
+                return false;
+            }
+            if (!SpawnManager.TryGetEntities<SpawnedPlayer>(out var visiblePlayers))
+            {
+                error = "Current visible players are unavailable.";
+                return false;
+            }
+            var matches = visiblePlayers
+                .Where(player => string.Equals(player.Name, value, StringComparison.Ordinal))
+                .Take(2)
+                .ToArray();
+            if (matches.Length != 1 || matches[0].UniqueId == Game.Player.UniqueId)
+            {
+                error = "Trace target must be one unique visible player other than this character.";
+                return false;
+            }
+
+            var trade = profile.Trade;
+            trade.TracePlayerName = value;
+            trade.TracePlayer = true;
+            trade.UseRouteScripts = false;
             return true;
         }
 

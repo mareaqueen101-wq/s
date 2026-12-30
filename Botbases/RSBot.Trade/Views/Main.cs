@@ -110,6 +110,10 @@ public partial class Main : DoubleBufferedControl
         checkSellGoods.Checked = TradeConfig.SellGoods;
         checkProtectTransport.Checked = TradeConfig.ProtectTransport;
         checkMountTransport.Checked = TradeConfig.MountTransport;
+        radioTracePlayer.Checked = TradeConfig.TracePlayer;
+        radioUseRouteList.Checked = TradeConfig.UseRouteScripts;
+        txtTracePlayerName.Text = TradeConfig.TracePlayerName;
+        txtTracePlayerName.Enabled = TradeConfig.TracePlayer;
         _loadingConfig = false;
     }
 
