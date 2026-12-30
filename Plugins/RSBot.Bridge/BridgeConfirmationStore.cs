@@ -41,7 +41,15 @@ internal sealed class BridgeConfirmationStore
         {
             var now = _utcNow();
             RemoveExpired(now);
-            if (_entries.Count >= MaximumEntries)
+            if (
+                _entries.Count >= MaximumEntries
+                || _entries.Values.Any(entry =>
+                    entry.Quantity == quantity
+                    && string.Equals(entry.Action, action, StringComparison.Ordinal)
+                    && string.Equals(entry.Target, target, StringComparison.Ordinal)
+                    && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal)
+                )
+            )
                 return false;
 
             confirmationId = Guid.NewGuid().ToString("N");

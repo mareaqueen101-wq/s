@@ -47,6 +47,17 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public void ConfirmationStore_AllowsOnlyOneLiveIdPerExactActionTargetAndState()
+    {
+        var store = new BridgeConfirmationStore();
+        Assert.True(store.TryPrepare("drop", "item:42", 3, "state-a", out var firstId));
+        Assert.False(store.TryPrepare("drop", "item:42", 3, "state-a", out _));
+        Assert.True(store.TryConsume(firstId, "drop", "item:42", 3, "state-a"));
+        Assert.False(store.TryConsume(firstId, "drop", "item:42", 3, "state-a"));
+        Assert.True(store.TryPrepare("drop", "item:42", 3, "state-a", out _));
+    }
+
+    [Fact]
     public void ConfirmationStore_ExpiresAndOnlyOneConcurrentConsumerWins()
     {
         var now = DateTimeOffset.UtcNow;
@@ -992,6 +1003,12 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
 
         var validId = await PrepareQuestAbandonId(client);
+        using var duplicatePrepared = await client.SendCommandAsync(
+            "prepareQuestAbandon",
+            new() { ["setting"] = "9001" }
+        );
+        Assert.False(IsSuccess(duplicatePrepared.RootElement));
+        Assert.Equal(0, harness.Runtime.QuestAbandonCalls);
         using var executed = await client.SendCommandAsync(
             "abandonQuest",
             new() { ["setting"] = "9001", ["value"] = validId }
