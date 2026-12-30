@@ -1150,7 +1150,6 @@ public sealed class BridgePipeIntegrationTests
         Assert.False(IsSuccess(changedImmediatelyBeforeDispatch.RootElement));
         Assert.Equal(0, harness.Runtime.PartyKickCalls);
         harness.Runtime.PartyMemberNames.Remove("UnexpectedMember");
-        harness.Runtime.PartyMemberNames.Add("MemberOne");
 
         harness.Runtime.BotRunning = true;
         using var runningPrepare = await client.SendCommandAsync(
