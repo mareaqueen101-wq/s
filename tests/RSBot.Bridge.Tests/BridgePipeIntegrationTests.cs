@@ -2074,6 +2074,18 @@ public sealed class BridgePipeIntegrationTests
             "setTradeSetting",
             new() { ["setting"] = "tracePlayerName", ["value"] = "TradeTarget" }
         );
+        using var tradeQuantity = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "buyGoodsQuantity", ["value"] = "24" }
+        );
+        using var tradeDistance = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "maxTransportDistance", ["value"] = "50" }
+        );
+        using var invalidTradeQuantity = await client.SendCommandAsync(
+            "setTradeSetting",
+            new() { ["setting"] = "buyGoodsQuantity", ["value"] = "1000000" }
+        );
         using var hidden = await client.SendCommandAsync(
             "setTradeSetting",
             new() { ["setting"] = "tracePlayerName", ["value"] = "other-character" }
@@ -2119,6 +2131,9 @@ public sealed class BridgePipeIntegrationTests
         Assert.True(IsSuccess(lure.RootElement));
         Assert.True(IsSuccess(trade.RootElement));
         Assert.True(IsSuccess(traceTarget.RootElement));
+        Assert.True(IsSuccess(tradeQuantity.RootElement));
+        Assert.True(IsSuccess(tradeDistance.RootElement));
+        Assert.False(IsSuccess(invalidTradeQuantity.RootElement));
         Assert.DoesNotContain("TradeTarget", traceTarget.RootElement.GetRawText(), StringComparison.Ordinal);
         Assert.Equal("TradeTarget", harness.Runtime.LastTradeTraceTarget);
         Assert.False(IsSuccess(hidden.RootElement));
@@ -2137,6 +2152,8 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal("45", harness.Runtime.PlayerSettings["setLureSetting.stayAtCenterForSeconds"]);
         Assert.Equal("35", harness.Runtime.PlayerSettings["setLureSetting.radius"]);
         Assert.Equal("false", harness.Runtime.PlayerSettings["setTradeSetting.buyGoods"]);
+        Assert.Equal("24", harness.Runtime.PlayerSettings["setTradeSetting.buyGoodsQuantity"]);
+        Assert.Equal("50", harness.Runtime.PlayerSettings["setTradeSetting.maxTransportDistance"]);
 
         harness.Runtime.BotRunning = true;
         using var wrongState = await client.SendCommandAsync(
@@ -4634,7 +4651,13 @@ public sealed class BridgePipeIntegrationTests
                             "radius",
                             "selectedMonsterType",
                         },
-                        "setTradeSetting" => new[] { "buyGoods", "sellGoods" },
+                        "setTradeSetting" => new[]
+                        {
+                            "buyGoods",
+                            "sellGoods",
+                            "buyGoodsQuantity",
+                            "maxTransportDistance",
+                        },
                         _ => new[] { "expAutoShare", "itemAutoShare", "allowInvitations" },
                     };
                     if (!allowedSettings.Contains(settingName, StringComparer.Ordinal))
@@ -4664,7 +4687,7 @@ public sealed class BridgePipeIntegrationTests
                             new BridgeCommandResult(true, data: new { setting = settingName, value = settingValue })
                         );
                     }
-                    if (
+                    var isLureNumericSetting =
                         command == "setLureSetting"
                         && settingName
                             is "stayAtCenterForSeconds"
@@ -4672,8 +4695,10 @@ public sealed class BridgePipeIntegrationTests
                                 or "numPartyMember"
                                 or "numMonsterType"
                                 or "numPartyMembersOnSpot"
-                                or "radius"
-                    )
+                                or "radius";
+                    var isTradeNumericSetting =
+                        command == "setTradeSetting" && settingName is "buyGoodsQuantity" or "maxTransportDistance";
+                    if (isLureNumericSetting || isTradeNumericSetting)
                     {
                         if (
                             !int.TryParse(settingValue, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
@@ -4688,6 +4713,8 @@ public sealed class BridgePipeIntegrationTests
                             "numPartyMember" => (1, 8),
                             "numMonsterType" => (0, 100),
                             "radius" => (0, 100),
+                            "buyGoodsQuantity" => (0, 999999),
+                            "maxTransportDistance" => (1, 100),
                             _ => (1, 8),
                         };
                         if (number < minimum || number > maximum)

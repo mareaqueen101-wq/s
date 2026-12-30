@@ -2882,6 +2882,8 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         var previousTradeTracePlayer = false;
         var previousTradeUseRouteScripts = false;
         var hasPreviousTradeTraceSettings = false;
+        var previousTradeNumericSetting = 0;
+        var hasPreviousTradeNumericSetting = false;
         var dispatch = await InvokeOnUiAsync(
                 () =>
                 {
@@ -2912,6 +2914,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             && !hasPreviousLureNumericSetting
                             && command == "setLureSetting"
                             && TryGetSavedLureRaritySetting(settingName, out previousLureRarity);
+                        hasPreviousTradeNumericSetting =
+                            !hasPreviousBooleanSetting
+                            && command == "setTradeSetting"
+                            && TryGetSavedTradeNumericSetting(settingName, out previousTradeNumericSetting);
                         if (command == "setTradeSetting" && settingName == "tracePlayerName")
                         {
                             previousTradeTracePlayerName = PlayerConfig.Profile.Trade.TracePlayerName;
@@ -2961,6 +2967,13 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                             );
                         else if (hasPreviousLureRarity)
                             TryApplyPlayerSetting(command, settingName, previousLureRarity, out _);
+                        else if (hasPreviousTradeNumericSetting)
+                            TryApplyPlayerSetting(
+                                command,
+                                settingName,
+                                previousTradeNumericSetting.ToString(CultureInfo.InvariantCulture),
+                                out _
+                            );
                         else if (hasPreviousTradeTraceSettings)
                         {
                             PlayerConfig.Profile.Trade.TracePlayerName = previousTradeTracePlayerName;
@@ -3312,6 +3325,18 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
             || settingName == "radius" && lure.Area != null;
     }
 
+    private static bool TryGetSavedTradeNumericSetting(string settingName, out int value)
+    {
+        var trade = PlayerConfig.Profile.Trade;
+        value = settingName switch
+        {
+            "buyGoodsQuantity" => trade.BuyGoodsQuantity,
+            "maxTransportDistance" => trade.MaxTransportDistance,
+            _ => 0,
+        };
+        return settingName is "buyGoodsQuantity" or "maxTransportDistance";
+    }
+
     private static bool TryGetSavedLureRaritySetting(string settingName, out string value)
     {
         value = string.Empty;
@@ -3593,6 +3618,31 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     lure.StopIfNumPartyMembersOnSpot = boolValue;
                     break;
             }
+            return true;
+        }
+
+        if (command == "setTradeSetting" && settingName is "buyGoodsQuantity" or "maxTransportDistance")
+        {
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var numericValue))
+            {
+                error = "Trade numeric setting must be an integer.";
+                return false;
+            }
+            var (minimum, maximum) = settingName switch
+            {
+                "buyGoodsQuantity" => (0, 999999),
+                "maxTransportDistance" => (1, 100),
+                _ => (1, 0),
+            };
+            if (numericValue < minimum || numericValue > maximum)
+            {
+                error = "Trade numeric setting is outside the old-window control range.";
+                return false;
+            }
+            if (settingName == "buyGoodsQuantity")
+                profile.Trade.BuyGoodsQuantity = numericValue;
+            else
+                profile.Trade.MaxTransportDistance = numericValue;
             return true;
         }
 
