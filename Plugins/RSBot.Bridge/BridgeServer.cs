@@ -495,7 +495,9 @@ internal sealed class BridgeServer : IDisposable
                         or "castAttackSkill"
                         or "multiCharacterAction"
                         or "prepareQuestAbandon"
-                        or "abandonQuest" => new[] { "setting", "value" },
+                        or "abandonQuest"
+                        or "preparePartyKick"
+                        or "kickPartyMember" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -712,6 +714,8 @@ internal sealed class BridgeServer : IDisposable
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
+                            or "preparePartyKick"
+                            or "kickPartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
@@ -1022,6 +1026,36 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        (command is "preparePartyKick" or "kickPartyMember")
+                        && (
+                            string.IsNullOrWhiteSpace(settingName)
+                            || settingName.Length > 64
+                            || settingName.Any(char.IsControl)
+                            || (command == "preparePartyKick" && settingValue != null)
+                            || (
+                                command == "kickPartyMember"
+                                && (
+                                    settingValue == null
+                                    || settingValue.Length != 32
+                                    || settingValue.Any(character => !Uri.IsHexDigit(character))
+                                )
+                            )
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be an exact party member name; execute requires the prepare confirmation ID."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         (command is "prepareQuestAbandon" or "abandonQuest")
                         && (
                             !uint.TryParse(
@@ -1196,6 +1230,7 @@ internal sealed class BridgeServer : IDisposable
                                         and not "castSkill"
                                         and not "selectTarget"
                                         and not "prepareQuestAbandon"
+                                        and not "preparePartyKick"
                             )
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
@@ -1338,6 +1373,8 @@ internal sealed class BridgeServer : IDisposable
                             or "getPartyMatchingPage"
                             or "joinMatchingParty"
                             or "invitePartyMember"
+                            or "preparePartyKick"
+                            or "kickPartyMember"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"

@@ -1094,6 +1094,102 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.ProfileDeleteCalls);
     }
 
+    [Fact]
+    public async Task PartyKickConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.PartyInParty = true;
+        harness.Runtime.PartyIsLeader = true;
+        harness.Runtime.PartyMemberNames.Add("MemberOne");
+
+        using var missing = await client.SendCommandAsync("kickPartyMember", new() { ["setting"] = "MemberOne" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+
+        using var unknown = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = new string('0', 32) }
+        );
+        Assert.False(IsSuccess(unknown.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+
+        var mismatchedId = await PreparePartyKickId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "OtherMember", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+
+        var changedId = await PreparePartyKickId(client);
+        harness.Runtime.PartyMemberNames.Clear();
+        using var changed = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changed.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+        harness.Runtime.PartyMemberNames.Add("MemberOne");
+
+        var expiredId = await PreparePartyKickId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+
+        var finalCheckId = await PreparePartyKickId(client);
+        harness.Runtime.ChangePartyStateAfterNextFingerprintRead = true;
+        using var changedImmediatelyBeforeDispatch = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = finalCheckId }
+        );
+        Assert.False(IsSuccess(changedImmediatelyBeforeDispatch.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+        harness.Runtime.PartyMemberNames.Remove("UnexpectedMember");
+        harness.Runtime.PartyMemberNames.Add("MemberOne");
+
+        harness.Runtime.BotRunning = true;
+        using var runningPrepare = await client.SendCommandAsync(
+            "preparePartyKick",
+            new() { ["setting"] = "MemberOne" }
+        );
+        Assert.False(IsSuccess(runningPrepare.RootElement));
+        Assert.Equal(0, harness.Runtime.PartyKickCalls);
+        harness.Runtime.BotRunning = false;
+
+        var validId = await PreparePartyKickId(client);
+        using var duplicatePrepare = await client.SendCommandAsync(
+            "preparePartyKick",
+            new() { ["setting"] = "MemberOne" }
+        );
+        Assert.False(IsSuccess(duplicatePrepare.RootElement));
+        using var kicked = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = validId }
+        );
+        Assert.True(IsSuccess(kicked.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyKickCalls);
+        Assert.DoesNotContain("MemberOne", harness.Runtime.PartyMemberNames);
+
+        using var reused = await client.SendCommandAsync(
+            "kickPartyMember",
+            new() { ["setting"] = "MemberOne", ["value"] = validId }
+        );
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.PartyKickCalls);
+    }
+
+    private static async Task<string> PreparePartyKickId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync("preparePartyKick", new() { ["setting"] = "MemberOne" });
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
     private static async Task<string> PrepareProfileDeleteId(PipeTestClient client)
     {
         using var prepared = await client.SendCommandAsync(
@@ -2901,6 +2997,8 @@ public sealed class BridgePipeIntegrationTests
         public bool ChangeQuestStateAfterNextFingerprintRead { get; set; }
         public int QuestAbandonCalls { get; private set; }
         public int ProfileDeleteCalls { get; private set; }
+        public int PartyKickCalls { get; private set; }
+        public bool ChangePartyStateAfterNextFingerprintRead { get; set; }
 
         public FakeBridgeRuntime()
         {
@@ -2920,6 +3018,25 @@ public sealed class BridgePipeIntegrationTests
             {
                 ChangeQuestStateAfterNextFingerprintRead = false;
                 QuestStateFingerprint += "-changed";
+            }
+            return current;
+        }
+
+        private string ReadPartyKickFingerprint(string memberName)
+        {
+            if (
+                !CharacterLoaded
+                || BotRunning
+                || !PartyInParty
+                || !PartyIsLeader
+                || PartyMemberNames.Count(name => string.Equals(name, memberName, StringComparison.Ordinal)) != 1
+            )
+                return null;
+            var current = $"Self|{string.Join("|", PartyMemberNames.OrderBy(name => name, StringComparer.Ordinal))}";
+            if (ChangePartyStateAfterNextFingerprintRead)
+            {
+                ChangePartyStateAfterNextFingerprintRead = false;
+                PartyMemberNames.Add("UnexpectedMember");
             }
             return current;
         }
@@ -3391,6 +3508,31 @@ public sealed class BridgePipeIntegrationTests
                     InvitedPlayers.Add(settingName);
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { accepted = true, targetName = settingName })
+                    );
+                case "preparePartyKick":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare(
+                            "partyKick",
+                            settingName,
+                            1,
+                            () => ReadPartyKickFingerprint(settingName)
+                        )
+                    );
+                case "kickPartyMember":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Execute(
+                            settingValue,
+                            "partyKick",
+                            settingName,
+                            1,
+                            () => ReadPartyKickFingerprint(settingName),
+                            () =>
+                            {
+                                if (!PartyMemberNames.Remove(settingName))
+                                    throw new InvalidOperationException("Party member is no longer eligible.");
+                                PartyKickCalls++;
+                            }
+                        )
                     );
                 case "prepareProfileDelete":
                     return Task.FromResult(

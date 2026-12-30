@@ -13,6 +13,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
+using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Quests;
 using RSBot.Core.Objects.Skill;
 using RSBot.Core.Objects.Spawn;
@@ -372,6 +373,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "preparePartyKick":
+                    return await PreparePartyKickAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "kickPartyMember":
+                    return await KickPartyMemberAsync(settingName, settingValue, token).ConfigureAwait(false);
 
                 case "prepareQuestAbandon":
                     return await PrepareQuestAbandonAsync(settingName, settingValue, token).ConfigureAwait(false);
@@ -1334,6 +1341,121 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         AppendFingerprintPart(data, matching);
         foreach (var profile in profiles.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             AppendFingerprintPart(data, profile);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
+    private async Task<BridgeCommandResult> PreparePartyKickAsync(
+        string memberName,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(memberName)
+            || memberName.Length > 64
+            || memberName.Any(char.IsControl)
+            || unexpectedValue != null
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "An exact party member name is required; omit value when preparing."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Prepare(
+                        "partyKick",
+                        memberName,
+                        1,
+                        () => GetPartyKickFingerprint(memberName)
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> KickPartyMemberAsync(
+        string memberName,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(memberName)
+            || memberName.Length > 64
+            || memberName.Any(char.IsControl)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "An exact party member name and confirmation ID are required."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "partyKick",
+                        memberName,
+                        1,
+                        () => GetPartyKickFingerprint(memberName),
+                        () =>
+                        {
+                            var member = Game.Party?.GetMemberByName(memberName);
+                            if (member == null || !string.Equals(member.Name, memberName, StringComparison.Ordinal))
+                                throw new InvalidOperationException("Party member is no longer eligible.");
+                            member.Banish();
+                        }
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static string GetPartyKickFingerprint(string memberName)
+    {
+        var player = Game.Player;
+        var party = Game.Party;
+        if (
+            !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+            || party?.IsInParty != true
+            || !party.IsLeader
+            || party.Members == null
+        )
+            return null;
+
+        var matching = party
+            .Members.Where(member => string.Equals(member.Name, memberName, StringComparison.Ordinal))
+            .Take(2)
+            .ToArray();
+        if (
+            matching.Length != 1
+            || matching[0].MemberId == 0
+            || string.Equals(matching[0].Name, player.Name, StringComparison.Ordinal)
+        )
+            return null;
+
+        var data = new StringBuilder(256);
+        AppendFingerprintPart(data, player.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Name ?? string.Empty);
+        AppendFingerprintPart(data, party.Leader?.MemberId.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+        AppendFingerprintPart(data, party.Leader?.Name ?? string.Empty);
+        AppendFingerprintPart(data, matching[0].MemberId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, matching[0].Name ?? string.Empty);
+        foreach (
+            var member in party
+                .Members.OrderBy(value => value.MemberId)
+                .ThenBy(value => value.Name, StringComparer.Ordinal)
+        )
+        {
+            AppendFingerprintPart(data, member.MemberId.ToString(CultureInfo.InvariantCulture));
+            AppendFingerprintPart(data, member.Name ?? string.Empty);
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
     }
 

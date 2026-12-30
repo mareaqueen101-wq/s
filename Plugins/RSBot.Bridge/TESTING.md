@@ -72,7 +72,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: create and valid mutations return success; the repeated queue setting stays at 30; the profile preference and botbase are reflected by the next snapshots. Selection applies General/Global/Player configuration and fires the same profile/character reload events as the old window. Botbase selection fails while the bot is running or when no matching loaded botbase view exists. Invalid profile names, duplicate creation, and `deleteProfile` requests without a valid fresh `prepareProfileDelete` confirmation must fail without changing the profile list. A valid confirmation removes only the exact unselected non-Default profile-list entry and retains its user data. Unknown botbase names, non-boolean profile-dialog values, unsupported settings, out-of-range numbers, and invalid bind IPs must return failure without changing persisted values. Do not pass saved-account credentials or CAPTCHA values in arguments; those settings are not allowlisted.
 
-The Stage 7 internal confirmation-store regression tests run only in Windows Actions with deterministic fake time; they verify the exact action/target/quantity/fingerprint binding, 30-second expiry, replay and mismatch rejection, and one-winner concurrent consumption. The quest-abandon and profile-delete fake-pipe tests use the real BridgeServer named-pipe validation/routing and production confirmation flow with fake state. Missing/unknown, expired, reused, mismatched target, changed state, and state changed during the final recheck must leave each fake action-call count unchanged. Duplicate preparation for the same exact operation is also rejected. CI never abandons a real quest or removes a real profile.
+The Stage 7 internal confirmation-store regression tests run only in Windows Actions with deterministic fake time; they verify the exact action/target/quantity/fingerprint binding, 30-second expiry, replay and mismatch rejection, and one-winner concurrent consumption. The quest-abandon, profile-delete, and party-kick fake-pipe tests use the real BridgeServer named-pipe validation/routing and production confirmation flow with fake state. Missing/unknown, expired, reused, mismatched target, changed state, and state changed during the final recheck must leave each fake action-call count unchanged. Duplicate preparation for the same exact operation is also rejected. CI never abandons a real quest, removes a real profile, or kicks a real party member.
 
 For the final disposable-character checklist only, first inspect `getQuestStatus` and select a quest that is safe to abandon. The destructive pair must be last, require a stopped bot, and be run once with the same quest ID:
 
@@ -317,6 +317,20 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 Expected: the disconnect is accepted only when the General/session guards allow it, then `clientState` / `getSessionStatus` show the disconnected state. If not safe to lose the current session, skip this step and record it as not run.
 
 ## Deferred high-risk actions
+
+The following destructive checks remain deferred until the complete Stage 7 implementation, documentation, CI gates, final audit, and final local checklist are finished. Do not run them during implementation. If performed in the final checklist, run these actions last, only on disposable state, with a stopped bot and observable before/after state; each execute request is one-shot and must never be retried after an uncertain response.
+
+For party kick, use only a disposable test party where removal is safe. Confirm the current character is party leader and the exact target name appears once in `getPartyStatus`; then prepare and execute once:
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command preparePartyKick --setting "<exact-party-member-name>"
+# Copy confirmationId from the prepare response; do not reuse it.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command kickPartyMember --setting "<same-exact-party-member-name>" --value "<confirmation-id>"
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command getPartyStatus
+```
+
+Expected: prepare is rejected unless connected, stopped, and leader; execution succeeds once only if the party roster is unchanged and the member is still present. A lost or uncertain response is treated as consumed; do not repeat.
 
 Any future bridge operation that sells, drops, trades, or performs alchemy on items or spends gold must appear **after all other checks** in a separate, explicit disposable-inventory test section with a warning and observable pre/post inventory and gold checks. No such destructive command should be run against valuable items or a normal account. Later stages must document exact commands and expected state before live validation.
 
