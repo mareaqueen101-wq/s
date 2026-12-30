@@ -7,6 +7,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="wwwroot/index.html" LogicalName="RSBot.Bridge.TestDashboard.index.html" />
+    <EmbeddedResource
+      Include="wwwroot/index.html"
+      LogicalName="RSBot.Bridge.TestDashboard.index.html"
+    />
   </ItemGroup>
 </Project>

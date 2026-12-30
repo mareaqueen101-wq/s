@@ -160,7 +160,7 @@ public sealed class BridgeDashboardTests
         using var retry = Request(app, "/api/execute", new { testId = drop.Id, userConfirmed = true });
         using var retryResponse = await client.SendAsync(retry);
         Assert.Equal(HttpStatusCode.Conflict, retryResponse.StatusCode);
-        Assert.Equal(2, fake.Client.Commands.Count);
+        Assert.Equal(2, fake.Client.Commands.Length);
     }
 
     private static HttpRequestMessage Request(DashboardApp app, string path, object body = null, bool includeKey = true)
