@@ -1095,6 +1095,95 @@ public sealed class BridgePipeIntegrationTests
     }
 
     [Fact]
+    public async Task StatPointConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+
+        using var missing = await client.SendCommandAsync("spendStatPoint", new() { ["setting"] = "strength" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+
+        using var invalidTarget = await client.SendCommandAsync("prepareStatPoint", new() { ["setting"] = "luck" });
+        Assert.False(IsSuccess(invalidTarget.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+
+        var mismatchedId = await PrepareStatPointId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "intelligence", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+
+        var changedId = await PrepareStatPointId(client);
+        harness.Runtime.StatPointsRemaining--;
+        using var changed = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "strength", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changed.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+        harness.Runtime.StatPointsRemaining++;
+
+        var finalCheckId = await PrepareStatPointId(client);
+        harness.Runtime.ChangeStatStateAfterNextFingerprintRead = true;
+        using var changedImmediatelyBeforeDispatch = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "strength", ["value"] = finalCheckId }
+        );
+        Assert.False(IsSuccess(changedImmediatelyBeforeDispatch.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+        harness.Runtime.StatPointsRemaining++;
+
+        var expiredId = await PrepareStatPointId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "strength", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.StatPointSpendCalls);
+
+        harness.Runtime.BotRunning = true;
+        using var runningPrepare = await client.SendCommandAsync(
+            "prepareStatPoint",
+            new() { ["setting"] = "strength" }
+        );
+        Assert.False(IsSuccess(runningPrepare.RootElement));
+        harness.Runtime.BotRunning = false;
+
+        var validId = await PrepareStatPointId(client);
+        using var duplicatePrepare = await client.SendCommandAsync(
+            "prepareStatPoint",
+            new() { ["setting"] = "strength" }
+        );
+        Assert.False(IsSuccess(duplicatePrepare.RootElement));
+        using var spent = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "strength", ["value"] = validId }
+        );
+        Assert.True(IsSuccess(spent.RootElement));
+        Assert.Equal(1, harness.Runtime.StatPointSpendCalls);
+        Assert.Equal(2, harness.Runtime.StatPointsRemaining);
+        Assert.Equal(11, harness.Runtime.StrengthValue);
+
+        using var reused = await client.SendCommandAsync(
+            "spendStatPoint",
+            new() { ["setting"] = "strength", ["value"] = validId }
+        );
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.StatPointSpendCalls);
+    }
+
+    private static async Task<string> PrepareStatPointId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync("prepareStatPoint", new() { ["setting"] = "strength" });
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
+    [Fact]
     public async Task PartyKickConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
     {
         await using var harness = new BridgeHarness();
@@ -2998,6 +3087,11 @@ public sealed class BridgePipeIntegrationTests
         public int ProfileDeleteCalls { get; private set; }
         public int PartyKickCalls { get; private set; }
         public bool ChangePartyStateAfterNextFingerprintRead { get; set; }
+        public int StatPointSpendCalls { get; private set; }
+        public int StatPointsRemaining { get; set; } = 3;
+        public int StrengthValue { get; set; } = 10;
+        public int IntelligenceValue { get; set; } = 10;
+        public bool ChangeStatStateAfterNextFingerprintRead { get; set; }
 
         public FakeBridgeRuntime()
         {
@@ -3017,6 +3111,19 @@ public sealed class BridgePipeIntegrationTests
             {
                 ChangeQuestStateAfterNextFingerprintRead = false;
                 QuestStateFingerprint += "-changed";
+            }
+            return current;
+        }
+
+        private string ReadStatPointFingerprint(string stat)
+        {
+            if (!CharacterLoaded || BotRunning || !AgentConnected || StatPointsRemaining <= 0)
+                return null;
+            var current = $"Self|Level30|{StatPointsRemaining}|{StrengthValue}|{IntelligenceValue}|{stat}";
+            if (ChangeStatStateAfterNextFingerprintRead)
+            {
+                ChangeStatStateAfterNextFingerprintRead = false;
+                StatPointsRemaining--;
             }
             return current;
         }
@@ -3507,6 +3614,36 @@ public sealed class BridgePipeIntegrationTests
                     InvitedPlayers.Add(settingName);
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { accepted = true, targetName = settingName })
+                    );
+                case "prepareStatPoint":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare(
+                            "statPointSpend",
+                            settingName,
+                            1,
+                            () => ReadStatPointFingerprint(settingName)
+                        )
+                    );
+                case "spendStatPoint":
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Execute(
+                            settingValue,
+                            "statPointSpend",
+                            settingName,
+                            1,
+                            () => ReadStatPointFingerprint(settingName),
+                            () =>
+                            {
+                                if (StatPointsRemaining <= 0)
+                                    throw new InvalidOperationException("No stat points remain.");
+                                StatPointsRemaining--;
+                                if (settingName == "strength")
+                                    StrengthValue++;
+                                else
+                                    IntelligenceValue++;
+                                StatPointSpendCalls++;
+                            }
+                        )
                     );
                 case "preparePartyKick":
                     return Task.FromResult(

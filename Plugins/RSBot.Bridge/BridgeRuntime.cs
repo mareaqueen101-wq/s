@@ -13,6 +13,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
+using RSBot.Core.Network;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Quests;
 using RSBot.Core.Objects.Skill;
@@ -373,6 +374,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "prepareStatPoint":
+                    return await PrepareStatPointAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "spendStatPoint":
+                    return await SpendStatPointAsync(settingName, settingValue, token).ConfigureAwait(false);
 
                 case "preparePartyKick":
                     return await PreparePartyKickAsync(settingName, settingValue, token).ConfigureAwait(false);
@@ -1341,6 +1348,93 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         AppendFingerprintPart(data, matching);
         foreach (var profile in profiles.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             AppendFingerprintPart(data, profile);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
+    private async Task<BridgeCommandResult> PrepareStatPointAsync(
+        string stat,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (!IsStatPointTarget(stat) || unexpectedValue != null)
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be strength or intelligence; omit value when preparing."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () => _destructiveConfirmations.Prepare("statPointSpend", stat, 1, () => GetStatPointFingerprint(stat)),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SpendStatPointAsync(
+        string stat,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            !IsStatPointTarget(stat)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be strength or intelligence with a confirmation ID."
+            );
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                    _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "statPointSpend",
+                        stat,
+                        1,
+                        () => GetStatPointFingerprint(stat),
+                        () =>
+                        {
+                            var player = Game.Player;
+                            if (player == null || player.StatPoints == 0)
+                                throw new InvalidOperationException("No stat points remain.");
+                            PacketManager.SendPacket(
+                                new Packet(stat == "strength" ? (ushort)0x7050 : (ushort)0x7051),
+                                PacketDestination.Server
+                            );
+                        }
+                    ),
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static bool IsStatPointTarget(string stat) => stat is "strength" or "intelligence";
+
+    private static string GetStatPointFingerprint(string stat)
+    {
+        var player = Game.Player;
+        if (
+            !IsStatPointTarget(stat)
+            || !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+            || player.StatPoints == 0
+            || (stat == "strength" ? player.Strength : player.Intelligence) == ushort.MaxValue
+        )
+            return null;
+
+        var data = new StringBuilder(160);
+        AppendFingerprintPart(data, player.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Name ?? string.Empty);
+        AppendFingerprintPart(data, player.Level.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.StatPoints.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Strength.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Intelligence.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, stat);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
     }
 
