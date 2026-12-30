@@ -14,6 +14,7 @@ using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
 using RSBot.Core.Network;
+using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Quests;
 using RSBot.Core.Objects.Skill;
@@ -374,6 +375,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
                 case "setQuestTracking":
                     return await SetQuestTrackingAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "prepareItemSell":
+                    return await PrepareItemSellAsync(settingName, settingValue, token).ConfigureAwait(false);
+
+                case "sellItem":
+                    return await SellItemAsync(settingName, settingValue, token).ConfigureAwait(false);
 
                 case "prepareItemUse":
                     return await PrepareItemUseAsync(settingName, settingValue, token).ConfigureAwait(false);
@@ -1360,6 +1367,158 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         AppendFingerprintPart(data, matching);
         foreach (var profile in profiles.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             AppendFingerprintPart(data, profile);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
+    private async Task<BridgeCommandResult> PrepareItemSellAsync(
+        string slotText,
+        string unexpectedValue,
+        CancellationToken token
+    )
+    {
+        if (
+            !byte.TryParse(slotText, NumberStyles.None, CultureInfo.InvariantCulture, out var slot)
+            || unexpectedValue != null
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "setting must be a current bag slot; omit value when preparing."
+            );
+
+        var target = slot.ToString(CultureInfo.InvariantCulture);
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (!TryGetSellCandidate(slot, out var item, out _))
+                        return new BridgeCommandResult(
+                            false,
+                            error: "A current sellable bag item and selected live NPC are required."
+                        );
+                    return _destructiveConfirmations.Prepare(
+                        "itemSell",
+                        target,
+                        item.Amount,
+                        () => GetItemSellFingerprint(slot)
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SellItemAsync(
+        string slotText,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            !byte.TryParse(slotText, NumberStyles.None, CultureInfo.InvariantCulture, out var slot)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(false, error: "setting must be a current bag slot with a confirmation ID.");
+
+        var target = slot.ToString(CultureInfo.InvariantCulture);
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    TryGetSellCandidate(slot, out var item, out _);
+                    var quantity = item?.Amount ?? 0;
+                    string latestFingerprint = null;
+                    string ReadCurrentFingerprint() => latestFingerprint = GetItemSellFingerprint(slot);
+                    return _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "itemSell",
+                        target,
+                        quantity,
+                        ReadCurrentFingerprint,
+                        () =>
+                        {
+                            var immediateFingerprint = GetItemSellFingerprint(slot);
+                            if (!string.Equals(latestFingerprint, immediateFingerprint, StringComparison.Ordinal))
+                                throw new InvalidOperationException(
+                                    "Inventory item or selected NPC changed before sale."
+                                );
+                            if (
+                                !TryGetSellCandidate(slot, out var currentItem, out var npc)
+                                || currentItem.Amount != quantity
+                            )
+                                throw new InvalidOperationException(
+                                    "Inventory item or NPC is no longer eligible for sale."
+                                );
+                            var packet = new Packet(0x7034);
+                            packet.WriteByte((byte)InventoryOperation.SP_SELL_ITEM);
+                            packet.WriteByte(currentItem.Slot);
+                            packet.WriteUShort(currentItem.Amount);
+                            packet.WriteUInt(npc.UniqueId);
+                            var awaitResult = new AwaitCallback(null, 0xB034);
+                            PacketManager.SendPacket(packet, PacketDestination.Server, awaitResult);
+                            awaitResult.AwaitResponse();
+                        }
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static bool TryGetSellCandidate(byte slot, out RSBot.Core.Objects.InventoryItem item, out SpawnedNpcNpc npc)
+    {
+        item = null;
+        npc = null;
+        var player = Game.Player;
+        if (
+            !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+            || player.State?.LifeState != RSBot.Core.Objects.LifeState.Alive
+            || player.Exchanging
+            || player.Untouchable
+            || Game.SelectedEntity is not SpawnedNpcNpc selectedNpc
+        )
+            return false;
+
+        if (
+            !SpawnManager.TryGetEntity<SpawnedNpcNpc>(selectedNpc.UniqueId, out npc)
+            || npc.UniqueId != selectedNpc.UniqueId
+            || npc.Record == null
+        )
+            return false;
+
+        var matching = player.Inventory?.GetNormalPartItems(candidate => candidate.Slot == slot).ToArray();
+        if (matching == null || matching.Length != 1 || matching[0].Record == null || matching[0].Amount == 0)
+            return false;
+
+        item = matching[0];
+        return true;
+    }
+
+    private static string GetItemSellFingerprint(byte slot)
+    {
+        var player = Game.Player;
+        if (player == null || !TryGetSellCandidate(slot, out var item, out var npc))
+            return null;
+
+        var data = new StringBuilder(224);
+        AppendFingerprintPart(data, player.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, player.Name ?? string.Empty);
+        AppendFingerprintPart(data, npc.UniqueId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, npc.Record.CodeName ?? string.Empty);
+        AppendFingerprintPart(data, npc.Position.Region.ToString());
+        AppendFingerprintPart(data, npc.Position.X.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, npc.Position.Y.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, slot.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.ItemId.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.Record.CodeName ?? string.Empty);
+        AppendFingerprintPart(data, item.Amount.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.OptLevel.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.Durability.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintPart(data, item.State.ToString());
+        AppendFingerprintPart(data, Game.ClientType.ToString());
+        AppendFingerprintPart(data, Game.JoinedServer ?? string.Empty);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
     }
 

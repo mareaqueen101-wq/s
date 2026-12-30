@@ -503,7 +503,9 @@ internal sealed class BridgeServer : IDisposable
                         or "prepareItemDrop"
                         or "dropItem"
                         or "prepareItemUse"
-                        or "useItem" => new[] { "setting", "value" },
+                        or "useItem"
+                        or "prepareItemSell"
+                        or "sellItem" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -728,6 +730,8 @@ internal sealed class BridgeServer : IDisposable
                             or "dropItem"
                             or "prepareItemUse"
                             or "useItem"
+                            or "prepareItemSell"
+                            or "sellItem"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
@@ -1038,6 +1042,34 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        (command is "prepareItemSell" or "sellItem")
+                        && (
+                            !byte.TryParse(settingName, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                            || (command == "prepareItemSell" && settingValue != null)
+                            || (
+                                command == "sellItem"
+                                && (
+                                    settingValue == null
+                                    || settingValue.Length != 32
+                                    || settingValue.Any(character => !Uri.IsHexDigit(character))
+                                )
+                            )
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be a current bag slot; execute requires the prepare confirmation ID."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         (command is "prepareItemUse" or "useItem")
                         && (
                             !byte.TryParse(settingName, NumberStyles.None, CultureInfo.InvariantCulture, out _)
@@ -1330,6 +1362,7 @@ internal sealed class BridgeServer : IDisposable
                                         and not "prepareStatPoint"
                                         and not "prepareItemDrop"
                                         and not "prepareItemUse"
+                                        and not "prepareItemSell"
                             )
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
@@ -1480,6 +1513,8 @@ internal sealed class BridgeServer : IDisposable
                             or "dropItem"
                             or "prepareItemUse"
                             or "useItem"
+                            or "prepareItemSell"
+                            or "sellItem"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"

@@ -1176,6 +1176,103 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.ItemUseCalls);
     }
 
+    [Fact]
+    public async Task ItemSellConfirmation_RealPipeRejectsMissingExpiredReusedMismatchedAndChangedStateIds()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.DropItems[13] = new FakeBridgeRuntime.FakeDropItem
+        {
+            ItemId = 1234,
+            CodeName = "ITEM_TEST_TRADE",
+            Tid = 4567,
+            Amount = 3,
+            CanDrop = true,
+        };
+
+        using var missing = await client.SendCommandAsync("sellItem", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(missing.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+        using var unknown = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "13", ["value"] = new string('0', 32) }
+        );
+        Assert.False(IsSuccess(unknown.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+
+        var mismatchedId = await PrepareItemSellId(client);
+        using var mismatched = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "14", ["value"] = mismatchedId }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+
+        var changedId = await PrepareItemSellId(client);
+        harness.Runtime.DropItems[13].Amount--;
+        using var changed = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "13", ["value"] = changedId }
+        );
+        Assert.False(IsSuccess(changed.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+        harness.Runtime.DropItems[13].Amount++;
+
+        var targetChangedId = await PrepareItemSellId(client);
+        harness.Runtime.SellTargetState += "-moved";
+        using var targetChanged = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "13", ["value"] = targetChangedId }
+        );
+        Assert.False(IsSuccess(targetChanged.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+
+        var finalCheckId = await PrepareItemSellId(client);
+        harness.Runtime.ChangeSellStateAfterNextFingerprintRead = true;
+        using var finalChanged = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "13", ["value"] = finalCheckId }
+        );
+        Assert.False(IsSuccess(finalChanged.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+
+        var expiredId = await PrepareItemSellId(client);
+        harness.Runtime.AdvanceConfirmationClock(TimeSpan.FromSeconds(31));
+        using var expired = await client.SendCommandAsync(
+            "sellItem",
+            new() { ["setting"] = "13", ["value"] = expiredId }
+        );
+        Assert.False(IsSuccess(expired.RootElement));
+        Assert.Equal(0, harness.Runtime.ItemSellCalls);
+
+        harness.Runtime.SelectedNpcAvailable = false;
+        using var noNpc = await client.SendCommandAsync("prepareItemSell", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(noNpc.RootElement));
+        harness.Runtime.SelectedNpcAvailable = true;
+        harness.Runtime.BotRunning = true;
+        using var running = await client.SendCommandAsync("prepareItemSell", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(running.RootElement));
+        harness.Runtime.BotRunning = false;
+
+        var validId = await PrepareItemSellId(client);
+        using var duplicatePrepare = await client.SendCommandAsync("prepareItemSell", new() { ["setting"] = "13" });
+        Assert.False(IsSuccess(duplicatePrepare.RootElement));
+        using var sold = await client.SendCommandAsync("sellItem", new() { ["setting"] = "13", ["value"] = validId });
+        Assert.True(IsSuccess(sold.RootElement));
+        Assert.Equal(1, harness.Runtime.ItemSellCalls);
+        Assert.False(harness.Runtime.DropItems.ContainsKey(13));
+        using var reused = await client.SendCommandAsync("sellItem", new() { ["setting"] = "13", ["value"] = validId });
+        Assert.False(IsSuccess(reused.RootElement));
+        Assert.Equal(1, harness.Runtime.ItemSellCalls);
+    }
+
+    private static async Task<string> PrepareItemSellId(PipeTestClient client)
+    {
+        using var prepared = await client.SendCommandAsync("prepareItemSell", new() { ["setting"] = "13" });
+        Assert.True(IsSuccess(prepared.RootElement));
+        return prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+    }
+
     private static async Task<string> PrepareItemUseId(PipeTestClient client)
     {
         using var prepared = await client.SendCommandAsync("prepareItemUse", new() { ["setting"] = "13" });
@@ -3275,6 +3372,10 @@ public sealed class BridgePipeIntegrationTests
         public bool ChangeDropStateAfterNextFingerprintRead { get; set; }
         public int ItemUseCalls { get; private set; }
         public bool ChangeUseStateAfterNextFingerprintRead { get; set; }
+        public int ItemSellCalls { get; private set; }
+        public bool SelectedNpcAvailable { get; set; } = true;
+        public string SellTargetState { get; set; } = "npc:9001";
+        public bool ChangeSellStateAfterNextFingerprintRead { get; set; }
 
         public sealed class FakeDropItem
         {
@@ -3325,6 +3426,27 @@ public sealed class BridgePipeIntegrationTests
             {
                 ChangeUseStateAfterNextFingerprintRead = false;
                 item.OptLevel++;
+            }
+            return current;
+        }
+
+        private string ReadItemSellFingerprint(byte slot)
+        {
+            if (
+                !CharacterLoaded
+                || BotRunning
+                || !AgentConnected
+                || !SelectedNpcAvailable
+                || !DropItems.TryGetValue(slot, out var item)
+                || item.Amount == 0
+            )
+                return null;
+            var current =
+                $"Self|{slot}|{item.ItemId}|{item.CodeName}|{item.Tid}|{item.Amount}|{item.OptLevel}|{SellTargetState}";
+            if (ChangeSellStateAfterNextFingerprintRead)
+            {
+                ChangeSellStateAfterNextFingerprintRead = false;
+                SellTargetState += "-changed";
             }
             return current;
         }
@@ -3887,6 +4009,40 @@ public sealed class BridgePipeIntegrationTests
                                 else
                                     item.Amount--;
                                 ItemUseCalls++;
+                            }
+                        )
+                    );
+                case "prepareItemSell":
+                    if (
+                        !byte.TryParse(settingName, out var sellSlot)
+                        || !DropItems.TryGetValue(sellSlot, out var sellItem)
+                    )
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Item cannot be sold."));
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare(
+                            "itemSell",
+                            sellSlot.ToString(CultureInfo.InvariantCulture),
+                            sellItem.Amount,
+                            () => ReadItemSellFingerprint(sellSlot)
+                        )
+                    );
+                case "sellItem":
+                    if (!byte.TryParse(settingName, out var executeSellSlot))
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Inventory slot is invalid."));
+                    var executeSellItem = DropItems.GetValueOrDefault(executeSellSlot);
+                    var sellQuantity = executeSellItem?.Amount ?? 0;
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Execute(
+                            settingValue,
+                            "itemSell",
+                            executeSellSlot.ToString(CultureInfo.InvariantCulture),
+                            sellQuantity,
+                            () => ReadItemSellFingerprint(executeSellSlot),
+                            () =>
+                            {
+                                if (!SelectedNpcAvailable || !DropItems.Remove(executeSellSlot))
+                                    throw new InvalidOperationException("Item or NPC is no longer available.");
+                                ItemSellCalls++;
                             }
                         )
                     );

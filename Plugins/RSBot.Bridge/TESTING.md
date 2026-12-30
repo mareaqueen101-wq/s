@@ -185,7 +185,7 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: valid active-quest IDs save and appear/disappear in `trackedQuestIds`; repeating the current value is idempotent. Unknown/inactive IDs, malformed IDs, missing settings, non-boolean values, and attempts to exceed four tracked quests fail without a game action. The test suite checks fixed routing, invalid boolean, unknown-field rejection, and fake map/quest responses; only actual persistence/sidebar refresh and real game data require local verification.
 
-No Stage 5 bridge command performs item use/equip/drop/sell/buy, quest abandonment, unique targeting, or collision behavior changes. `castSkill` is limited to the validated non-attack buff subset and `moveCharacter` to bounded current-region movement; both are deferred to the final local checklist and must not run during Stage 7. Party actions and bounded non-global chat have their own fixed APIs. Broader actions remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
+No Stage 5 bridge command performs item use/equip/drop/buy, quest abandonment, unique targeting, or collision behavior changes; the later Stage 7 one-stack sell/drop/use routes are gated separately. `castSkill` is limited to the validated non-attack buff subset and `moveCharacter` to bounded current-region movement; both are deferred to the final local checklist and must not run during Stage 7. Party actions and bounded non-global chat have their own fixed APIs. Broader actions remain in the visible UI with its existing safeguards. In the single final Windows checklist, do not run destructive or externally visible checks on a normal character; any sell/drop/trade/alchemy checks are deferred until the last segment with disposable state and pre/post-state review. See `COVERAGE.md` for each old-window feature and omission reason.
 
 ### Reversible Party settings and leave action
 
@@ -373,3 +373,14 @@ Any future bridge operation that sells, drops, trades, or performs alchemy on it
 ## Stage completion record
 
 For each stage, append the commit, existing files modified, CI run link/ID, and any locally skipped tests with reason. Live tests are performed once after Stage 7; record actual results and leave unrun risky checks clearly marked as skipped.
+
+
+For the Stage 7 confirmed sell route, use only an unwanted full stack on a disposable character, with a currently selected NPC visible in range. Inspect `getInventory` and selected target before preparation; preparation itself does not sell anything.
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command prepareItemSell --setting "<bag-slot>"
+# Review action, slot, quantity, and short-lived confirmation ID; then use it once:
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command sellItem --setting "<same-slot>" --value "<confirmation-id>"
+```
+
+Expected: only the entire confirmed stack is sent to the exact selected NPC state; no retry if the response is uncertain. Verify the resulting inventory and gold in the client. Never test with wanted items or a normal character. Keep all item disposition checks at the end of the final local checklist, in its documented order.
