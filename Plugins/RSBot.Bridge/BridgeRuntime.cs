@@ -888,6 +888,14 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         var selected = matches[0];
         var profile = manager.GetProfile(selected.InstanceId);
         if (
+            action == "start"
+            && BridgeDeferredExecutionPolicy.IsDeferredBotbase(profile?.BotbaseName)
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "Starting this deferred botbase through the bridge is unavailable."
+            );
+        if (
             profile == null
             || !string.Equals(profile.CharacterName, characterName, StringComparison.Ordinal)
             || (action == "start" && selected.Status != RSBot.Core.MultiChar.BotInstanceStatus.Stopped)
@@ -4374,6 +4382,15 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     error = "value must be true or false.";
                     return false;
                 }
+                if (
+                    settingName == "bot.startBot"
+                    && boolValue
+                    && BridgeDeferredExecutionPolicy.IsDeferredBotbase(Kernel.Bot?.Botbase?.Name)
+                )
+                {
+                    error = "Autostart is unavailable for this deferred botbase through the bridge.";
+                    return false;
+                }
                 switch (settingName)
                 {
                     case "bot.enableLog":
@@ -4793,6 +4810,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
         if (string.Equals(command, "startBot", StringComparison.Ordinal))
         {
+            if (BridgeDeferredExecutionPolicy.IsDeferredBotbase(bot.Botbase?.Name))
+                return new BridgeCommandResult(
+                    false,
+                    error: "Starting this deferred botbase through the bridge is unavailable."
+                );
+
             if (bot.Running)
                 return new BridgeCommandResult(true, data: new { message = "Bot is already running." });
 

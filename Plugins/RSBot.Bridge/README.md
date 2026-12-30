@@ -187,3 +187,7 @@ The Windows Actions workflow runs `tests/RSBot.Bridge.Tests` against the real na
 ## Lifecycle
 
 The plugin interface has no dynamic unload callback. The bridge unsubscribes its event handlers, cancels pipe workers, closes the pipe, and removes its manifest on `AppDomain.ProcessExit`.
+
+### Deferred Stage 7 execution boundary
+
+For the user-closed Stage 7 checkpoint, Alchemy execution and Lure/Trade route/script editing or execution are **Deferred by me**, not Done. No dedicated route/script execution, Alchemy execution, or unimplemented destructive item/shop command is exposed. Generic bridge `startBot`, Command Center start, managed-instance start, and enabling `bot.startBot` autostart reject `RSBot.Alchemy`, `RSBot.Lure`, and `RSBot.Trade`; selecting one remains a saved/UI selection only. The local UI paths are unchanged. NPC purchase remains Blocked because exact pre-dispatch price is unavailable. See `COVERAGE.md` and the final local checklist in `TESTING.md`.

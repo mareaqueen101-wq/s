@@ -27,6 +27,17 @@ public sealed class BridgePipeCollection { }
 [Collection("BridgePipe")]
 public sealed class BridgePipeIntegrationTests
 {
+    [Theory]
+    [InlineData("RSBot.Alchemy")]
+    [InlineData("RSBot.Lure")]
+    [InlineData("RSBot.Trade")]
+    public void DeferredExecutionPolicy_BlocksOnlyDeferredBotbases(string botbaseName)
+    {
+        Assert.True(BridgeDeferredExecutionPolicy.IsDeferredBotbase(botbaseName));
+        Assert.False(BridgeDeferredExecutionPolicy.IsDeferredBotbase("RSBot.Training"));
+        Assert.False(BridgeDeferredExecutionPolicy.IsDeferredBotbase(null));
+    }
+
     [Fact]
     public void ConfirmationStore_BindsExactOperationAndBurnsOnMismatchOrReplay()
     {
@@ -2483,6 +2494,29 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.Ui.StopNotifications);
     }
 
+    [Theory]
+    [InlineData("RSBot.Alchemy")]
+    [InlineData("RSBot.Lure")]
+    [InlineData("RSBot.Trade")]
+    public async Task StartBot_RejectsUserDeferredBotbases(string botbaseName)
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        harness.Runtime.SelectedBotbase = botbaseName;
+
+        using var start = await client.SendCommandAsync("startBot");
+        using var autostart = await client.SendCommandAsync(
+            "setGeneralSetting",
+            new() { ["setting"] = "bot.startBot", ["value"] = "true" }
+        );
+
+        Assert.False(IsSuccess(start.RootElement));
+        Assert.Contains("deferred", Error(start.RootElement), StringComparison.OrdinalIgnoreCase);
+        Assert.False(IsSuccess(autostart.RootElement));
+        Assert.Equal(0, harness.Runtime.StartCalls);
+        Assert.False(harness.Runtime.GeneralSettings.ContainsKey("bot.startBot"));
+    }
+
     [Fact]
     public async Task PauseResumeCommands_AreReversibleAndRepeatedRequestsAreIdempotent()
     {
@@ -2780,6 +2814,13 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.MultiCharacterActionCalls);
         Assert.Equal("stop", harness.Runtime.LastMultiCharacterAction);
         Assert.Equal("ManagedOne", harness.Runtime.LastManagedCharacter);
+        harness.Runtime.ManagedCharacterBotbase = "RSBot.Alchemy";
+        using var deferredManagedStart = await client.SendCommandAsync(
+            "multiCharacterAction",
+            new() { ["setting"] = "start", ["value"] = "ManagedOne" }
+        );
+        Assert.False(IsSuccess(deferredManagedStart.RootElement));
+        Assert.Equal(1, harness.Runtime.MultiCharacterActionCalls);
 
         using var missingManagedProfile = await client.SendCommandAsync(
             "selectMultiCharacterProfile",
@@ -3867,6 +3908,7 @@ public sealed class BridgePipeIntegrationTests
         public string LastAttackSkillId { get; private set; }
         public string LastAttackTargetName { get; private set; }
         public int MultiCharacterActionCalls { get; private set; }
+        public string ManagedCharacterBotbase { get; set; } = "RSBot.Training";
         public string LastMultiCharacterAction { get; private set; }
         public string LastManagedCharacter { get; private set; }
         public int ManagedProfileSelectionCalls { get; private set; }
@@ -4132,6 +4174,13 @@ public sealed class BridgePipeIntegrationTests
                     LastMoveY = settingValue;
                     return Task.FromResult(new BridgeCommandResult(true, data: new { moved = true }));
                 case "multiCharacterAction":
+                    if (
+                        settingName == "start"
+                        && BridgeDeferredExecutionPolicy.IsDeferredBotbase(ManagedCharacterBotbase)
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Starting this deferred botbase is unavailable.")
+                        );
                     MultiCharacterActionCalls++;
                     LastMultiCharacterAction = settingName;
                     LastManagedCharacter = settingValue;
@@ -4445,6 +4494,14 @@ public sealed class BridgePipeIntegrationTests
                     ShowProfileDialog = showDialog;
                     return Task.FromResult(new BridgeCommandResult(true, data: new { showProfileDialog = showDialog }));
                 case "setGeneralSetting":
+                    if (
+                        settingName == "bot.startBot"
+                        && settingValue == "true"
+                        && BridgeDeferredExecutionPolicy.IsDeferredBotbase(SelectedBotbase)
+                    )
+                        return Task.FromResult(
+                            new BridgeCommandResult(false, error: "Autostart is unavailable for this deferred botbase.")
+                        );
                     if (IsBooleanGeneralSetting(settingName) && bool.TryParse(settingValue, out var booleanValue))
                         GeneralSettings[settingName] = booleanValue.ToString().ToLowerInvariant();
                     else if (settingName == "general.language" && settingValue == "en_US")
@@ -5040,6 +5097,10 @@ public sealed class BridgePipeIntegrationTests
 
             if (command == "startBot")
             {
+                if (BridgeDeferredExecutionPolicy.IsDeferredBotbase(SelectedBotbase))
+                    return Task.FromResult(
+                        new BridgeCommandResult(false, error: "Starting this deferred botbase is unavailable.")
+                    );
                 if (BotRunning)
                     return Task.FromResult(
                         new BridgeCommandResult(true, data: new { message = "Bot is already running." })
