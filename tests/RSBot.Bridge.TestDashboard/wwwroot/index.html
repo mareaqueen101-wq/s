@@ -59,7 +59,7 @@
     const response = await fetch(path, { method:'POST', credentials:'same-origin', cache:'no-store', headers:{'Content-Type':'application/json','X-Dashboard-Session-Key':key}, body:JSON.stringify(body) });
     let data = {};
     try { data = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(data.error || `Request refused (${response.status}).`);
+    if (!response.ok) { const error=new Error(data.error || `Request refused (${response.status}).`); error.errorCode=data.errorCode || null; throw error; }
     return data;
   }
   function log(label, value) {
@@ -124,10 +124,10 @@
       try {
         const data=await api('/api/run',{testId:test.id,input,userConfirmed:test.requiresClickConfirmation===true});
         reply.hidden=false; reply.textContent=JSON.stringify(data.reply,null,2);
-        result.textContent=data.autoResult;
-        log(test.title,data.reply);
+        result.textContent=data.failure ? `Command failed [${data.failure.code}]: ${data.failure.reason}` : data.autoResult;
+        log(test.title,data.failure || data.reply);
         if (data.requiresExecuteClick) { execute.hidden=false;execute.disabled=false;result.textContent='Bridge confirmation prepared. Execute requires a separate explicit click; valid for a short time.'; }
-      } catch(error) { result.textContent=error.message; log(`${test.title}: no retry`,error.message); }
+      } catch(error) { const detail=error.errorCode ? `Command failed [${error.errorCode}]: ${error.message}` : error.message; result.textContent=detail; log(`${test.title}: no retry`,detail); }
       finally {
         for (const spec of test.inputs) if (spec.type === 'secret' && controls.has(spec.key)) controls.get(spec.key).value='';
         for (const name of Object.keys(input)) input[name]='';
@@ -139,8 +139,8 @@
       execute.disabled=true; run.disabled=true; result.textContent='Confirmation consumed; dispatching once. Do not retry.';
       try {
         const data=await api('/api/execute',{testId:test.id,userConfirmed:true});
-        reply.hidden=false; reply.textContent=JSON.stringify(data.reply,null,2); result.textContent=data.autoResult; log(`${test.title}: one-shot execution`,data.reply);
-      } catch(error) { result.textContent=`Consumed or uncertain: ${error.message} Do not retry.`; log(`${test.title}: consumed; do not retry`,error.message); }
+        reply.hidden=false; reply.textContent=JSON.stringify(data.reply,null,2); result.textContent=data.failure ? `Execution rejected [${data.failure.code}]: ${data.failure.reason} The one-use confirmation is consumed; never retry.` : data.autoResult; log(`${test.title}: one-shot execution`,data.failure || data.reply);
+      } catch(error) { const detail=error.errorCode ? `Consumed or uncertain [${error.errorCode}]: ${error.message} Do not retry.` : `Consumed or uncertain: ${error.message} Do not retry.`; result.textContent=detail; log(`${test.title}: consumed; do not retry`,detail); }
       execute.hidden=true; run.disabled=!connected;
     });
     return { card, run, execute, result, reply, mark, note };

@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace RSBot.Bridge.TestDashboard;
 
-internal sealed record TestMark(string Status, string Note);
+internal sealed record TestMark(string Status, string Note, string? ErrorCode = null);
 
 internal sealed record DashboardState(
     bool Connected,
@@ -23,6 +23,7 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private readonly ConcurrentQueue<object> _events = new();
     private readonly Dictionary<string, TestMark> _marks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _lastErrorCodes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PreparedAction> _prepared = new(StringComparer.Ordinal);
     private readonly HashSet<string> _attemptedDestructiveTests = new(StringComparer.Ordinal);
     private IBridgeClient? _client;
@@ -103,7 +104,10 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         if (!DashboardTestCatalog.NoteOptions.Contains(note, StringComparer.Ordinal))
             throw new DashboardRequestException("Choose one of the safe note options.", 400);
         lock (_sync)
-            _marks[testId] = new TestMark(status, note);
+        {
+            var errorCode = status == "fail" ? _lastErrorCodes.GetValueOrDefault(testId, "NO_CAPTURED_ERROR") : null;
+            _marks[testId] = new TestMark(status, note, errorCode);
+        }
     }
 
     internal async Task<object> RunAsync(
@@ -135,8 +139,36 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         await _commandGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var reply = await client.SendCommandAsync(test.Command, fields, cancellationToken).ConfigureAwait(false);
+            JsonElement reply;
+            try
+            {
+                reply = await client.SendCommandAsync(test.Command, fields, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
+            {
+                var failure = DashboardFailureClassifier.ResponseUncertain;
+                RememberErrorCode(test.Id, failure.Code);
+                Enqueue(
+                    new
+                    {
+                        kind = "command-failure",
+                        testId = test.Id,
+                        title = test.Title,
+                        failure,
+                    }
+                );
+                throw new DashboardRequestException(failure.Reason, 502, failure.Code);
+            }
+
             var success = IsSuccess(reply);
+            var failure = success
+                ? null
+                : DashboardFailureClassifier.FromBridgeReply(test.Command, ReadBridgeError(reply));
+            if (failure is null)
+                ForgetErrorCode(test.Id);
+            else
+                RememberErrorCode(test.Id, failure.Code);
             var confirmationId = test.ExecuteCommand is not null && success ? ReadConfirmationId(reply) : null;
             if (confirmationId is not null)
             {
@@ -156,6 +188,7 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
                     testId = test.Id,
                     title = test.Title,
                     reply = safeReply,
+                    failure,
                 }
             );
             return new
@@ -163,9 +196,10 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
                 reply = safeReply,
                 prepared = confirmationId is not null,
                 requiresExecuteClick = confirmationId is not null,
-                autoResult = success
+                failure,
+                autoResult = failure is null
                     ? "Bridge reply succeeded; confirm the real outcome in game where listed."
-                    : "Bridge reply rejected the request; review the reason safely.",
+                    : $"Command failed [{failure.Code}]: {failure.Reason}",
                 noRetry = test.Destructive,
             };
         }
@@ -205,9 +239,32 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             {
                 ["value"] = prepared.ConfirmationId,
             };
-            var reply = await client
-                .SendCommandAsync(prepared.Test.ExecuteCommand!, fields, cancellationToken)
-                .ConfigureAwait(false);
+            JsonElement reply;
+            try
+            {
+                reply = await client
+                    .SendCommandAsync(prepared.Test.ExecuteCommand!, fields, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
+            {
+                var failure = DashboardFailureClassifier.ResponseUncertain;
+                RememberErrorCode(testId, failure.Code);
+                throw new DashboardRequestException(
+                    $"{failure.Reason} The one-use confirmation was consumed; do not retry.",
+                    502,
+                    failure.Code
+                );
+            }
+            var success = IsSuccess(reply);
+            var failure = success
+                ? null
+                : DashboardFailureClassifier.FromBridgeReply(prepared.Test.ExecuteCommand!, ReadBridgeError(reply));
+            if (failure is not null)
+                RememberErrorCode(testId, failure.Code);
+            else
+                ForgetErrorCode(testId);
             var safeReply = DashboardRedaction.Redact(reply);
             Enqueue(
                 new
@@ -216,15 +273,19 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
                     testId,
                     title = prepared.Test.Title,
                     reply = safeReply,
+                    failure,
                     destructiveExecution = true,
                 }
             );
             return new
             {
                 reply = safeReply,
+                failure,
                 consumed = true,
                 noRetry = true,
-                autoResult = "One execution reply received. Verify the post-state; never retry.",
+                autoResult = failure is null
+                    ? "One execution reply received. Verify the post-state; never retry."
+                    : $"Execution rejected [{failure.Code}]: {failure.Reason} The one-use confirmation is consumed; never retry.",
             };
         }
         finally
@@ -244,7 +305,7 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         output.AppendLine("Local Bridge Test Dashboard report");
         output.AppendLine($"Generated UTC: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss}");
         output.AppendLine(
-            "Privacy: no bridge token, session key, input value, code, chat text, account/character name, or raw bridge reply is included."
+            "Privacy: no bridge token, session key, input value, code, chat text, account/character name, raw bridge error, or raw bridge reply is included. Failed rows include safe error codes only."
         );
         output.AppendLine(
             "No live-session result is inferred from a successful command reply unless the reply itself proves the listed protocol check."
@@ -262,7 +323,11 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
                     .Append(" | ")
                     .Append(mark?.Status.ToUpperInvariant() ?? "NOT RATED");
                 if (mark is not null)
+                {
                     output.Append(" | Note: ").Append(mark.Note);
+                    if (mark.Status == "fail")
+                        output.Append(" | Error code: ").Append(mark.ErrorCode ?? "NO_CAPTURED_ERROR");
+                }
                 output.AppendLine();
             }
         }
@@ -343,6 +408,31 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
 
     private static bool IsSuccess(JsonElement reply) =>
         reply.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True;
+
+    private static string? ReadBridgeError(JsonElement reply) =>
+        reply.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String
+            ? error.GetString()
+            : null;
+
+    private void RememberErrorCode(string testId, string code)
+    {
+        lock (_sync)
+        {
+            _lastErrorCodes[testId] = code;
+            if (_marks.TryGetValue(testId, out var mark) && mark.Status == "fail")
+                _marks[testId] = mark with { ErrorCode = code };
+        }
+    }
+
+    private void ForgetErrorCode(string testId)
+    {
+        lock (_sync)
+        {
+            _lastErrorCodes.Remove(testId);
+            if (_marks.TryGetValue(testId, out var mark) && mark.Status == "fail")
+                _marks[testId] = mark with { ErrorCode = "NO_CAPTURED_ERROR" };
+        }
+    }
 
     private static string? ReadConfirmationId(JsonElement reply)
     {

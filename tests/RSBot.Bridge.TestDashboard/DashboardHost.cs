@@ -296,7 +296,8 @@ internal static class DashboardHost
                 catch (DashboardRequestException ex)
                 {
                     context.Response.StatusCode = ex.StatusCode;
-                    await WriteJsonAsync(context, new { error = ex.Message }).ConfigureAwait(false);
+                    await WriteJsonAsync(context, new { error = ex.Message, errorCode = ex.ErrorCode })
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
                 {
@@ -305,7 +306,8 @@ internal static class DashboardHost
                             context,
                             new
                             {
-                                error = "Bridge reply was unavailable. Do not retry an action if its dispatch is uncertain.",
+                                error = DashboardFailureClassifier.ResponseUncertain.Reason,
+                                errorCode = DashboardFailureClassifier.ResponseUncertain.Code,
                             }
                         )
                         .ConfigureAwait(false);
@@ -333,7 +335,8 @@ internal static class DashboardHost
                 catch (DashboardRequestException ex)
                 {
                     context.Response.StatusCode = ex.StatusCode;
-                    await WriteJsonAsync(context, new { error = ex.Message }).ConfigureAwait(false);
+                    await WriteJsonAsync(context, new { error = ex.Message, errorCode = ex.ErrorCode })
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException)
                 {
@@ -343,7 +346,9 @@ internal static class DashboardHost
                             new
                             {
                                 consumed = true,
-                                error = "The one-use confirmation was consumed before dispatch. Do not retry; inspect the game state.",
+                                error = DashboardFailureClassifier.ResponseUncertain.Reason
+                                    + " The one-use confirmation was consumed; do not retry.",
+                                errorCode = DashboardFailureClassifier.ResponseUncertain.Code,
                             }
                         )
                         .ConfigureAwait(false);
@@ -369,7 +374,8 @@ internal static class DashboardHost
                 catch (DashboardRequestException ex)
                 {
                     context.Response.StatusCode = ex.StatusCode;
-                    await WriteJsonAsync(context, new { error = ex.Message }).ConfigureAwait(false);
+                    await WriteJsonAsync(context, new { error = ex.Message, errorCode = ex.ErrorCode })
+                        .ConfigureAwait(false);
                 }
             }
         );
@@ -474,7 +480,9 @@ internal static class DashboardSecurity
     }
 }
 
-internal sealed class DashboardRequestException(string message, int statusCode) : Exception(message)
+internal sealed class DashboardRequestException(string message, int statusCode, string? errorCode = null)
+    : Exception(message)
 {
     internal int StatusCode { get; } = statusCode;
+    internal string? ErrorCode { get; } = errorCode;
 }

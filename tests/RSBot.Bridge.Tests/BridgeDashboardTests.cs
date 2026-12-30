@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -121,6 +122,148 @@ public sealed class BridgeDashboardTests
         Assert.Contains("Read bot status | PASS | Note: Confirmed in game", report, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(
+        "setPickupSetting",
+        "Stop the bot before changing training, pickup, Lure, Trade, or Party settings.",
+        "BOT_MUST_BE_STOPPED"
+    )]
+    [InlineData(
+        "castSkill",
+        "Only a learned, ready non-attack buff with safe current equipment/target is allowed.",
+        "BUFF_PRECONDITION_FAILED"
+    )]
+    [InlineData(
+        "setPartySetting",
+        "Stop the bot before changing training, pickup, Lure, Trade, or Party settings.",
+        "BOT_MUST_BE_STOPPED"
+    )]
+    [InlineData(
+        "invitePartyMember",
+        "The current party must be active, led by this character, and accepting invites.",
+        "INVITE_PRECONDITION_FAILED"
+    )]
+    [InlineData("joinMatchingParty", "Party selection is invalid, expired, or already used.", "PARTY_SELECTION_STALE")]
+    [InlineData("sendChat", "Chat could not be sent.", "CHAT_DISPATCH_REJECTED")]
+    public void FailureClassifier_ProvidesSafeReasonsForObservedCommandFamilies(
+        string command,
+        string bridgeError,
+        string expectedCode
+    )
+    {
+        var failure = DashboardFailureClassifier.FromBridgeReply(command, bridgeError);
+        Assert.Equal(expectedCode, failure.Code);
+        Assert.False(string.IsNullOrWhiteSpace(failure.Reason));
+        Assert.DoesNotContain(bridgeError, failure.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BridgeFailure_ShowsSafeReasonAndExportsOnlyCode()
+    {
+        var fake = new FakeBridgeFactory();
+        fake.Client.NextReplyBody =
+            """{"version":1,"type":"response","success":false,"error":"Stop the bot before changing training, pickup, Lure, Trade, or Party settings. PRIVATE_TARGET_NAME"}""";
+        await using var app = await DashboardHost.StartAsync(new DashboardOptions(null), fake, CancellationToken.None);
+        using var client = new HttpClient { BaseAddress = new Uri(app.BaseUrl) };
+        using var connect = Request(app, "/api/connect", new { processId = 4242 });
+        using var connectReply = await client.SendAsync(connect);
+        Assert.Equal(HttpStatusCode.OK, connectReply.StatusCode);
+
+        var test = DashboardTestCatalog.All.Single(item => item.Command == "setPickupSetting");
+        using var run = Request(
+            app,
+            "/api/run",
+            new { testId = test.Id, input = new System.Collections.Generic.Dictionary<string, string>() }
+        );
+        using var runResponse = await client.SendAsync(run);
+        var runBody = await runResponse.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, runResponse.StatusCode);
+        Assert.Contains("BOT_MUST_BE_STOPPED", runBody, StringComparison.Ordinal);
+        Assert.Contains("The bot must be stopped", runBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stop the bot before changing", runBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_TARGET_NAME", runBody, StringComparison.Ordinal);
+        using var poll = Request(app, "/api/poll", new System.Collections.Generic.Dictionary<string, string>());
+        using var pollResponse = await client.SendAsync(poll);
+        var pollBody = await pollResponse.Content.ReadAsStringAsync();
+        Assert.Contains("BOT_MUST_BE_STOPPED", pollBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_TARGET_NAME", pollBody, StringComparison.Ordinal);
+
+        using var mark = Request(
+            app,
+            "/api/mark",
+            new
+            {
+                testId = test.Id,
+                status = "fail",
+                note = "Reply did not match expectation",
+            }
+        );
+        using var markResponse = await client.SendAsync(mark);
+        Assert.Equal(HttpStatusCode.OK, markResponse.StatusCode);
+        using var reportRequest = Request(
+            app,
+            "/api/report",
+            new System.Collections.Generic.Dictionary<string, string>()
+        );
+        using var reportResponse = await client.SendAsync(reportRequest);
+        var report = await reportResponse.Content.ReadAsStringAsync();
+        Assert.Contains("Error code: BOT_MUST_BE_STOPPED", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE_TARGET_NAME", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("Stop the bot before changing", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PipeFailure_ShowsUncertainCodeAndDoesNotRetry()
+    {
+        var fake = new FakeBridgeFactory();
+        fake.Client.NextException = new IOException("simulated disconnect after command dispatch");
+        await using var app = await DashboardHost.StartAsync(new DashboardOptions(null), fake, CancellationToken.None);
+        using var client = new HttpClient { BaseAddress = new Uri(app.BaseUrl) };
+        using var connect = Request(app, "/api/connect", new { processId = 4242 });
+        using var connectReply = await client.SendAsync(connect);
+        Assert.Equal(HttpStatusCode.OK, connectReply.StatusCode);
+
+        var test = DashboardTestCatalog.All.Single(item => item.Command == "sendChat");
+        using var run = Request(
+            app,
+            "/api/run",
+            new
+            {
+                testId = test.Id,
+                input = new System.Collections.Generic.Dictionary<string, string> { ["message"] = "SAFE_TEST_MESSAGE" },
+            }
+        );
+        using var runResponse = await client.SendAsync(run);
+        var runBody = await runResponse.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadGateway, runResponse.StatusCode);
+        Assert.Contains("RESPONSE_UNCERTAIN", runBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("SAFE_TEST_MESSAGE", runBody, StringComparison.Ordinal);
+        Assert.Single(fake.Client.Commands);
+
+        using var mark = Request(
+            app,
+            "/api/mark",
+            new
+            {
+                testId = test.Id,
+                status = "fail",
+                note = "Response uncertain — do not retry",
+            }
+        );
+        using var markResponse = await client.SendAsync(mark);
+        Assert.Equal(HttpStatusCode.OK, markResponse.StatusCode);
+        using var reportRequest = Request(
+            app,
+            "/api/report",
+            new System.Collections.Generic.Dictionary<string, string>()
+        );
+        using var reportResponse = await client.SendAsync(reportRequest);
+        var report = await reportResponse.Content.ReadAsStringAsync();
+        Assert.Contains("Error code: RESPONSE_UNCERTAIN", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("SAFE_TEST_MESSAGE", report, StringComparison.Ordinal);
+        Assert.Single(fake.Client.Commands);
+    }
+
     [Fact]
     public async Task DestructiveAction_RequiresBridgePrepareAndDistinctClick_AndIsNeverRetried()
     {
@@ -194,6 +337,8 @@ public sealed class BridgeDashboardTests
             System.Collections.Generic.Dictionary<string, string> Fields
         )> _commands = new();
         private Action<JsonElement> _eventReceived;
+        internal string NextReplyBody;
+        internal Exception NextException;
         internal (string Command, System.Collections.Generic.Dictionary<string, string> Fields)[] Commands =>
             _commands.ToArray();
         public event Action<JsonElement> EventReceived
@@ -216,13 +361,24 @@ public sealed class BridgeDashboardTests
             _commands.Enqueue(
                 (command, fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal))
             );
+            if (NextException != null)
+            {
+                var exception = NextException;
+                NextException = null;
+                throw exception;
+            }
             using var eventDocument = JsonDocument.Parse(
                 """{"version":1,"type":"event","event":"status","data":{"characterName":"PrivateHeroAccount","status":"Running"}}"""
             );
             _eventReceived?.Invoke(eventDocument.RootElement.Clone());
-            var body = command.StartsWith("prepare", StringComparison.Ordinal)
-                ? """{"version":1,"type":"response","requestId":"req","command":"prepareItemDrop","success":true,"data":{"confirmationId":"BRIDGE_CONFIRMATION_ID"}}"""
-                : """{"version":1,"type":"response","requestId":"req","command":"getStatus","success":true,"data":{"characterName":"PrivateHeroAccount","message":"PrivateChatBody","token":"BRIDGE_SECRET_TOKEN","status":"Running"}}""";
+            var body =
+                NextReplyBody
+                ?? (
+                    command.StartsWith("prepare", StringComparison.Ordinal)
+                        ? """{"version":1,"type":"response","requestId":"req","command":"prepareItemDrop","success":true,"data":{"confirmationId":"BRIDGE_CONFIRMATION_ID"}}"""
+                        : """{"version":1,"type":"response","requestId":"req","command":"getStatus","success":true,"data":{"characterName":"PrivateHeroAccount","message":"PrivateChatBody","token":"BRIDGE_SECRET_TOKEN","status":"Running"}}"""
+                );
+            NextReplyBody = null;
             using var document = JsonDocument.Parse(body);
             return Task.FromResult(document.RootElement.Clone());
         }
