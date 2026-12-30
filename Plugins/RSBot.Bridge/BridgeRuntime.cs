@@ -887,10 +887,7 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
         var selected = matches[0];
         var profile = manager.GetProfile(selected.InstanceId);
-        if (
-            action == "start"
-            && BridgeDeferredExecutionPolicy.IsDeferredBotbase(profile?.BotbaseName)
-        )
+        if (action == "start" && BridgeDeferredExecutionPolicy.IsDeferredBotbase(profile?.BotbaseName))
             return new BridgeCommandResult(
                 false,
                 error: "Starting this deferred botbase through the bridge is unavailable."
