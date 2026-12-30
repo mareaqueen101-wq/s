@@ -56,7 +56,7 @@ Keep this checklist current in every Stage 7 increment. `Done` means code/docs/t
 
 #### Stage 7 checklist
 
-**Current checklist status:** 33 Done / 6 Open / 0 Blocked. The implementation-item total remains 39: confirmed character-bag NPC sale moved from Open to Done after its passing gate; the total previously increased from 38 when this independently tested sub-slice was added. The final-audit row is not included in those implementation totals. The final audit remains Open and must not run until all implementation items are complete.
+**Current checklist status:** 33 Done / 6 Open / 1 Blocked. The implementation-item total is now 40: purchase is separately accounted as Blocked because the approved confirmation requires an exact price that the old shop protocol/reference data cannot provide before dispatch. This is an explicit safety accounting row, not an additional feature task. Confirmed NPC sale moved from Open to Done after its passing gate; the earlier 38-to-39 increase tracked that independently gated sub-slice. The final-audit row is not included in these implementation totals. The final audit remains Open and must not run until all Open work is complete and the Blocked reason is retained in coverage.
 
 - [x] **DONE — Stage 7 plan, corrected 24-area in-progress table, and initial gap inventory.** Current in-progress count: 3 Implemented / 20 Partial / 1 Not implemented. This is not the final audit. Commit `88518f6` (plan) and `3112a30` (coverage table); Windows Actions runs `52269229496` and `52270012192` passed.
 - [x] **DONE — bounded chat receive and rate-limited non-global chat send**, including pipe routes, test client, docs, fake-runtime tests, and message-content redaction from test-client output. Commits `dd85527`, `885ea15` (type-name build fix), and `8375594`; the final Windows Actions gate `52272900852` passed. Global chat remains Open until its item-confirmation flow exists.
@@ -94,7 +94,8 @@ Keep this checklist current in every Stage 7 increment. `Done` means code/docs/t
 - [ ] **OPEN — Reversible party, targeting/movement, skill-cast, quest-progress, typed Command Center, and multi-character actions** (work package 2).
 - [ ] **OPEN — Trade/Lure setup and execution** (work package 3).
 - [ ] **OPEN — Two-step confirmation protocol, tests, and common stale-state validation** (work package 4; must pass before destructive commands are exposed).
-- [ ] **OPEN — Destructive actions: quest abandon, party kick, stat points, item drop/sell/buy and other consumption, Global chat, profile delete, Alchemy execution** (work package 5; use the verified protocol, commit and gate each small increment).
+- [ ] **OPEN — Destructive actions: quest abandon, party kick, stat points, item drop/sell and other consumption, Global chat, profile delete, Alchemy execution** (work package 5; use the verified protocol, commit and gate each small increment).
+- [x] **BLOCKED — Purchase through NPC shop.** The old `SP_BUY_ITEM` packet carries only tab, slot, quantity and NPC ID; `RefShopGood` identifies package/tab/slot, while reference object price fields are commented out and the old flow receives no pre-purchase price quote. The exact charged price therefore cannot be shown, confirmed, and bound to fresh state before dispatch as required. No purchase route is exposed; do not infer a price or issue a buy request. Revisit only if a verified old-client price source/quote becomes available.
 - [ ] **OPEN — Consolidated final Windows checklist** (work package 6; do not execute during Stage 7).
 - [ ] **OPEN — New final audit**, run only after every other checklist item is Done and no item remains Open (work package 7).
 - **BLOCKED — None identified.**

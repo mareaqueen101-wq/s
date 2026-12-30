@@ -384,3 +384,5 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 ```
 
 Expected: only the entire confirmed stack is sent to the exact selected NPC state; no retry if the response is uncertain. Verify the resulting inventory and gold in the client. Never test with wanted items or a normal character. Keep all item disposition checks at the end of the final local checklist, in its documented order.
+
+NPC item purchase is **not testable through the bridge** and has no command: the verified legacy request carries a shop tab/slot, quantity, and NPC ID, but the legacy reference/UI model provides no exact price quote before dispatch. Stage 7 therefore records purchase as Blocked instead of accepting an unpriced confirmation. Do not try to buy an item through any alternate bridge command or run a purchase against a live account.
