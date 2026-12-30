@@ -486,6 +486,8 @@ internal sealed class BridgeServer : IDisposable
                         "selectBotbase" => new[] { "botbaseName" },
                         "setProfileDialogPreference" => new[] { "value" },
                         "sendChat" => new[] { "chatType", "recipient", "message" },
+                        "prepareGlobalChat" => new[] { "chatType", "message" },
+                        "sendGlobalChat" => new[] { "chatType", "message", "value" },
                         "searchItems" => new[] { "query", "category", "degreeFrom", "degreeTo", "gender", "rareOnly" },
                         "getPartyMatchingPage" or "joinMatchingParty" or "invitePartyMember" => new[] { "setting" },
                         "commandCenterAction" => new[] { "setting", "value" },
@@ -746,7 +748,7 @@ internal sealed class BridgeServer : IDisposable
                             or "setShoppingListEntry"
                             or "setShoppingSetting";
                     var isUiCommand = command is "showWindow" or "hideWindow" or "shutdown" or "leaveParty";
-                    var isChatCommand = command == "sendChat";
+                    var isChatCommand = command is "sendChat" or "prepareGlobalChat" or "sendGlobalChat";
                     var isSessionCommand =
                         command
                         is "getSessionStatus"
@@ -1306,18 +1308,20 @@ internal sealed class BridgeServer : IDisposable
                             .ConfigureAwait(false);
                         continue;
                     }
-                    if (command == "sendChat")
+                    if (command is "sendChat" or "prepareGlobalChat" or "sendGlobalChat")
                     {
-                        var validChatType =
-                            chatType
-                            is "All"
-                                or "Private"
-                                or "Party"
-                                or "Guild"
-                                or "Global"
-                                or "Stall"
-                                or "Union"
-                                or "Academy";
+                        var isGlobalConfirmation = command is "prepareGlobalChat" or "sendGlobalChat";
+                        var validChatType = isGlobalConfirmation
+                            ? chatType == "Global"
+                            : chatType
+                                is "All"
+                                    or "Private"
+                                    or "Party"
+                                    or "Guild"
+                                    or "Global"
+                                    or "Stall"
+                                    or "Union"
+                                    or "Academy";
                         var validMessage =
                             !string.IsNullOrWhiteSpace(chatMessage)
                             && chatMessage.Length <= 500
@@ -1330,7 +1334,13 @@ internal sealed class BridgeServer : IDisposable
                                         char.IsLetterOrDigit(character) || character == '_'
                                     )
                                 : string.IsNullOrEmpty(chatRecipient);
-                        if (!validChatType || !validMessage || !validRecipient)
+                        var validConfirmation = command switch
+                        {
+                            "prepareGlobalChat" => settingValue == null,
+                            "sendGlobalChat" => settingValue?.Length == 32 && settingValue.All(Uri.IsHexDigit),
+                            _ => true,
+                        };
+                        if (!validChatType || !validMessage || !validRecipient || !validConfirmation)
                         {
                             await connection
                                 .TryWriteAsync(
@@ -1338,7 +1348,7 @@ internal sealed class BridgeServer : IDisposable
                                         requestId,
                                         command,
                                         false,
-                                        error: "Chat type, message, or recipient is invalid."
+                                        error: "Chat type, message, recipient, or confirmation is invalid."
                                     )
                                 )
                                 .ConfigureAwait(false);
@@ -1489,21 +1499,25 @@ internal sealed class BridgeServer : IDisposable
                 BridgeCommandResult response;
                 try
                 {
-                    if (command.Command == "sendChat")
+                    if (command.Command is "sendChat" or "prepareGlobalChat" or "sendGlobalChat")
                     {
-                        response = TryAcquireChatSendSlot()
-                            ? await _runtime
-                                .ExecuteChatCommandAsync(
-                                    command.ChatType,
-                                    command.ChatRecipient,
-                                    command.ChatMessage,
-                                    token
-                                )
-                                .ConfigureAwait(false)
-                            : new BridgeCommandResult(
-                                false,
-                                error: "Chat rate limit exceeded; wait before sending again."
-                            );
+                        var isActualSend = command.Command is "sendChat" or "sendGlobalChat";
+                        response =
+                            (!isActualSend || TryAcquireChatSendSlot())
+                                ? await _runtime
+                                    .ExecuteChatCommandAsync(
+                                        command.Command,
+                                        command.ChatType,
+                                        command.ChatRecipient,
+                                        command.ChatMessage,
+                                        command.SettingValue,
+                                        token
+                                    )
+                                    .ConfigureAwait(false)
+                                : new BridgeCommandResult(
+                                    false,
+                                    error: "Chat rate limit exceeded; wait before sending again."
+                                );
                     }
                     else if (command.Command is "startBot" or "stopBot" or "pauseBot" or "resumeBot")
                         response = await _runtime

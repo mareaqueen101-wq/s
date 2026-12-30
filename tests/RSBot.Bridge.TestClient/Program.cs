@@ -32,8 +32,15 @@ internal static class Program
                 return await RunScenarioAsync(manifest, options.Scenario).ConfigureAwait(false);
 
             var command = options.Command ?? "getStatus";
-            if (command is "selectCharacter" or "submitPromptResponse" or "sendChat")
-                return await RunInteractiveCommandAsync(manifest, command).ConfigureAwait(false);
+            if (
+                command
+                is "selectCharacter"
+                    or "submitPromptResponse"
+                    or "sendChat"
+                    or "prepareGlobalChat"
+                    or "sendGlobalChat"
+            )
+                return await RunInteractiveCommandAsync(manifest, command, options.Value).ConfigureAwait(false);
 
             var fields = new Dictionary<string, object>();
             if (options.ProfileName != null)
@@ -301,8 +308,37 @@ internal static class Program
         }
     }
 
-    private static async Task<int> RunInteractiveCommandAsync(BridgeManifest manifest, string command)
+    private static async Task<int> RunInteractiveCommandAsync(
+        BridgeManifest manifest,
+        string command,
+        string confirmationId = null
+    )
     {
+        if (command is "prepareGlobalChat" or "sendGlobalChat")
+        {
+            if (command == "sendGlobalChat" && string.IsNullOrWhiteSpace(confirmationId))
+                throw new ArgumentException("--value must contain the one-use prepareGlobalChat confirmation ID.");
+            var globalMessage = ReadHiddenChatMessage();
+            var fields = new Dictionary<string, object> { ["chatType"] = "Global", ["message"] = globalMessage };
+            if (command == "sendGlobalChat")
+                fields["value"] = confirmationId;
+            using var globalResponse = await SendCommandWithFieldsAsync(manifest, command, fields)
+                .ConfigureAwait(false);
+            if (!IsSuccess(globalResponse.RootElement))
+            {
+                Console.WriteLine("Global chat prepare/send rejected; message content omitted.");
+                return 1;
+            }
+            if (command == "prepareGlobalChat")
+            {
+                var id = globalResponse.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+                Console.WriteLine($"Global chat prepared. One-use confirmation ID: {id}");
+            }
+            else
+                Console.WriteLine("Global chat send accepted; message content omitted.");
+            return 0;
+        }
+
         if (command == "sendChat")
         {
             Console.Write("Chat type (All, Private, Party, Guild, Stall, Union, Academy): ");
@@ -735,7 +771,7 @@ internal static class Program
                     break;
                 case "--help":
                     Console.WriteLine(
-                        "Usage: --list | --pid <pid> [--command getStatus|searchItems|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|commandCenterAction|getPartyMatchingPage|joinMatchingParty|invitePartyMember|getQuestStatus|getMapStatus|selectTarget|moveCharacter|castSkill|castAttackSkill|multiCharacterAction|prepareQuestAbandon|abandonQuest|preparePartyKick|kickPartyMember|prepareStatPoint|spendStatPoint|prepareItemDrop|dropItem|prepareItemUse|useItem|getLureSettings|getTradeSettings|getAlchemySettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|prepareProfileDelete|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setLureSetting|setTradeSetting|setPartySetting|setPickupSetting|setPickupFilter|setShoppingFilter|setShoppingListEntry|setShoppingSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|leaveParty|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] [--query <2-64 characters> --category <all|equipment|weapon|armor|accessory|shield|stackable|quest|alchemy|ammo|trading> --degree-from <0-15> --degree-to <0-15> --gender <any|neutral|male|female> --rare-only <true|false>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
+                        "Usage: --list | --pid <pid> [--command getStatus|searchItems|getInventory|getPickupSettings|getShoppingSettings|getPartyStatus|commandCenterAction|getPartyMatchingPage|joinMatchingParty|invitePartyMember|getQuestStatus|getMapStatus|selectTarget|moveCharacter|castSkill|castAttackSkill|multiCharacterAction|prepareQuestAbandon|abandonQuest|preparePartyKick|kickPartyMember|prepareStatPoint|spendStatPoint|prepareItemDrop|dropItem|prepareItemUse|useItem|getLureSettings|getTradeSettings|getAlchemySettings|getStatisticsStatus|getMultiCharacterStatus|getServerInformation|getCommandCenterStatus|getPythonPluginStatus|getRecentLogs|getProfileStatus|getBotbaseStatus|getGeneralSettings|getTrainingSettings|getSkillSettings|getProtectionSettings|setQuestTracking|setTrainingArea|setWalkbackScript|setAttackSkills|setBuffSkills|createProfile|prepareProfileDelete|deleteProfile|selectProfile|selectBotbase|setProfileDialogPreference|setGeneralSetting|setTrainingSetting|setSkillSetting|setProtectionSetting|setLureSetting|setTradeSetting|setPartySetting|setPickupSetting|setPickupFilter|setShoppingFilter|setShoppingListEntry|setShoppingSetting|startBot|stopBot|pauseBot|resumeBot|showWindow|hideWindow|shutdown|leaveParty|getSessionStatus|startClient|showClient|hideClient|startClientless|switchToClientless|disconnect|startLogin|selectCharacter|submitPromptResponse|sendChat|prepareGlobalChat|sendGlobalChat] [--profile-name <name>] [--botbase-name <name>] [--setting <allowlisted-key> --value <value>] [--query <2-64 characters> --category <all|equipment|weapon|armor|accessory|shield|stackable|quest|alchemy|ammo|trading> --degree-from <0-15> --degree-to <0-15> --gender <any|neutral|male|female> --rare-only <true|false>] | --pid <pid> --scenario wrong-token|unknown-command|oversized|status-events|session-status|pending-prompt|window-controls|disconnect-during-updates|watch-chat. Do not pass credentials or CAPTCHA material. Character names and prompt codes are requested interactively; prompt code input is hidden."
                     );
                     options.List = true;
                     break;

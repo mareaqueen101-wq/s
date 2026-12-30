@@ -54,9 +54,11 @@ internal interface IBridgeRuntime
     InteractivePromptDescriptor[] CapturePendingPrompts();
     Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token);
     Task<BridgeCommandResult> ExecuteChatCommandAsync(
+        string command,
         string chatType,
         string recipient,
         string message,
+        string confirmationId,
         CancellationToken token
     );
     Task<BridgeCommandResult> ExecuteConfigurationCommandAsync(
@@ -4356,10 +4358,142 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
         }
     }
 
+    private async Task<BridgeCommandResult> PrepareGlobalChatAsync(string message, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(message) || message.Length > 500 || message.Any(char.IsControl))
+            return new BridgeCommandResult(false, error: "Global chat message is invalid.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    var item = GetGlobalChatItem();
+                    if (item == null)
+                        return new BridgeCommandResult(false, error: "A usable global-chat item is required.");
+                    var target = MakeGlobalChatTarget(item.Slot, message);
+                    return _destructiveConfirmations.Prepare(
+                        "globalChat",
+                        target,
+                        1,
+                        () => GetGlobalChatFingerprint(item.Slot, message)
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<BridgeCommandResult> SendGlobalChatAsync(
+        string message,
+        string confirmationId,
+        CancellationToken token
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(message)
+            || message.Length > 500
+            || message.Any(char.IsControl)
+            || string.IsNullOrWhiteSpace(confirmationId)
+            || confirmationId.Length != 32
+            || confirmationId.Any(character => !Uri.IsHexDigit(character))
+        )
+            return new BridgeCommandResult(false, error: "Global chat message or confirmation is invalid.");
+
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    var item = GetGlobalChatItem();
+                    if (item == null)
+                        return new BridgeCommandResult(false, error: "A usable global-chat item is required.");
+                    var target = MakeGlobalChatTarget(item.Slot, message);
+                    string latestFingerprint = null;
+                    string ReadFingerprint() => latestFingerprint = GetGlobalChatFingerprint(item.Slot, message);
+                    return _destructiveConfirmations.Execute(
+                        confirmationId,
+                        "globalChat",
+                        target,
+                        1,
+                        ReadFingerprint,
+                        () =>
+                        {
+                            var immediateFingerprint = GetGlobalChatFingerprint(item.Slot, message);
+                            if (!string.Equals(latestFingerprint, immediateFingerprint, StringComparison.Ordinal))
+                                throw new InvalidOperationException("Global-chat item changed before dispatch.");
+                            var currentItem = GetGlobalChatItem(item.Slot);
+                            if (currentItem == null)
+                                throw new InvalidOperationException("Global-chat item is no longer available.");
+                            var packet = new Packet(0x704C);
+                            packet.WriteByte(currentItem.Slot);
+                            if (Game.ClientType > GameClientType.Vietnam)
+                            {
+                                packet.WriteInt(currentItem.Record.Tid);
+                                packet.WriteByte(0);
+                            }
+                            else
+                                packet.WriteUShort((ushort)currentItem.Record.Tid);
+                            packet.WriteConditonalString(message);
+                            PacketManager.SendPacket(packet, PacketDestination.Server);
+                        }
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    private static RSBot.Core.Objects.InventoryItem GetGlobalChatItem(byte? requiredSlot = null)
+    {
+        var player = Game.Player;
+        if (
+            !Game.Ready
+            || player == null
+            || Kernel.Proxy?.IsConnectedToAgentserver != true
+            || Kernel.Bot?.Running != false
+            || player.State?.LifeState != RSBot.Core.Objects.LifeState.Alive
+            || player.Exchanging
+            || player.Untouchable
+            || player.Inventory == null
+        )
+            return null;
+
+        var item = player.Inventory.GetItem(new RSBot.Core.Objects.TypeIdFilter(3, 3, 3, 5));
+        return
+            item?.Record != null
+            && item.Amount > 0
+            && item.Record.Tid > 0
+            && (Game.ClientType > GameClientType.Vietnam || item.Record.Tid <= ushort.MaxValue)
+            && (!requiredSlot.HasValue || item.Slot == requiredSlot.Value)
+            ? item
+            : null;
+    }
+
+    private static string MakeGlobalChatTarget(byte slot, string message)
+    {
+        var messageHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message)));
+        return $"{slot.ToString(CultureInfo.InvariantCulture)}:{messageHash}";
+    }
+
+    private static string GetGlobalChatFingerprint(byte slot, string message)
+    {
+        var item = GetGlobalChatItem(slot);
+        if (item == null)
+            return null;
+
+        var itemFingerprint = GetItemUseFingerprint(slot);
+        if (itemFingerprint == null)
+            return null;
+
+        var data = new StringBuilder(itemFingerprint.Length + message.Length + 80);
+        AppendFingerprintPart(data, itemFingerprint);
+        AppendFingerprintPart(data, MakeGlobalChatTarget(slot, message));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.ToString())));
+    }
+
     public async Task<BridgeCommandResult> ExecuteChatCommandAsync(
+        string command,
         string chatType,
         string recipient,
         string message,
+        string confirmationId,
         CancellationToken token
     )
     {
@@ -4368,6 +4502,12 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
 
         if (!Game.Ready || Game.Player == null || Kernel.Proxy == null || !Kernel.Proxy.IsConnectedToAgentserver)
             return new BridgeCommandResult(false, error: "A connected character is required to send chat.");
+
+        if (command == "prepareGlobalChat")
+            return await PrepareGlobalChatAsync(message, token).ConfigureAwait(false);
+
+        if (command == "sendGlobalChat")
+            return await SendGlobalChatAsync(message, confirmationId, token).ConfigureAwait(false);
 
         if (chatType == "Global")
             return new BridgeCommandResult(false, error: "Global chat requires the item-confirmation flow.");

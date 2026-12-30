@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -251,6 +252,87 @@ public sealed class BridgePipeIntegrationTests
             StringComparison.Ordinal
         );
         Assert.Equal(0, harness.Runtime.ChatSendCalls);
+    }
+
+    [Fact]
+    public async Task ConfirmedGlobalChat_BindsItemAndMessageAndNeverEchoesContent()
+    {
+        await using var harness = new BridgeHarness();
+        using var client = await harness.ConnectAsync();
+        const string message = "global-chat-content-must-not-be-echoed";
+        var globalFields = new Dictionary<string, object> { ["chatType"] = "Global", ["message"] = message };
+        harness.Runtime.GlobalChatItemAvailable = false;
+        using var missingItem = await client.SendCommandAsync("prepareGlobalChat", globalFields);
+        Assert.False(IsSuccess(missingItem.RootElement));
+        harness.Runtime.GlobalChatItemAvailable = true;
+        harness.Runtime.BotRunning = true;
+        using var wrongState = await client.SendCommandAsync("prepareGlobalChat", globalFields);
+        Assert.False(IsSuccess(wrongState.RootElement));
+        harness.Runtime.BotRunning = false;
+
+        using var prepared = await client.SendCommandAsync("prepareGlobalChat", globalFields);
+        Assert.True(IsSuccess(prepared.RootElement));
+        Assert.DoesNotContain(message, prepared.RootElement.GetRawText(), StringComparison.Ordinal);
+        var firstId = prepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+
+        using var mismatched = await client.SendCommandAsync(
+            "sendGlobalChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Global",
+                ["message"] = message + " changed",
+                ["value"] = firstId,
+            }
+        );
+        Assert.False(IsSuccess(mismatched.RootElement));
+        Assert.DoesNotContain(message, mismatched.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(0, harness.Runtime.GlobalChatCalls);
+        await Task.Delay(TimeSpan.FromMilliseconds(1100));
+
+        using var stalePrepared = await client.SendCommandAsync("prepareGlobalChat", globalFields);
+        var staleId = stalePrepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+        harness.Runtime.ChangeGlobalChatStateAfterNextFingerprintRead = true;
+        using var stale = await client.SendCommandAsync(
+            "sendGlobalChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Global",
+                ["message"] = message,
+                ["value"] = staleId,
+            }
+        );
+        Assert.False(IsSuccess(stale.RootElement));
+        Assert.Equal(0, harness.Runtime.GlobalChatCalls);
+        await Task.Delay(TimeSpan.FromMilliseconds(1100));
+
+        using var validPrepared = await client.SendCommandAsync("prepareGlobalChat", globalFields);
+        var validId = validPrepared.RootElement.GetProperty("data").GetProperty("confirmationId").GetString();
+        using var sent = await client.SendCommandAsync(
+            "sendGlobalChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Global",
+                ["message"] = message,
+                ["value"] = validId,
+            }
+        );
+        Assert.True(IsSuccess(sent.RootElement));
+        Assert.DoesNotContain(message, sent.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(1, harness.Runtime.GlobalChatCalls);
+        await Task.Delay(TimeSpan.FromMilliseconds(1100));
+
+        using var replay = await client.SendCommandAsync(
+            "sendGlobalChat",
+            new Dictionary<string, object>
+            {
+                ["chatType"] = "Global",
+                ["message"] = message,
+                ["value"] = validId,
+            }
+        );
+        Assert.False(IsSuccess(replay.RootElement));
+        Assert.DoesNotContain(message, replay.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(1, harness.Runtime.GlobalChatCalls);
     }
 
     [Fact]
@@ -3600,6 +3682,10 @@ public sealed class BridgePipeIntegrationTests
         public string LastChatType { get; private set; }
         public string LastChatRecipient { get; private set; }
         public string LastChatMessage { get; private set; }
+        public int GlobalChatCalls { get; private set; }
+        public bool GlobalChatItemAvailable { get; set; } = true;
+        public string GlobalChatItemFingerprint { get; set; } = "global-chat-item:slot-5";
+        public bool ChangeGlobalChatStateAfterNextFingerprintRead { get; set; }
         private readonly HashSet<uint> _knownAttackSkillIds = new() { 1001, 1002 };
         private readonly HashSet<uint> _knownBuffSkillIds = new() { 2001 };
         public int PauseCalls { get; private set; }
@@ -4698,14 +4784,55 @@ public sealed class BridgePipeIntegrationTests
         }
 
         public Task<BridgeCommandResult> ExecuteChatCommandAsync(
+            string command,
             string chatType,
             string recipient,
             string message,
+            string confirmationId,
             CancellationToken token
         )
         {
             if (!AgentConnected || !CharacterLoaded)
                 return Task.FromResult(new BridgeCommandResult(false, error: "A connected character is required."));
+            if (command is "prepareGlobalChat" or "sendGlobalChat")
+            {
+                if (!AgentConnected || !CharacterLoaded || BotRunning)
+                    return Task.FromResult(
+                        new BridgeCommandResult(false, error: "A connected character and stopped bot are required.")
+                    );
+                if (chatType != "Global" || !GlobalChatItemAvailable)
+                    return Task.FromResult(new BridgeCommandResult(false, error: "Global-chat item is unavailable."));
+                var target = MakeGlobalChatTarget(message);
+                string ReadGlobalChatFingerprint()
+                {
+                    if (!GlobalChatItemAvailable)
+                        return null;
+                    if (ChangeGlobalChatStateAfterNextFingerprintRead)
+                    {
+                        ChangeGlobalChatStateAfterNextFingerprintRead = false;
+                        GlobalChatItemFingerprint += ":changed";
+                    }
+                    return GlobalChatItemFingerprint;
+                }
+                if (command == "prepareGlobalChat")
+                    return Task.FromResult(
+                        _destructiveConfirmationFlow.Prepare("globalChat", target, 1, ReadGlobalChatFingerprint)
+                    );
+                var result = _destructiveConfirmationFlow.Execute(
+                    confirmationId,
+                    "globalChat",
+                    target,
+                    1,
+                    ReadGlobalChatFingerprint,
+                    () =>
+                    {
+                        GlobalChatCalls++;
+                        LastChatType = "Global";
+                        LastChatMessage = message;
+                    }
+                );
+                return Task.FromResult(result);
+            }
             if (chatType == "Global")
                 return Task.FromResult(new BridgeCommandResult(false, error: "Global chat requires confirmation."));
 
@@ -4714,6 +4841,12 @@ public sealed class BridgePipeIntegrationTests
             LastChatRecipient = recipient;
             LastChatMessage = message;
             return Task.FromResult(new BridgeCommandResult(true, data: new { accepted = true, chatType }));
+        }
+
+        private static string MakeGlobalChatTarget(string message)
+        {
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message)));
+            return $"5:{hash}";
         }
 
         public Task<BridgeCommandResult> ExecuteLifecycleCommandAsync(string command, CancellationToken token)

@@ -255,16 +255,23 @@ At the Stage 6 implementation snapshot there were no Stage 6 mutation commands. 
 
 ## Stage 7 safe slice: chat receive (implemented; live check deferred)
 
-The bridge forwards the old Chat window's `OnMessageReceived` event as a bounded `chatReceived` event (`message`, `sender`, and `chatType`) and exposes `sendChat` for bounded, rate-limited non-global channels. Pipe tests use synthetic text and verify body redaction from responses/recent logs, the 4,096-character message and 64-character sender caps, field validation, and rate limiting. The bridge does not persist or log chat content. Global chat is rejected until the item-consumption confirmation flow is implemented; the other Stage 7 work packages are still in progress.
+The bridge forwards the old Chat window's `OnMessageReceived` event as a bounded `chatReceived` event (`message`, `sender`, and `chatType`) and exposes `sendChat` for bounded, rate-limited non-global channels. `prepareGlobalChat` / `sendGlobalChat` require a connected living character with the bot stopped and bind the hidden message hash and current normal global-scroll item slot/fingerprint to a 30-second, one-use confirmation. The execute request rereads state and sends one packet only; mismatched, stale, expired, or replayed IDs are refused and never retried. Pipe fake-state tests verify message mismatch, item-state changes, replay, and response non-echo. The bridge does not persist or log chat content; the other Stage 7 work packages are still in progress.
 
 Do not run these live commands before all Stage 7 work and Actions gates are complete. The test client reads chat text interactively with terminal echo disabled, so it is not placed in the process command line or printed to test output. For the final local Windows pass only, use a disposable test session:
 
 ```powershell
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --scenario watch-chat
 dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command sendChat
+# Final disposable-session segment only: global chat consumes exactly one normal global scroll.
+# The first command prompts for a hidden message and returns a one-use confirmation ID.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command prepareGlobalChat
+# Enter the returned ID at this prompt, then re-enter the exact same message at the hidden prompt.
+$confirmationId = Read-Host "Confirmation ID"
+# Never retry this execute command if its outcome is uncertain.
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command sendGlobalChat --value $confirmationId
 ```
 
-Expected: the watcher prints only a generic event-received status within 60 seconds (no sender or message content); the interactive sender prompts for a supported type, recipient when private, and hidden message, then prints only accepted/rejected status. The server permits at most one send per second and does not retry. Global is rejected without consuming an item. Do not redirect terminal output to a file, paste private chat, or capture it in logs.
+Expected: the watcher prints only a generic event-received status within 60 seconds (no sender or message content); the interactive sender prompts for a supported type, recipient when private, and hidden message, then prints only accepted/rejected status. The server permits at most one send per second and does not retry. Before the final global-chat action, record the normal scroll's exact bag slot/count; after prepare, confirm only the matching one-use ID; after execute, verify one scroll was consumed and the message appeared once. Do not retry if the response is uncertain. Do not redirect terminal output to a file, paste private chat, or capture it in logs.
 
 ## Prior reversible bot controls (retained work; not authoritative Stage 5)
 
