@@ -499,7 +499,9 @@ internal sealed class BridgeServer : IDisposable
                         or "preparePartyKick"
                         or "kickPartyMember"
                         or "prepareStatPoint"
-                        or "spendStatPoint" => new[] { "setting", "value" },
+                        or "spendStatPoint"
+                        or "prepareItemDrop"
+                        or "dropItem" => new[] { "setting", "value" },
                         "setGeneralSetting"
                         or "setTrainingSetting"
                         or "setSkillSetting"
@@ -720,6 +722,8 @@ internal sealed class BridgeServer : IDisposable
                             or "kickPartyMember"
                             or "prepareStatPoint"
                             or "spendStatPoint"
+                            or "prepareItemDrop"
+                            or "dropItem"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
@@ -1030,6 +1034,34 @@ internal sealed class BridgeServer : IDisposable
                         continue;
                     }
                     if (
+                        (command is "prepareItemDrop" or "dropItem")
+                        && (
+                            !byte.TryParse(settingName, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                            || (command == "prepareItemDrop" && settingValue != null)
+                            || (
+                                command == "dropItem"
+                                && (
+                                    settingValue == null
+                                    || settingValue.Length != 32
+                                    || settingValue.Any(character => !Uri.IsHexDigit(character))
+                                )
+                            )
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be an inventory slot; execute requires the prepare confirmation ID."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
                         (command is "prepareStatPoint" or "spendStatPoint")
                         && (
                             settingName is not "strength" and not "intelligence"
@@ -1264,6 +1296,7 @@ internal sealed class BridgeServer : IDisposable
                                         and not "prepareQuestAbandon"
                                         and not "preparePartyKick"
                                         and not "prepareStatPoint"
+                                        and not "prepareItemDrop"
                             )
                             || (settingValue?.Length ?? 0) > maximumSettingValueLength
                             || (settingValue?.Any(char.IsControl) ?? false)
@@ -1410,6 +1443,8 @@ internal sealed class BridgeServer : IDisposable
                             or "kickPartyMember"
                             or "prepareStatPoint"
                             or "spendStatPoint"
+                            or "prepareItemDrop"
+                            or "dropItem"
                             or "setQuestTracking"
                             or "setTrainingArea"
                             or "setWalkbackScript"
