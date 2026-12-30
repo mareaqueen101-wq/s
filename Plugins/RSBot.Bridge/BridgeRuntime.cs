@@ -13,6 +13,7 @@ using RSBot.Core.Client.ReferenceObjects;
 using RSBot.Core.Components;
 using RSBot.Core.Components.Command;
 using RSBot.Core.Event;
+using RSBot.Core.Extensions;
 using RSBot.Core.Network;
 using RSBot.Core.Objects.Inventory;
 using RSBot.Core.Objects.Party;
