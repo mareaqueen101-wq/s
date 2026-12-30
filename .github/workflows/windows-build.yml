@@ -74,10 +74,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $installScript -Runtime windowsdesktop -Version $targetVer -Architecture x86 -InstallDir $x86Root
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $installScript -Runtime aspnetcore -Version $targetVer -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             & $installScript -Runtime dotnet -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $installScript -Runtime windowsdesktop -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $installScript -Runtime aspnetcore -Channel 10.0 -Quality GA -Architecture x86 -InstallDir $x86Root
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           "DOTNET_ROOT(x86)=$x86Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -323,6 +327,8 @@ jobs:
           $ErrorActionPreference = 'Continue'
           dotnet build 'tests\RSBot.Bridge.TestClient\RSBot.Bridge.TestClient.csproj' --configuration Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build 'tests\RSBot.Bridge.Tests\RSBot.Bridge.Tests.csproj' --configuration Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $x86Root = Join-Path ${env:ProgramFiles(x86)} 'dotnet'
           $env:DOTNET_ROOT = $x86Root
@@ -448,7 +454,7 @@ jobs:
           }
           Write-Host "::notice title=NuGet Audit::$summaryText | $detail"
 
-      # Stage 8 — Artifacts (distributable Release package only; exclude symbols/temp/user files)
+      # Stage 8 — Artifacts (Release package and self-contained local dashboard; exclude symbols/temp/user files)
       - name: Stage Release distributable files
         id: stage_artifact
         if: ${{ success() }}
@@ -487,6 +493,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Publish self-contained Bridge Test Dashboard
+        id: dashboard_publish
+        if: ${{ success() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stageDir = Join-Path $env:RUNNER_TEMP 'bridge-test-dashboard-win-x64'
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          New-Item -ItemType Directory -Path $stageDir | Out-Null
+          dotnet publish 'tests\RSBot.Bridge.TestDashboard\RSBot.Bridge.TestDashboard.csproj' `
+            --configuration Release --runtime win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None `
+            --output $stageDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'tests\RSBot.Bridge.TestDashboard\README.md' $stageDir
+          if (-not (Test-Path (Join-Path $stageDir 'RSBot.Bridge.TestDashboard.exe'))) {
+            throw 'The self-contained dashboard executable was not published.'
+          }
+          "stage_dir=$stageDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Upload Bridge Test Dashboard artifact
+        id: dashboard_upload
+        if: ${{ success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RSBot.Bridge.TestDashboard-win-x64
+          path: ${{ steps.dashboard_publish.outputs.stage_dir }}
+          if-no-files-found: error
+          retention-days: 14
+
       # Stage 9 — Summary
       - name: Write workflow summary
         if: always()
@@ -507,6 +543,7 @@ jobs:
             "| Release Build | ``${{ steps.build_release.outcome }}`` |",
             "| Core Tests (MTP / xunit.v3) | ``${{ steps.tests.outcome }}`` |",
             "| NuGet Security Audit | ``${{ steps.security.outcome }}`` (${{ steps.security.outputs.security_status || 'not run' }}) |",
-            "| Artifact | ``${{ steps.stage_artifact.outputs.artifact_name || 'not uploaded' }}`` (``${{ steps.upload_artifact.outcome }}``) |"
+            "| Artifact | ``${{ steps.stage_artifact.outputs.artifact_name || 'not uploaded' }}`` (``${{ steps.upload_artifact.outcome }}``) |",
+            "| Bridge Test Dashboard | ``RSBot.Bridge.TestDashboard-win-x64`` (``${{ steps.dashboard_upload.outcome || 'not run' }}``) |"
           )
           $summary -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
