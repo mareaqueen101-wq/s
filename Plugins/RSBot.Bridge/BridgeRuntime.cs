@@ -440,6 +440,10 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                     return await ExecuteMultiCharacterActionAsync(settingName, settingValue, token)
                         .ConfigureAwait(false);
 
+                case "selectMultiCharacterProfile":
+                    return await SelectMultiCharacterProfileAsync(settingName, settingValue, token)
+                        .ConfigureAwait(false);
+
                 case "commandCenterAction":
                     return await ExecuteCommandCenterActionAsync(settingName, settingValue, token)
                         .ConfigureAwait(false);
@@ -957,6 +961,122 @@ internal sealed class AppBridgeRuntime : IBridgeRuntime
                 targetId == 0
                 || Game.Party?.Members?.Any(member => member?.MemberId == targetId && member.Player != null) == true
             );
+    }
+
+    private async Task<BridgeCommandResult> SelectMultiCharacterProfileAsync(
+        string characterName,
+        string selectedProfileName,
+        CancellationToken token
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(characterName)
+            || characterName.Length > 32
+            || characterName != characterName.Trim()
+            || characterName.Any(char.IsControl)
+            || string.IsNullOrWhiteSpace(selectedProfileName)
+            || selectedProfileName.Length > 64
+            || !ProfileManager.IsValidProfileName(selectedProfileName)
+            || !ProfileManager.Profiles.Any(profile =>
+                string.Equals(profile, selectedProfileName, StringComparison.Ordinal)
+            )
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "Select one exact existing profile for an exact managed character."
+            );
+
+        var manager = Kernel.BotManager;
+        if (manager == null)
+            return new BridgeCommandResult(false, error: "Multi-character management is unavailable.");
+
+        var matches = manager
+            .GetSnapshots()
+            .Where(snapshot => string.Equals(snapshot.CharacterName, characterName, StringComparison.Ordinal))
+            .ToArray();
+        if (matches.Length != 1)
+            return new BridgeCommandResult(false, error: "Managed character is missing or ambiguous.");
+
+        var selected = matches[0];
+        var profile = manager.GetProfile(selected.InstanceId);
+        if (
+            profile == null
+            || !string.Equals(profile.CharacterName, characterName, StringComparison.Ordinal)
+            || selected.Status != RSBot.Core.MultiChar.BotInstanceStatus.Stopped
+        )
+            return new BridgeCommandResult(
+                false,
+                error: "Only one uniquely identified stopped character can change profile."
+            );
+
+        token.ThrowIfCancellationRequested();
+        return await InvokeConfigurationOnUiAsync(
+                () =>
+                {
+                    if (!ReferenceEquals(manager, Kernel.BotManager))
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Managed character changed; no profile was selected."
+                        );
+
+                    var current = manager.GetSnapshot(selected.InstanceId);
+                    var currentProfile = manager.GetProfile(selected.InstanceId);
+                    if (
+                        current == null
+                        || current.Status != RSBot.Core.MultiChar.BotInstanceStatus.Stopped
+                        || !string.Equals(current.CharacterName, characterName, StringComparison.Ordinal)
+                        || current.InstanceId != selected.InstanceId
+                        || currentProfile == null
+                        || !string.Equals(currentProfile.ProfileName, profile.ProfileName, StringComparison.Ordinal)
+                        || !ProfileManager.Profiles.Any(candidate =>
+                            string.Equals(candidate, selectedProfileName, StringComparison.Ordinal)
+                        )
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Managed character or profile list changed; no profile was selected."
+                        );
+
+                    if (string.Equals(profile.ProfileName, selectedProfileName, StringComparison.Ordinal))
+                        return new BridgeCommandResult(
+                            true,
+                            data: new
+                            {
+                                selected = true,
+                                changed = false,
+                                characterName,
+                                profileName = selectedProfileName,
+                            }
+                        );
+
+                    if (
+                        !manager.TrySelectStoppedProfile(
+                            selected.InstanceId,
+                            characterName,
+                            profile.ProfileName,
+                            selectedProfileName,
+                            out _
+                        )
+                    )
+                        return new BridgeCommandResult(
+                            false,
+                            error: "Managed character started or changed; no profile was selected."
+                        );
+
+                    return new BridgeCommandResult(
+                        true,
+                        data: new
+                        {
+                            selected = true,
+                            changed = true,
+                            characterName,
+                            profileName = selectedProfileName,
+                        }
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
     }
 
     private async Task<BridgeCommandResult> ExecuteCommandCenterActionAsync(

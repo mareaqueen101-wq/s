@@ -207,6 +207,32 @@ public sealed class MultiCharTests : IDisposable
     }
 
     [Fact]
+    public async Task MultiCharacterProfileSelection_RequiresStoppedTargetAndIsAtomicWithStartReservation()
+    {
+        var runtime = new FakeBotRuntime { StartDelayMs = 100 };
+        using var manager = new BotManager(_configRoot, _userRoot, (_, _) => runtime);
+        manager.Load();
+        var profile = manager.AddCharacter(MakeProfile("ManagedProfileTarget", profileName: "Default"));
+
+        Assert.True(
+            manager.TrySelectStoppedProfile(profile.Id, profile.CharacterName, "Default", "Alternate", out var selected)
+        );
+        Assert.Equal("Alternate", selected.ProfileName);
+        Assert.Equal("Alternate", manager.GetProfile(profile.Id).ProfileName);
+
+        var startTask = manager.StartInstanceAsync(profile.Id);
+        Assert.False(manager.TrySelectStoppedProfile(profile.Id, profile.CharacterName, "Alternate", "Default", out _));
+        await startTask;
+        Assert.Equal("Alternate", manager.GetProfile(profile.Id).ProfileName);
+
+        await manager.StopInstanceAsync(profile.Id);
+        Assert.True(
+            manager.TrySelectStoppedProfile(profile.Id, profile.CharacterName, "Alternate", "Default", out var restored)
+        );
+        Assert.Equal("Default", restored.ProfileName);
+    }
+
+    [Fact]
     public void LegacyMigration_ImportsOnceWithoutModifyingSourceFiles()
     {
         var legacyDir = Path.Combine(_userRoot, "MainProfile");

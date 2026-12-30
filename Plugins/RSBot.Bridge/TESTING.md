@@ -94,6 +94,12 @@ dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command 
 
 Expected: at most 128 instance/profile rows, `hasMore` for additional rows, and manager aggregates. Rows include safe saved profile and restart-policy metadata plus a curated protection/training/skill configuration summary. Account names, notes, character IDs, process names, local paths, training-area names/coordinates, and arbitrary configuration text are not returned. This command is read-only and must not start, stop, or change any managed instance.
 
+Profile selection changes only one stopped managed character and requires an exact existing profile and a unique exact character name. In the final local checklist only, record the original profile, select a disposable profile, verify it in `getMultiCharacterStatus`, then restore the original profile before starting that instance. Never change a profile while the target is running or start it automatically from this command:
+
+```powershell
+dotnet run --project tests\RSBot.Bridge.TestClient -- --pid $oasisPid --command selectMultiCharacterProfile --setting "<exact-character-name>" --value "<exact-existing-profile>"
+```
+
 ## Authoritative Stage 4 Training, Skills, Protection settings
 
 Run the reads first; they do not mutate configuration. With no loaded character, each reports `statusKnown: false` and omits character settings. The training snapshot caps saved areas and each monster-rarity list at 128, advertises truncation, bounds geometry and display strings, and excludes local script paths and arbitrary selected-buff names. Skill configuration returns only the fixed schema, caps per-rarity/buff lists at 128 and available choices at 512, reports truncation, filters rarity keys to 0–9, and bounds mastery and skill display names. Protection settings use an explicit property allowlist and clamp percentages, counts, and timeouts to safe numeric ranges. Record the displayed values before testing and use a disposable character/profile. Ensure the bot is stopped before changing settings. Do not test automatic repair-hammer, stat-allocation, or item-consuming behaviors against a normal character.

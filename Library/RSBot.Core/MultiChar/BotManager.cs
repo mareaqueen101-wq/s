@@ -290,6 +290,59 @@ public sealed class BotManager : IDisposable
         return copy.Clone();
     }
 
+    /// <summary>
+    /// Selects a different existing OasisBot profile for one stopped managed character.
+    /// The launch reservation lock serializes this update with start reservation.
+    /// </summary>
+    public bool TrySelectStoppedProfile(
+        string characterId,
+        string expectedCharacterName,
+        string expectedProfileName,
+        string selectedProfileName,
+        out CharacterProfile updatedProfile
+    )
+    {
+        ThrowIfDisposed();
+        updatedProfile = null;
+        if (
+            string.IsNullOrWhiteSpace(characterId)
+            || string.IsNullOrWhiteSpace(expectedCharacterName)
+            || string.IsNullOrWhiteSpace(expectedProfileName)
+            || string.IsNullOrWhiteSpace(selectedProfileName)
+        )
+            return false;
+
+        lock (_launchLock)
+        {
+            if (
+                !_instances.TryGetValue(characterId, out var instance)
+                || instance.IsActive
+                || _reservedInstanceIds.Contains(characterId)
+            )
+                return false;
+
+            var current = instance.GetProfileCopy();
+            if (
+                !string.Equals(current.CharacterName, expectedCharacterName, StringComparison.Ordinal)
+                || !string.Equals(current.ProfileName, expectedProfileName, StringComparison.Ordinal)
+            )
+                return false;
+
+            current.ProfileName = selectedProfileName;
+            try
+            {
+                CharacterProfileValidator.ValidateProfile(current);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+
+            updatedProfile = UpdateCharacterDetails(current);
+            return true;
+        }
+    }
+
     public async Task<bool> RemoveCharacterAsync(string characterId, CancellationToken token = default)
     {
         ThrowIfDisposed();
@@ -434,14 +487,16 @@ public sealed class BotManager : IDisposable
         if (!_instances.TryGetValue(characterId, out var instance))
             return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
 
-        var profile = instance.GetProfileCopy();
-        var identityKey = CharacterConfigStore.BuildIdentityKey(profile);
+        CharacterProfile profile;
+        string identityKey = null;
         var reserved = false;
 
-        if (!instance.IsActive)
+        lock (_launchLock)
         {
-            lock (_launchLock)
+            profile = instance.GetProfileCopy();
+            if (!instance.IsActive)
             {
+                identityKey = CharacterConfigStore.BuildIdentityKey(profile);
                 if (_reservedLaunchKeys.Contains(identityKey) || HasDuplicateActiveInstance(instance, profile))
                 {
                     var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
@@ -540,17 +595,53 @@ public sealed class BotManager : IDisposable
         if (!_instances.TryGetValue(characterId, out var instance))
             return BotOperationResult.Fail(characterId, string.Empty, BotInstanceStatus.Error, "Character not found.");
 
-        var profile = instance.GetProfileCopy();
-        if (!instance.IsActive && HasDuplicateActiveInstance(instance, profile))
+        CharacterProfile profile;
+        string identityKey = null;
+        lock (_launchLock)
         {
-            var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
-            var dupMessage = $"Duplicate restart blocked: {label} is already active.";
-            instance.AppendLog(LogLevel.Warning, dupMessage);
-            return BotOperationResult.Fail(characterId, profile.CharacterName, instance.CurrentStatus, dupMessage);
+            if (_reservedInstanceIds.Contains(instance.Id))
+                return BotOperationResult.Fail(
+                    characterId,
+                    instance.GetProfileCopy().CharacterName,
+                    instance.CurrentStatus,
+                    "Character lifecycle change is already in progress."
+                );
+
+            profile = instance.GetProfileCopy();
+            if (!instance.IsActive)
+            {
+                identityKey = CharacterConfigStore.BuildIdentityKey(profile);
+                if (_reservedLaunchKeys.Contains(identityKey) || HasDuplicateActiveInstance(instance, profile))
+                {
+                    var label = $"{profile.CharacterName} ({profile.ServerName}/{profile.ProfileName})";
+                    var dupMessage = $"Duplicate restart blocked: {label} is already active.";
+                    instance.AppendLog(LogLevel.Warning, dupMessage);
+                    return BotOperationResult.Fail(
+                        characterId,
+                        profile.CharacterName,
+                        instance.CurrentStatus,
+                        dupMessage
+                    );
+                }
+                _reservedLaunchKeys.Add(identityKey);
+            }
+            _reservedInstanceIds.Add(instance.Id);
         }
 
-        var config = GetConfiguration(characterId);
-        return await instance.RestartAsync(config, token).ConfigureAwait(false);
+        try
+        {
+            var config = GetConfiguration(characterId);
+            return await instance.RestartAsync(config, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_launchLock)
+            {
+                if (identityKey != null)
+                    _reservedLaunchKeys.Remove(identityKey);
+                _reservedInstanceIds.Remove(instance.Id);
+            }
+        }
     }
 
     public async Task<IReadOnlyList<BotOperationResult>> StartAllAsync(CancellationToken token = default)

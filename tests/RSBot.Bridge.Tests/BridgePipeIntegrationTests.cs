@@ -2583,6 +2583,34 @@ public sealed class BridgePipeIntegrationTests
         Assert.Equal(1, harness.Runtime.MultiCharacterActionCalls);
         Assert.Equal("stop", harness.Runtime.LastMultiCharacterAction);
         Assert.Equal("ManagedOne", harness.Runtime.LastManagedCharacter);
+
+        using var missingManagedProfile = await client.SendCommandAsync(
+            "selectMultiCharacterProfile",
+            new() { ["setting"] = "Missing", ["value"] = "Alternate" }
+        );
+        Assert.False(IsSuccess(missingManagedProfile.RootElement));
+        using var unknownProfile = await client.SendCommandAsync(
+            "selectMultiCharacterProfile",
+            new() { ["setting"] = "ManagedOne", ["value"] = "NotAProfile" }
+        );
+        Assert.False(IsSuccess(unknownProfile.RootElement));
+        Assert.Equal(0, harness.Runtime.ManagedProfileSelectionCalls);
+
+        using var selectedProfile = await client.SendCommandAsync(
+            "selectMultiCharacterProfile",
+            new() { ["setting"] = "ManagedOne", ["value"] = "Alternate" }
+        );
+        Assert.True(IsSuccess(selectedProfile.RootElement));
+        Assert.Equal(1, harness.Runtime.ManagedProfileSelectionCalls);
+        Assert.Equal("Alternate", harness.Runtime.ManagedCharacterProfiles["ManagedOne"]);
+
+        harness.Runtime.ManagedCharacterActive = true;
+        using var changedWhileActive = await client.SendCommandAsync(
+            "selectMultiCharacterProfile",
+            new() { ["setting"] = "ManagedOne", ["value"] = "Default" }
+        );
+        Assert.False(IsSuccess(changedWhileActive.RootElement));
+        Assert.Equal(1, harness.Runtime.ManagedProfileSelectionCalls);
     }
 
     [Fact]
@@ -3639,6 +3667,11 @@ public sealed class BridgePipeIntegrationTests
         public int MultiCharacterActionCalls { get; private set; }
         public string LastMultiCharacterAction { get; private set; }
         public string LastManagedCharacter { get; private set; }
+        public int ManagedProfileSelectionCalls { get; private set; }
+        public bool ManagedCharacterActive { get; set; }
+        public Dictionary<string, string> ManagedCharacterProfiles { get; } =
+            new(StringComparer.Ordinal) { ["ManagedOne"] = "Default" };
+        public HashSet<string> ManagedProfileNames { get; } = new(StringComparer.Ordinal) { "Default", "Alternate" };
         public object PythonPluginSnapshot { get; set; } = new { statusKnown = false };
 
         public object CaptureStatus() => Status;
@@ -3900,6 +3933,16 @@ public sealed class BridgePipeIntegrationTests
                     LastMultiCharacterAction = settingName;
                     LastManagedCharacter = settingValue;
                     return Task.FromResult(new BridgeCommandResult(true, data: new { action = settingName }));
+                case "selectMultiCharacterProfile":
+                    if (
+                        ManagedCharacterActive
+                        || !ManagedCharacterProfiles.ContainsKey(settingName)
+                        || !ManagedProfileNames.Contains(settingValue)
+                    )
+                        return Task.FromResult(new BridgeCommandResult(false, error: "Profile selection is invalid."));
+                    ManagedCharacterProfiles[settingName] = settingValue;
+                    ManagedProfileSelectionCalls++;
+                    return Task.FromResult(new BridgeCommandResult(true, data: new { selected = true }));
                 case "castAttackSkill":
                     AttackSkillCastCalls++;
                     LastAttackSkillId = settingName;

@@ -494,6 +494,7 @@ internal sealed class BridgeServer : IDisposable
                         or "castSkill"
                         or "castAttackSkill"
                         or "multiCharacterAction"
+                        or "selectMultiCharacterProfile"
                         or "prepareQuestAbandon"
                         or "abandonQuest"
                         or "preparePartyKick"
@@ -717,6 +718,7 @@ internal sealed class BridgeServer : IDisposable
                             or "castSkill"
                             or "castAttackSkill"
                             or "multiCharacterAction"
+                            or "selectMultiCharacterProfile"
                             or "prepareQuestAbandon"
                             or "abandonQuest"
                             or "getPartyMatchingPage"
@@ -992,6 +994,32 @@ internal sealed class BridgeServer : IDisposable
                                     command,
                                     false,
                                     error: "Skill and optional target IDs must be unsigned integers."
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        continue;
+                    }
+                    if (
+                        command == "selectMultiCharacterProfile"
+                        && (
+                            string.IsNullOrWhiteSpace(settingName)
+                            || settingName.Length > 32
+                            || settingName != settingName.Trim()
+                            || settingName.Any(char.IsControl)
+                            || string.IsNullOrWhiteSpace(settingValue)
+                            || settingValue.Length > 64
+                            || settingValue != settingValue.Trim()
+                            || settingValue.Any(char.IsControl)
+                        )
+                    )
+                    {
+                        await connection
+                            .TryWriteAsync(
+                                MakeResponse(
+                                    requestId,
+                                    command,
+                                    false,
+                                    error: "setting must be an exact managed character and value an existing profile name."
                                 )
                             )
                             .ConfigureAwait(false);
@@ -1334,6 +1362,7 @@ internal sealed class BridgeServer : IDisposable
                                 or "castSkill"
                                 or "castAttackSkill"
                                 or "multiCharacterAction"
+                                or "selectMultiCharacterProfile"
                                 or "prepareQuestAbandon"
                                 or "abandonQuest"
                                 or "setQuestTracking"
@@ -1500,6 +1529,7 @@ internal sealed class BridgeServer : IDisposable
                             or "castSkill"
                             or "castAttackSkill"
                             or "multiCharacterAction"
+                            or "selectMultiCharacterProfile"
                             or "prepareQuestAbandon"
                             or "abandonQuest"
                             or "getPartyMatchingPage"
