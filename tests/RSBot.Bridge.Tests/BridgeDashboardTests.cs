@@ -51,12 +51,20 @@ public sealed class BridgeDashboardTests
         Assert.Equal(HttpStatusCode.OK, connectReply.StatusCode);
 
         var statusTest = DashboardTestCatalog.All.Single(test => test.Title == "Read bot status");
-        using var arbitrary = Request(app, "/api/run", new { testId = statusTest.Id, input = new { command = "shutdown" } });
+        using var arbitrary = Request(
+            app,
+            "/api/run",
+            new { testId = statusTest.Id, input = new { command = "shutdown" } }
+        );
         using var arbitraryReply = await client.SendAsync(arbitrary);
         Assert.Equal(HttpStatusCode.BadRequest, arbitraryReply.StatusCode);
         Assert.Empty(fake.Client.Commands);
 
-        using var run = Request(app, "/api/run", new { testId = statusTest.Id, input = new System.Collections.Generic.Dictionary<string, string>() });
+        using var run = Request(
+            app,
+            "/api/run",
+            new { testId = statusTest.Id, input = new System.Collections.Generic.Dictionary<string, string>() }
+        );
         using var runResponse = await client.SendAsync(run);
         Assert.Equal(HttpStatusCode.OK, runResponse.StatusCode);
         var responseText = await runResponse.Content.ReadAsStringAsync();
@@ -73,14 +81,36 @@ public sealed class BridgeDashboardTests
         Assert.Contains("bridge-event", eventText, StringComparison.Ordinal);
         Assert.DoesNotContain("PrivateHeroAccount", eventText, StringComparison.Ordinal);
 
-        using var mark = Request(app, "/api/mark", new { testId = statusTest.Id, status = "pass", note = "Confirmed in game" });
+        using var mark = Request(
+            app,
+            "/api/mark",
+            new
+            {
+                testId = statusTest.Id,
+                status = "pass",
+                note = "Confirmed in game",
+            }
+        );
         using var markResponse = await client.SendAsync(mark);
         Assert.Equal(HttpStatusCode.OK, markResponse.StatusCode);
-        using var unsafeMark = Request(app, "/api/mark", new { testId = statusTest.Id, status = "pass", note = "PrivateHeroAccount" });
+        using var unsafeMark = Request(
+            app,
+            "/api/mark",
+            new
+            {
+                testId = statusTest.Id,
+                status = "pass",
+                note = "PrivateHeroAccount",
+            }
+        );
         using var unsafeMarkResponse = await client.SendAsync(unsafeMark);
         Assert.Equal(HttpStatusCode.BadRequest, unsafeMarkResponse.StatusCode);
 
-        using var reportRequest = Request(app, "/api/report", new System.Collections.Generic.Dictionary<string, string>());
+        using var reportRequest = Request(
+            app,
+            "/api/report",
+            new System.Collections.Generic.Dictionary<string, string>()
+        );
         using var reportResponse = await client.SendAsync(reportRequest);
         var report = await reportResponse.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
@@ -148,16 +178,24 @@ public sealed class BridgeDashboardTests
     private sealed class FakeBridgeFactory : IBridgeClientFactory
     {
         internal readonly FakeBridgeClient Client = new();
+
         public IReadOnlyList<BridgeInstanceInfo> ListInstances() => [new BridgeInstanceInfo(4242, 1)];
+
         public Task<IBridgeClient> ConnectAsync(int processId, CancellationToken cancellationToken) =>
-            processId == 4242 ? Task.FromResult<IBridgeClient>(Client) : throw new InvalidOperationException("No fake bridge.");
+            processId == 4242
+                ? Task.FromResult<IBridgeClient>(Client)
+                : throw new InvalidOperationException("No fake bridge.");
     }
 
     private sealed class FakeBridgeClient : IBridgeClient
     {
-        private readonly ConcurrentQueue<(string Command, System.Collections.Generic.Dictionary<string, string> Fields)> _commands = new();
+        private readonly ConcurrentQueue<(
+            string Command,
+            System.Collections.Generic.Dictionary<string, string> Fields
+        )> _commands = new();
         private Action<JsonElement> _eventReceived;
-        internal (string Command, System.Collections.Generic.Dictionary<string, string> Fields)[] Commands => _commands.ToArray();
+        internal (string Command, System.Collections.Generic.Dictionary<string, string> Fields)[] Commands =>
+            _commands.ToArray();
         public event Action<JsonElement> EventReceived
         {
             add => _eventReceived += value;
@@ -169,10 +207,18 @@ public sealed class BridgeDashboardTests
             remove { }
         }
 
-        public Task<JsonElement> SendCommandAsync(string command, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken)
+        public Task<JsonElement> SendCommandAsync(
+            string command,
+            IReadOnlyDictionary<string, string> fields,
+            CancellationToken cancellationToken
+        )
         {
-            _commands.Enqueue((command, fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)));
-            using var eventDocument = JsonDocument.Parse("""{"version":1,"type":"event","event":"status","data":{"characterName":"PrivateHeroAccount","status":"Running"}}""");
+            _commands.Enqueue(
+                (command, fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal))
+            );
+            using var eventDocument = JsonDocument.Parse(
+                """{"version":1,"type":"event","event":"status","data":{"characterName":"PrivateHeroAccount","status":"Running"}}"""
+            );
             _eventReceived?.Invoke(eventDocument.RootElement.Clone());
             var body = command.StartsWith("prepare", StringComparison.Ordinal)
                 ? """{"version":1,"type":"response","requestId":"req","command":"prepareItemDrop","success":true,"data":{"confirmationId":"BRIDGE_CONFIRMATION_ID"}}"""

@@ -9,7 +9,13 @@ namespace RSBot.Bridge.TestDashboard;
 
 internal sealed record BridgeInstanceInfo(int ProcessId, int ProtocolVersion);
 
-internal sealed record BridgeManifest(string PipeName, string Token, int ProcessId, int ProtocolVersion, long ProcessStartTimeUtcTicks);
+internal sealed record BridgeManifest(
+    string PipeName,
+    string Token,
+    int ProcessId,
+    int ProtocolVersion,
+    long ProcessStartTimeUtcTicks
+);
 
 internal interface IBridgeClientFactory
 {
@@ -21,7 +27,11 @@ internal interface IBridgeClient : IAsyncDisposable
 {
     event Action<JsonElement>? EventReceived;
     event Action? Disconnected;
-    Task<JsonElement> SendCommandAsync(string command, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken);
+    Task<JsonElement> SendCommandAsync(
+        string command,
+        IReadOnlyDictionary<string, string> fields,
+        CancellationToken cancellationToken
+    );
 }
 
 internal sealed class ManifestBridgeClientFactory : IBridgeClientFactory
@@ -29,20 +39,31 @@ internal sealed class ManifestBridgeClientFactory : IBridgeClientFactory
     private const int ProtocolVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static readonly string ManifestDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisBot", "bridge");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OasisBot",
+        "bridge"
+    );
 
-    public IReadOnlyList<BridgeInstanceInfo> ListInstances() => ReadManifests()
-        .Where(IsSameRunningProcess)
-        .Select(manifest => new BridgeInstanceInfo(manifest.ProcessId, manifest.ProtocolVersion))
-        .OrderBy(instance => instance.ProcessId)
-        .ToArray();
+    public IReadOnlyList<BridgeInstanceInfo> ListInstances() =>
+        ReadManifests()
+            .Where(IsSameRunningProcess)
+            .Select(manifest => new BridgeInstanceInfo(manifest.ProcessId, manifest.ProtocolVersion))
+            .OrderBy(instance => instance.ProcessId)
+            .ToArray();
 
     public async Task<IBridgeClient> ConnectAsync(int processId, CancellationToken cancellationToken)
     {
-        var manifest = ReadManifests().SingleOrDefault(item => item.ProcessId == processId)
+        var manifest =
+            ReadManifests().SingleOrDefault(item => item.ProcessId == processId)
             ?? throw new InvalidOperationException("The selected bridge instance is no longer available.");
-        if (manifest.ProtocolVersion != ProtocolVersion || string.IsNullOrWhiteSpace(manifest.Token) || string.IsNullOrWhiteSpace(manifest.PipeName))
-            throw new InvalidOperationException("The selected bridge manifest is invalid or uses an unsupported protocol.");
+        if (
+            manifest.ProtocolVersion != ProtocolVersion
+            || string.IsNullOrWhiteSpace(manifest.Token)
+            || string.IsNullOrWhiteSpace(manifest.PipeName)
+        )
+            throw new InvalidOperationException(
+                "The selected bridge manifest is invalid or uses an unsupported protocol."
+            );
         if (!IsSameRunningProcess(manifest))
             throw new InvalidOperationException("The selected bridge process is no longer running.");
         var client = new NamedPipeBridgeClient(manifest);
@@ -63,9 +84,14 @@ internal sealed class ManifestBridgeClientFactory : IBridgeClientFactory
         try
         {
             using var process = Process.GetProcessById(manifest.ProcessId);
-            return !process.HasExited && (manifest.ProcessStartTimeUtcTicks <= 0 || process.StartTime.ToUniversalTime().Ticks == manifest.ProcessStartTimeUtcTicks);
+            return !process.HasExited
+                && (
+                    manifest.ProcessStartTimeUtcTicks <= 0
+                    || process.StartTime.ToUniversalTime().Ticks == manifest.ProcessStartTimeUtcTicks
+                );
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception or UnauthorizedAccessException)
+        catch (Exception ex)
+            when (ex is ArgumentException or InvalidOperationException or Win32Exception or UnauthorizedAccessException)
         {
             return false;
         }
@@ -76,7 +102,9 @@ internal sealed class ManifestBridgeClientFactory : IBridgeClientFactory
         if (!Directory.Exists(ManifestDirectory))
             return [];
         var manifests = new List<BridgeManifest>();
-        foreach (var path in Directory.EnumerateFiles(ManifestDirectory, "bridge-*.json", SearchOption.TopDirectoryOnly))
+        foreach (
+            var path in Directory.EnumerateFiles(ManifestDirectory, "bridge-*.json", SearchOption.TopDirectoryOnly)
+        )
         {
             try
             {
@@ -96,11 +124,16 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
 {
     private const int ProtocolVersion = 1;
     private const int MaximumMessageBytes = 65536;
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
     private readonly BridgeManifest _manifest;
     private readonly NamedPipeClientStream _pipe;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pending = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pending = new(
+        StringComparer.Ordinal
+    );
     private StreamReader? _reader;
     private BoundedLineReader? _lineReader;
     private StreamWriter? _writer;
@@ -126,20 +159,50 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
         _reader = reader;
         var lineReader = new BoundedLineReader(reader);
         _lineReader = lineReader;
-        var writer = new StreamWriter(_pipe, new UTF8Encoding(false, true), 4096, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
+        var writer = new StreamWriter(_pipe, new UTF8Encoding(false, true), 4096, leaveOpen: true)
+        {
+            AutoFlush = true,
+            NewLine = "\n",
+        };
         _writer = writer;
-        await writer.WriteLineAsync(JsonSerializer.Serialize(new { version = ProtocolVersion, type = "authenticate", token = _manifest.Token }, JsonOptions).AsMemory(), cancellationToken).ConfigureAwait(false);
+        await writer
+            .WriteLineAsync(
+                JsonSerializer
+                    .Serialize(
+                        new
+                        {
+                            version = ProtocolVersion,
+                            type = "authenticate",
+                            token = _manifest.Token,
+                        },
+                        JsonOptions
+                    )
+                    .AsMemory(),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
         var authLine = await lineReader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
         using var auth = JsonDocument.Parse(authLine);
         var root = auth.RootElement;
-        if (!root.TryGetProperty("type", out var type) || type.GetString() != "authenticated" || !root.TryGetProperty("success", out var success) || !success.GetBoolean())
-            throw new InvalidOperationException("Bridge authentication failed. Check that the selected application is still running.");
+        if (
+            !root.TryGetProperty("type", out var type)
+            || type.GetString() != "authenticated"
+            || !root.TryGetProperty("success", out var success)
+            || !success.GetBoolean()
+        )
+            throw new InvalidOperationException(
+                "Bridge authentication failed. Check that the selected application is still running."
+            );
         var lifetime = new CancellationTokenSource();
         _lifetime = lifetime;
         _readLoop = Task.Run(() => ReadLoopAsync(lifetime.Token));
     }
 
-    public async Task<JsonElement> SendCommandAsync(string command, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken)
+    public async Task<JsonElement> SendCommandAsync(
+        string command,
+        IReadOnlyDictionary<string, string> fields,
+        CancellationToken cancellationToken
+    )
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         var writer = _writer;
@@ -193,7 +256,10 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
                 var line = await _lineReader!.ReadLineAsync(cancellationToken).ConfigureAwait(false);
                 using var document = JsonDocument.Parse(line);
                 var message = document.RootElement.Clone();
-                if (message.TryGetProperty("requestId", out var requestIdElement) && requestIdElement.ValueKind == JsonValueKind.String)
+                if (
+                    message.TryGetProperty("requestId", out var requestIdElement)
+                    && requestIdElement.ValueKind == JsonValueKind.String
+                )
                 {
                     var requestId = requestIdElement.GetString() ?? string.Empty;
                     if (_pending.TryRemove(requestId, out var completion))
@@ -205,11 +271,16 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or JsonException or OperationCanceledException)
+        catch (Exception ex)
+            when (ex is IOException or ObjectDisposedException or JsonException or OperationCanceledException)
         {
             foreach (var request in _pending.ToArray())
                 if (_pending.TryRemove(request.Key, out var completion))
-                    completion.TrySetException(new IOException("Bridge disconnected before the reply arrived; do not retry an action that may have been dispatched."));
+                    completion.TrySetException(
+                        new IOException(
+                            "Bridge disconnected before the reply arrived; do not retry an action that may have been dispatched."
+                        )
+                    );
         }
         finally
         {
@@ -264,7 +335,10 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
         _pipe.Dispose();
         if (_readLoop is not null)
         {
-            try { await _readLoop.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+            try
+            {
+                await _readLoop.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
             catch (TimeoutException) { }
             catch (OperationCanceledException) { }
         }

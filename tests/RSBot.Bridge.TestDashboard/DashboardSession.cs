@@ -6,7 +6,14 @@ using System.Text.Json;
 namespace RSBot.Bridge.TestDashboard;
 
 internal sealed record TestMark(string Status, string Note);
-internal sealed record DashboardState(bool Connected, int? ProcessId, int? PreferredProcessId, IReadOnlyDictionary<string, TestMark> Marks, bool HasPendingConfirmation);
+
+internal sealed record DashboardState(
+    bool Connected,
+    int? ProcessId,
+    int? PreferredProcessId,
+    IReadOnlyDictionary<string, TestMark> Marks,
+    bool HasPendingConfirmation
+);
 
 internal sealed class DashboardSession(IBridgeClientFactory factory, int? preferredProcessId) : IAsyncDisposable
 {
@@ -49,7 +56,14 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             _client = client;
             _processId = processId;
             _isConnected = true;
-            Enqueue(new { kind = "connection", connected = true, processId });
+            Enqueue(
+                new
+                {
+                    kind = "connection",
+                    connected = true,
+                    processId,
+                }
+            );
         }
         finally
         {
@@ -62,7 +76,13 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         lock (_sync)
         {
             ExpirePreparedActions();
-            return new DashboardState(_isConnected, _processId, preferredProcessId, new Dictionary<string, TestMark>(_marks, StringComparer.Ordinal), _prepared.Count > 0);
+            return new DashboardState(
+                _isConnected,
+                _processId,
+                preferredProcessId,
+                new Dictionary<string, TestMark>(_marks, StringComparer.Ordinal),
+                _prepared.Count > 0
+            );
         }
     }
 
@@ -86,7 +106,12 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             _marks[testId] = new TestMark(status, note);
     }
 
-    internal async Task<object> RunAsync(string testId, Dictionary<string, string> input, bool userConfirmed, CancellationToken cancellationToken)
+    internal async Task<object> RunAsync(
+        string testId,
+        Dictionary<string, string> input,
+        bool userConfirmed,
+        CancellationToken cancellationToken
+    )
     {
         if (!DashboardTestCatalog.TryGet(testId, out var test))
             throw new DashboardRequestException("Unknown test ID. Only catalogued tests can run.", 400);
@@ -99,7 +124,10 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             {
                 ExpirePreparedActions();
                 if (_prepared.ContainsKey(test.Id) || _attemptedDestructiveTests.Contains(test.Id))
-                    throw new DashboardRequestException("This destructive test has already been attempted in this dashboard session. Do not prepare or execute it again.", 409);
+                    throw new DashboardRequestException(
+                        "This destructive test has already been attempted in this dashboard session. Do not prepare or execute it again.",
+                        409
+                    );
                 _attemptedDestructiveTests.Add(test.Id);
             }
         }
@@ -113,16 +141,31 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             if (confirmationId is not null)
             {
                 lock (_sync)
-                    _prepared[test.Id] = new PreparedAction(test, new Dictionary<string, string>(fields, StringComparer.Ordinal), confirmationId, DateTimeOffset.UtcNow.AddSeconds(30));
+                    _prepared[test.Id] = new PreparedAction(
+                        test,
+                        new Dictionary<string, string>(fields, StringComparer.Ordinal),
+                        confirmationId,
+                        DateTimeOffset.UtcNow.AddSeconds(30)
+                    );
             }
             var safeReply = DashboardRedaction.Redact(reply);
-            Enqueue(new { kind = "reply", testId = test.Id, title = test.Title, reply = safeReply });
+            Enqueue(
+                new
+                {
+                    kind = "reply",
+                    testId = test.Id,
+                    title = test.Title,
+                    reply = safeReply,
+                }
+            );
             return new
             {
                 reply = safeReply,
                 prepared = confirmationId is not null,
                 requiresExecuteClick = confirmationId is not null,
-                autoResult = success ? "Bridge reply succeeded; confirm the real outcome in game where listed." : "Bridge reply rejected the request; review the reason safely.",
+                autoResult = success
+                    ? "Bridge reply succeeded; confirm the real outcome in game where listed."
+                    : "Bridge reply rejected the request; review the reason safely.",
                 noRetry = test.Destructive,
             };
         }
@@ -133,7 +176,11 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         }
     }
 
-    internal async Task<object> ExecutePreparedAsync(string testId, bool userConfirmed, CancellationToken cancellationToken)
+    internal async Task<object> ExecutePreparedAsync(
+        string testId,
+        bool userConfirmed,
+        CancellationToken cancellationToken
+    )
     {
         if (!userConfirmed)
             throw new DashboardRequestException("Execution requires a separate explicit confirmation click.", 400);
@@ -142,7 +189,10 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         {
             ExpirePreparedActions();
             if (!_prepared.Remove(testId, out prepared!))
-                throw new DashboardRequestException("No live one-use bridge confirmation is available. Do not prepare again after an uncertain result.", 409);
+                throw new DashboardRequestException(
+                    "No live one-use bridge confirmation is available. Do not prepare again after an uncertain result.",
+                    409
+                );
         }
         var gateAcquired = false;
         try
@@ -155,10 +205,27 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             {
                 ["value"] = prepared.ConfirmationId,
             };
-            var reply = await client.SendCommandAsync(prepared.Test.ExecuteCommand!, fields, cancellationToken).ConfigureAwait(false);
+            var reply = await client
+                .SendCommandAsync(prepared.Test.ExecuteCommand!, fields, cancellationToken)
+                .ConfigureAwait(false);
             var safeReply = DashboardRedaction.Redact(reply);
-            Enqueue(new { kind = "reply", testId, title = prepared.Test.Title, reply = safeReply, destructiveExecution = true });
-            return new { reply = safeReply, consumed = true, noRetry = true, autoResult = "One execution reply received. Verify the post-state; never retry." };
+            Enqueue(
+                new
+                {
+                    kind = "reply",
+                    testId,
+                    title = prepared.Test.Title,
+                    reply = safeReply,
+                    destructiveExecution = true,
+                }
+            );
+            return new
+            {
+                reply = safeReply,
+                consumed = true,
+                noRetry = true,
+                autoResult = "One execution reply received. Verify the post-state; never retry.",
+            };
         }
         finally
         {
@@ -176,8 +243,12 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         var output = new StringBuilder();
         output.AppendLine("Local Bridge Test Dashboard report");
         output.AppendLine($"Generated UTC: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss}");
-        output.AppendLine("Privacy: no bridge token, session key, input value, code, chat text, account/character name, or raw bridge reply is included.");
-        output.AppendLine("No live-session result is inferred from a successful command reply unless the reply itself proves the listed protocol check.");
+        output.AppendLine(
+            "Privacy: no bridge token, session key, input value, code, chat text, account/character name, or raw bridge reply is included."
+        );
+        output.AppendLine(
+            "No live-session result is inferred from a successful command reply unless the reply itself proves the listed protocol check."
+        );
         foreach (var section in DashboardTestCatalog.Sections)
         {
             output.AppendLine();
@@ -185,20 +256,29 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             foreach (var test in DashboardTestCatalog.All.Where(item => item.Section == section))
             {
                 marks.TryGetValue(test.Id, out var mark);
-                output.Append("- ").Append(test.Title).Append(" | ").Append(mark?.Status.ToUpperInvariant() ?? "NOT RATED");
+                output
+                    .Append("- ")
+                    .Append(test.Title)
+                    .Append(" | ")
+                    .Append(mark?.Status.ToUpperInvariant() ?? "NOT RATED");
                 if (mark is not null)
                     output.Append(" | Note: ").Append(mark.Note);
                 output.AppendLine();
             }
         }
         output.AppendLine();
-        output.AppendLine("Deferred by me: Alchemy execution; Lure/Trade route or script editing/execution; other unimplemented destructive operations.");
+        output.AppendLine(
+            "Deferred by me: Alchemy execution; Lure/Trade route or script editing/execution; other unimplemented destructive operations."
+        );
         output.AppendLine("Blocked: NPC purchase (exact pre-dispatch price cannot be verified).");
         output.AppendLine("Warning: any uncertain destructive dispatch is consumed and must not be retried.");
         return output.ToString();
     }
 
-    private static Dictionary<string, string> ValidateAndBuildFields(DashboardTest test, Dictionary<string, string> input)
+    private static Dictionary<string, string> ValidateAndBuildFields(
+        DashboardTest test,
+        Dictionary<string, string> input
+    )
     {
         var allowed = test.Inputs.Select(field => field.Key).ToHashSet(StringComparer.Ordinal);
         if (input.Keys.Any(key => !allowed.Contains(key)))
@@ -214,7 +294,17 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
                 throw new DashboardRequestException($"{spec.Label} is invalid or too long.", 400);
             if (spec.Options is not null && !spec.Options.Contains(value, StringComparer.Ordinal))
                 throw new DashboardRequestException($"Choose a listed value for {spec.Label}.", 400);
-            if (spec.Type == "number" && (!decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _)))
+            if (
+                spec.Type == "number"
+                && (
+                    !decimal.TryParse(
+                        value,
+                        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture,
+                        out _
+                    )
+                )
+            )
                 throw new DashboardRequestException($"{spec.Label} must be a number.", 400);
             if (!string.IsNullOrEmpty(value))
                 fields[spec.Key] = value;
@@ -222,7 +312,10 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         return fields;
     }
 
-    private IBridgeClient GetClient() => _isConnected && _client is not null ? _client : throw new DashboardRequestException("Choose and connect to a running bridge instance first.", 409);
+    private IBridgeClient GetClient() =>
+        _isConnected && _client is not null
+            ? _client
+            : throw new DashboardRequestException("Choose and connect to a running bridge instance first.", 409);
 
     private void OnBridgeDisconnected()
     {
@@ -231,7 +324,14 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             _isConnected = false;
             ClearPreparedActions();
         }
-        Enqueue(new { kind = "connection", connected = false, processId = _processId });
+        Enqueue(
+            new
+            {
+                kind = "connection",
+                connected = false,
+                processId = _processId,
+            }
+        );
     }
 
     private void ClearPreparedActions()
@@ -241,7 +341,8 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         _prepared.Clear();
     }
 
-    private static bool IsSuccess(JsonElement reply) => reply.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True;
+    private static bool IsSuccess(JsonElement reply) =>
+        reply.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True;
 
     private static string? ReadConfirmationId(JsonElement reply)
     {
@@ -252,7 +353,8 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
             : null;
     }
 
-    private void OnBridgeEvent(JsonElement message) => Enqueue(new { kind = "bridge-event", payload = DashboardRedaction.Redact(message) });
+    private void OnBridgeEvent(JsonElement message) =>
+        Enqueue(new { kind = "bridge-event", payload = DashboardRedaction.Redact(message) });
 
     private void Enqueue(object item)
     {
@@ -264,7 +366,9 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
     private void ExpirePreparedActions()
     {
         var now = DateTimeOffset.UtcNow;
-        foreach (var expired in _prepared.Where(entry => entry.Value.ExpiresAt <= now).Select(entry => entry.Key).ToArray())
+        foreach (
+            var expired in _prepared.Where(entry => entry.Value.ExpiresAt <= now).Select(entry => entry.Key).ToArray()
+        )
         {
             if (_prepared.Remove(expired, out var prepared))
                 prepared.ClearSensitiveReferences();
@@ -287,12 +391,18 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
         _commandGate.Dispose();
     }
 
-    private sealed class PreparedAction(DashboardTest test, Dictionary<string, string> fields, string confirmationId, DateTimeOffset expiresAt)
+    private sealed class PreparedAction(
+        DashboardTest test,
+        Dictionary<string, string> fields,
+        string confirmationId,
+        DateTimeOffset expiresAt
+    )
     {
         internal DashboardTest Test { get; } = test;
         internal Dictionary<string, string> Fields { get; } = fields;
         internal string ConfirmationId { get; private set; } = confirmationId;
         internal DateTimeOffset ExpiresAt { get; } = expiresAt;
+
         internal void ClearSensitiveReferences()
         {
             ConfirmationId = string.Empty;
@@ -303,7 +413,26 @@ internal sealed class DashboardSession(IBridgeClientFactory factory, int? prefer
 
 internal static class DashboardRedaction
 {
-    private static readonly string[] SensitiveKeys = ["token", "password", "captcha", "code", "prompt", "character", "account", "recipient", "profileName", "name", "message", "chat", "confirmation", "path", "log", "error", "warning"];
+    private static readonly string[] SensitiveKeys =
+    [
+        "token",
+        "password",
+        "captcha",
+        "code",
+        "prompt",
+        "character",
+        "account",
+        "recipient",
+        "profileName",
+        "name",
+        "message",
+        "chat",
+        "confirmation",
+        "path",
+        "log",
+        "error",
+        "warning",
+    ];
 
     internal static object? Redact(JsonElement value, string? propertyName = null)
     {
@@ -311,7 +440,13 @@ internal static class DashboardRedaction
             return "[redacted]";
         return value.ValueKind switch
         {
-            JsonValueKind.Object => value.EnumerateObject().ToDictionary(property => property.Name, property => Redact(property.Value, property.Name), StringComparer.Ordinal),
+            JsonValueKind.Object => value
+                .EnumerateObject()
+                .ToDictionary(
+                    property => property.Name,
+                    property => Redact(property.Value, property.Name),
+                    StringComparer.Ordinal
+                ),
             JsonValueKind.Array => value.EnumerateArray().Select(item => Redact(item)).ToArray(),
             JsonValueKind.String => value.GetString(),
             JsonValueKind.Number => value.TryGetInt64(out var integer) ? integer : value.GetDouble(),
@@ -321,5 +456,6 @@ internal static class DashboardRedaction
         };
     }
 
-    private static bool IsSensitive(string key) => SensitiveKeys.Any(part => key.Contains(part, StringComparison.OrdinalIgnoreCase));
+    private static bool IsSensitive(string key) =>
+        SensitiveKeys.Any(part => key.Contains(part, StringComparison.OrdinalIgnoreCase));
 }
